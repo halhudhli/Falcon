@@ -6,8 +6,8 @@
 
 **مركز وسائط عربي فاخر للتابلت الأفقي — سريع بشكل جنوني، ومصمم من الصفر**
 
-![Rust](https://img.shields.io/badge/Rust-سرعة_جنونية-DEA584?style=for-the-badge&logo=rust&logoColor=black)
-![Slint](https://img.shields.io/badge/Slint-واجهة_120Hz-2C3E50?style=for-the-badge)
+![Rust](https://img.shields.io/badge/Rust-Insanely_Fast-DEA584?style=for-the-badge&logo=rust&logoColor=black)
+![Slint](https://img.shields.io/badge/Slint-120Hz_UI-2C3E50?style=for-the-badge)
 ![Android](https://img.shields.io/badge/Android-Tablet_arm64-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-C9A227?style=for-the-badge)
 
