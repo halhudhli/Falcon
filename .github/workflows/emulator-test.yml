@@ -1,0 +1,102 @@
+name: Falcon emulator test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Rust Android targets
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          rustc --version; cargo --version
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+
+      - name: Fetch Arabic fonts and generate launcher icon
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core fonts-noto-extra >/dev/null
+          mkdir -p assets/fonts android/res/mipmap-xxxhdpi
+          find /usr/share/fonts -name 'NotoKufiArabic-Bold.ttf' -exec cp {} assets/fonts/ \; -quit
+          find /usr/share/fonts -name 'NotoSansArabic-Regular.ttf' -exec cp {} assets/fonts/ \; -quit
+          find /usr/share/fonts -name 'NotoSansArabic-Bold.ttf' -exec cp {} assets/fonts/ \; -quit
+          ls -lh assets/fonts/
+          python3 - <<'PY'
+          import struct, zlib
+          w=h=192
+          raw=b''.join(b'\x00'+bytes([10,10,13,255])*w for _ in range(h))
+          def chunk(t,d): return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+          png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+          open('android/res/mipmap-xxxhdpi/ic_launcher.png','wb').write(png)
+          PY
+
+      - name: Build Falcon x86_64 (emulator) and arm64 (tablet)
+        run: |
+          chmod +x scripts/build-apk.sh
+          scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
+          scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
+
+      - name: Run Falcon on accelerated emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            mkdir -p shots
+            adb shell getprop sys.boot_completed
+            adb install -r Falcon-emu.apk
+            adb logcat -c
+            adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity
+            sleep 12
+            adb exec-out screencap -p > shots/01-launch.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
+            adb shell input tap 1200 700; sleep 3
+            adb exec-out screencap -p > shots/02-tap1.png
+            adb shell input tap 300 700; sleep 3
+            adb exec-out screencap -p > shots/03-tap2.png
+            adb shell input swipe 1400 700 500 700 300; sleep 3
+            adb exec-out screencap -p > shots/04-swipe.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED DURING NAVIGATION"; adb logcat -d > shots/logcat.txt; exit 1)
+            adb logcat -d > shots/logcat.txt
+            if grep -E "FATAL EXCEPTION|Process: com.halhudhli.falcon" shots/logcat.txt; then echo "CRASH FOUND IN LOGCAT"; exit 1; fi
+            echo "EMULATOR_TEST_OK"
+            ls -lh shots/
+
+      - name: Upload screenshots, logcat and APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: falcon-emulator-evidence
+          path: |
+            shots/
+            Falcon-emu.apk
+            Falcon-arm64.apk
+          if-no-files-found: warn
