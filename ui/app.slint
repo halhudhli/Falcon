@@ -1,0 +1,869 @@
+// Falcon — Arabic RTL tablet UI. Identity: falcon eye = focus, feather = progress,
+// wingspan frame, onyx / gold / ivory. Motion: transform & opacity only.
+import { ScrollView, LineEdit, Slider } from "std-widgets.slint";
+
+export struct Item {
+    id: int, title: string, sub: string, meta: string, badge: string,
+    hue: color, progress: float, rating: string, poster: image, has-poster: bool,
+}
+export struct RowData { title: string, items: [Item] }
+export struct Line {
+    id: int, title: string, sub: string, meta: string, badge: string,
+    ok: bool, progress: float,
+}
+export struct Toggle { key: string, title: string, sub: string, on: bool }
+
+global Theme {
+    out property <color> bg: #0a0a0d;
+    out property <color> panel: #14141a;
+    out property <color> panel2: #1c1c24;
+    out property <color> gold: #d4af37;
+    out property <color> gold2: #f0d98c;
+    out property <color> ivory: #f4ecd8;
+    out property <color> muted: #a79f8d;
+    out property <color> line: #2a2a33;
+    out property <color> ok: #57c785;
+    out property <color> bad: #e05d5d;
+}
+
+component Btn inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> small: false;
+    callback clicked;
+    height: small ? 38px : 48px;
+    border-radius: 12px;
+    background: primary ? Theme.gold : (ta.has-hover ? Theme.panel2 : Theme.panel);
+    border-width: 1px; border-color: primary ? Theme.gold : Theme.line;
+    animate background { duration: 140ms; }
+    Text {
+        text: label; color: primary ? #141005 : Theme.ivory;
+        font-size: small ? 15px : 17px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked;
+    height: 36px; border-radius: 18px;
+    background: active ? Theme.gold : Theme.panel;
+    border-width: 1px; border-color: active ? Theme.gold : Theme.line;
+    Text {
+        text: label; color: active ? #141005 : Theme.ivory; font-size: 15px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component Badge inherits Rectangle {
+    in property <string> label;
+    in property <color> tint: Theme.gold;
+    height: 24px; border-radius: 6px; background: #00000088;
+    border-width: 1px; border-color: tint;
+    Text {
+        text: label; color: tint; font-size: 12px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component FeatherBar inherits Rectangle {
+    in property <float> value; // 0..1
+    height: 5px; border-radius: 3px; background: #ffffff22;
+    Rectangle {
+        x: parent.width * (1 - root.value); width: parent.width * root.value;
+        height: parent.height; border-radius: 3px; background: Theme.gold;
+        animate width { duration: 250ms; easing: ease-out; }
+    }
+}
+
+component PosterCard inherits Rectangle {
+    in property <Item> item;
+    in property <bool> focused: false;
+    callback clicked;
+    width: 168px; height: 252px; border-radius: 14px; clip: true;
+    background: item.hue;
+    border-width: focused ? 3px : 1px;
+    border-color: focused ? Theme.gold : Theme.line;
+    animate border-color { duration: 140ms; }
+    if item.has-poster: Image {
+        source: item.poster; width: parent.width; height: parent.height;
+        image-fit: cover;
+    }
+    if !item.has-poster: Text {
+        text: item.title; color: #ffffffcc; font-size: 44px; font-weight: 800;
+        horizontal-alignment: center; vertical-alignment: center;
+        width: parent.width; height: parent.height - 70px;
+    }
+    Rectangle {
+        y: parent.height - 74px; height: 74px; width: parent.width;
+        background: @linear-gradient(180deg, #00000000 0%, #000000d9 45%);
+        VerticalLayout {
+            padding: 10px; spacing: 2px; alignment: end;
+            Text { text: item.title; color: Theme.ivory; font-size: 16px; font-weight: 700; overflow: elide; }
+            Text { text: item.sub; color: Theme.muted; font-size: 13px; overflow: elide; }
+        }
+    }
+    if item.badge != "": Badge { x: 8px; y: 8px; width: 64px; label: item.badge; }
+    if item.rating != "": Badge { x: parent.width - 72px; y: 8px; width: 64px; label: item.rating; tint: Theme.gold2; }
+    if item.progress > 0: FeatherBar {
+        x: 10px; y: parent.height - 10px; width: parent.width - 20px; value: item.progress;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component SectionTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> sub: "";
+    spacing: 12px; padding-top: 18px; padding-bottom: 10px;
+    Rectangle { width: 4px; height: 30px; border-radius: 2px; background: Theme.gold; }
+    VerticalLayout {
+        Text { text: title; color: Theme.ivory; font-size: 24px; font-weight: 800; }
+        if sub != "": Text { text: sub; color: Theme.muted; font-size: 14px; }
+    }
+}
+
+component ListRow inherits Rectangle {
+    in property <Line> line;
+    callback clicked;
+    height: 72px; border-radius: 14px;
+    background: ta.has-hover ? Theme.panel2 : Theme.panel;
+    border-width: 1px; border-color: Theme.line;
+    HorizontalLayout {
+        padding: 14px; spacing: 14px;
+        Rectangle {
+            width: 10px; height: 10px; border-radius: 5px; y: 17px;
+            background: line.ok ? Theme.ok : Theme.bad;
+        }
+        VerticalLayout {
+            spacing: 3px; alignment: center;
+            Text { text: line.title; color: Theme.ivory; font-size: 18px; font-weight: 700; overflow: elide; }
+            Text { text: line.sub; color: Theme.muted; font-size: 14px; overflow: elide; }
+            if line.progress > 0: FeatherBar { value: line.progress; width: 420px; }
+        }
+        Text { text: line.meta; color: Theme.gold2; font-size: 15px; vertical-alignment: center; }
+        if line.badge != "": Badge { label: line.badge; width: 92px; y: 10px; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <string> placeholder: "";
+    in property <bool> secret: false;
+    spacing: 6px;
+    Text { text: label; color: Theme.muted; font-size: 14px; }
+    Rectangle {
+        height: 50px; border-radius: 12px; background: Theme.panel;
+        border-width: 1px; border-color: edit.has-focus ? Theme.gold : Theme.line;
+        edit := LineEdit {
+            x: 8px; width: parent.width - 16px; height: parent.height;
+            text <=> root.value; placeholder-text: root.placeholder;
+            input-type: root.secret ? password : text;
+            font-size: 17px;
+        }
+    }
+}
+
+component ToggleRow inherits Rectangle {
+    in property <Toggle> t;
+    callback flipped(string, bool);
+    height: 68px; border-radius: 14px; background: Theme.panel;
+    border-width: 1px; border-color: Theme.line;
+    HorizontalLayout {
+        padding: 14px; spacing: 14px;
+        VerticalLayout {
+            alignment: center; spacing: 2px;
+            Text { text: t.title; color: Theme.ivory; font-size: 17px; font-weight: 700; }
+            Text { text: t.sub; color: Theme.muted; font-size: 13px; overflow: elide; }
+        }
+        Rectangle {
+            width: 56px; height: 32px; border-radius: 16px; y: 4px;
+            background: t.on ? Theme.gold : #3a3a44;
+            animate background { duration: 160ms; }
+            Rectangle {
+                width: 26px; height: 26px; border-radius: 13px; y: 3px;
+                x: t.on ? 3px : 27px; background: t.on ? #141005 : Theme.ivory;
+                animate x { duration: 160ms; easing: ease-out; }
+            }
+        }
+    }
+    TouchArea { clicked => { root.flipped(t.key, !t.on); } }
+}
+
+export component AppWindow inherits Window {
+    title: "Falcon";
+    background: Theme.bg;
+    default-font-family: "Noto Kufi Arabic";
+    preferred-width: 1280px; preferred-height: 800px;
+
+    in-out property <int> page: 0;
+    in-out property <int> chapter: 0;
+    in-out property <int> focused-id: -1;
+    in property <string> status: "";
+    in property <string> toast: "";
+    in property <bool> busy: false;
+    in property <bool> offline: false;
+    in property <string> profile-name: "";
+    in property <string> pin-dots: "";
+    in property <string> sample-note: "بيانات تجريبية موسومة حتى يُربط الحساب أو المفتاح";
+
+    in property <[RowData]> home-rows;
+    in property <[Item]> grid-items;
+    in property <string> grid-title: "";
+    in property <[Item]> search-items;
+    in property <[Line]> episodes;
+    in property <[Line]> sources;
+    in property <[Line]> channels;
+    in property <[Line]> matches;
+    in property <[Line]> tracks;
+    in property <[Line]> yt-items;
+    in property <[Line]> files;
+    in property <[Line]> downloads;
+    in property <[Line]> library;
+    in property <[Line]> upcoming;
+    in property <[Line]> cast;
+    in property <[Toggle]> toggles;
+    in property <[string]> profiles;
+
+    // hero / selected title
+    in property <string> hero-title: "Falcon";
+    in property <string> hero-sub: "";
+    in property <string> hero-meta: "";
+    in property <color> hero-hue: #1c1c24;
+    in property <image> hero-poster;
+    in property <bool> hero-has-poster: false;
+    in property <string> sel-title: "";
+    in property <string> sel-sub: "";
+    in property <string> sel-meta: "";
+    in property <string> sel-story: "";
+    in property <color> sel-hue: #1c1c24;
+    in property <image> sel-poster;
+    in property <bool> sel-has-poster: false;
+    in property <bool> sel-in-library: false;
+    in property <string> actor-name: "";
+    in property <string> actor-sub: "";
+    in property <string> studio-name: "";
+    in property <string> studio-sub: "";
+
+    // player / music / downloads state
+    in property <string> player-title: "";
+    in property <string> player-sub: "";
+    in property <bool> player-playing: false;
+    in property <float> player-progress: 0;
+    in property <string> player-time: "";
+    in property <string> now-track: "";
+    in property <bool> music-playing: false;
+    in property <string> family-pick: "";
+    in property <string> diag-text: "";
+    in property <string> taste-text: "";
+    in property <[float]> taste-bars: [0.8, 0.6, 0.45, 0.3];
+    in property <string> live-country: "السعودية";
+    in property <string> epg-text: "";
+
+    in-out property <string> login-email: "";
+    in-out property <string> login-pass: "";
+    in-out property <string> search-text: "";
+    in-out property <string> companion-text: "";
+    in-out property <string> key-tmdb: "";
+    in-out property <string> key-gemini: "";
+    in-out property <string> key-trakt: "";
+    in-out property <string> key-youtube: "";
+    in-out property <string> epg-url: "";
+    in-out property <string> dl-url: "";
+
+    callback nav(int);
+    callback open-item(int);
+    callback focus-item(int);
+    callback line-clicked(int, int); // page, id
+    callback action(string);
+    callback toggle-setting(string, bool);
+    callback pin-digit(string);
+    callback profile-pick(int);
+    callback search-changed(string);
+
+    // ---------- splash ----------
+    if page == 0: Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            alignment: center; spacing: 18px;
+            Text { text: "🦅"; font-size: 96px; horizontal-alignment: center; }
+            Text { text: "Falcon"; color: Theme.gold; font-size: 72px; font-weight: 800; horizontal-alignment: center; }
+            Text { text: "يُرى كل شيء من علٍ، ويُنقضّ على ما يستحق المشاهدة"; color: Theme.muted; font-size: 20px; horizontal-alignment: center; }
+            FeatherBar { value: 0.7; width: 320px; x: (parent.width - 320px) / 2; }
+        }
+    }
+
+    // ---------- login ----------
+    if page == 1: Rectangle {
+        background: Theme.bg;
+        HorizontalLayout {
+            padding: 56px; spacing: 56px;
+            VerticalLayout {
+                alignment: center; spacing: 14px; width: 520px;
+                Text { text: "🦅 Falcon"; color: Theme.gold; font-size: 54px; font-weight: 800; }
+                Text { text: "تسجيل الدخول إلى Nuvio"; color: Theme.ivory; font-size: 30px; font-weight: 800; }
+                Text { text: "تُجلب الإضافات والمزامنة من حساب Nuvio مباشرة. لا تُحفظ كلمة المرور، ويُحفظ رمز الجلسة على الجهاز فقط."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                Field { label: "البريد الإلكتروني"; value <=> root.login-email; placeholder: "name@example.com"; }
+                Field { label: "كلمة المرور"; value <=> root.login-pass; secret: true; }
+                Btn { label: root.busy ? "يُسجَّل الدخول…" : "تسجيل الدخول"; primary: true; clicked => { root.action("login"); } }
+                Btn { label: "المتابعة بالوضع التجريبي"; clicked => { root.action("demo"); } }
+                if root.status != "": Text { text: root.status; color: Theme.bad; font-size: 15px; wrap: word-wrap; }
+            }
+            Rectangle {
+                border-radius: 24px; background: @linear-gradient(160deg, #2a2110 0%, #14141a 60%);
+                border-width: 1px; border-color: Theme.gold;
+                VerticalLayout {
+                    alignment: center; spacing: 12px; padding: 40px;
+                    Text { text: "عين الصقر"; color: Theme.gold2; font-size: 34px; font-weight: 800; horizontal-alignment: center; }
+                    Text { text: "لمسة أولى للتركيز وتغيير الخلفية، ولمسة ثانية للفتح. ريشة ذهبية لخط التقدم، وحدّة العين للتقييم."; color: Theme.ivory; font-size: 18px; wrap: word-wrap; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+
+    // ---------- profiles ----------
+    if page == 2: Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            alignment: center; spacing: 28px; padding: 56px;
+            Text { text: "اختيار الملف الشخصي"; color: Theme.ivory; font-size: 38px; font-weight: 800; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center; spacing: 28px;
+                for name[i] in root.profiles: Rectangle {
+                    width: 190px; height: 230px; border-radius: 20px;
+                    background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                    VerticalLayout {
+                        alignment: center; spacing: 14px;
+                        Text { text: i == 3 ? "🧒" : "🦅"; font-size: 64px; horizontal-alignment: center; }
+                        Text { text: name; color: Theme.ivory; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
+                        Text { text: i == 3 ? "ملف أطفال" : "محمي برمز"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
+                    }
+                    TouchArea { clicked => { root.profile-pick(i); } }
+                }
+            }
+            if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 16px; horizontal-alignment: center; }
+        }
+    }
+
+    // ---------- PIN ----------
+    if page == 3: Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            alignment: center; spacing: 20px;
+            Text { text: "إدخال الرمز"; color: Theme.ivory; font-size: 34px; font-weight: 800; horizontal-alignment: center; }
+            Text { text: root.pin-dots == "" ? "○ ○ ○ ○" : root.pin-dots; color: Theme.gold; font-size: 34px; horizontal-alignment: center; }
+            for row in [["1","2","3"],["4","5","6"],["7","8","9"],["⌫","0","إلغاء"]]: HorizontalLayout {
+                alignment: center; spacing: 16px;
+                for d in row: Rectangle {
+                    width: 96px; height: 72px; border-radius: 16px;
+                    background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                    Text { text: d; color: Theme.ivory; font-size: 26px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.pin-digit(d); } }
+                }
+            }
+            Text { text: "أول رمز من أربعة أرقام يُحفظ لهذا الملف، ويُطلب بعدها في كل دخول."; color: Theme.muted; font-size: 15px; horizontal-alignment: center; }
+        }
+    }
+
+    // ---------- main shell ----------
+    if page >= 4: HorizontalLayout {
+        // content (left in RTL visual order, rail pinned right)
+        Rectangle {
+            background: Theme.bg;
+            if root.offline: Rectangle {
+                y: 0; height: 40px; width: parent.width; background: #3a2410; z: 5;
+                Text { text: "انقطع الاتصال — تُعرض البيانات المحفوظة، وتُستأنف المزامنة عند عودة الشبكة"; color: Theme.gold2; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            ScrollView {
+                y: root.offline ? 40px : 0px;
+                height: parent.height - (root.offline ? 40px : 0px);
+                VerticalLayout {
+                    padding: 36px; spacing: 8px;
+
+                    // ===== home =====
+                    if root.page == 4: VerticalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            height: 380px; border-radius: 24px; clip: true;
+                            background: root.hero-hue;
+                            border-width: 1px; border-color: Theme.line;
+                            if root.hero-has-poster: Image { source: root.hero-poster; width: parent.width; height: parent.height; image-fit: cover; }
+                            Rectangle {
+                                width: parent.width; height: parent.height;
+                                background: @linear-gradient(90deg, #00000000 30%, #000000cc 85%);
+                            }
+                            VerticalLayout {
+                                padding: 36px; spacing: 10px; alignment: end;
+                                Badge { label: "عين الصقر"; width: 110px; }
+                                Text { text: root.hero-title; color: Theme.ivory; font-size: 48px; font-weight: 800; }
+                                Text { text: root.hero-meta; color: Theme.gold2; font-size: 17px; }
+                                Text { text: root.hero-sub; color: Theme.ivory; font-size: 17px; wrap: word-wrap; width: 640px; }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Btn { label: "▶ المشاهدة"; primary: true; width: 190px; clicked => { root.action("hero-play"); } }
+                                    Btn { label: "التفاصيل"; width: 150px; clicked => { root.action("hero-open"); } }
+                                    Btn { label: "＋ قائمتي"; width: 150px; clicked => { root.action("hero-list"); } }
+                                }
+                            }
+                        }
+                        Text { text: root.sample-note; color: Theme.muted; font-size: 13px; }
+                        for row in root.home-rows: VerticalLayout {
+                            SectionTitle { title: row.title; }
+                            Flickable {
+                                height: 262px;
+                                HorizontalLayout {
+                                    spacing: 16px; alignment: end;
+                                    for item in row.items: PosterCard {
+                                        item: item; focused: item.id == root.focused-id;
+                                        clicked => {
+                                            if (item.id == root.focused-id) { root.open-item(item.id); }
+                                            else { root.focus-item(item.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== catalogue grid (movies/series/anime) =====
+                    if root.page == 5 || root.page == 6 || root.page == 7: VerticalLayout {
+                        SectionTitle { title: root.grid-title; sub: root.sample-note; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for g in ["الكل","دراما","حركة","خيال علمي","كوميديا","جريمة"]: Chip {
+                                label: g; width: 120px; active: g == "الكل";
+                                clicked => { root.action("genre:" + g); }
+                            }
+                        }
+                        GridLayout {
+                            spacing: 18px;
+                            for item[i] in root.grid-items: PosterCard {
+                                row: i / 5; col: 4 - (i - (i / 5) * 5);
+                                item: item; focused: item.id == root.focused-id;
+                                clicked => {
+                                    if (item.id == root.focused-id) { root.open-item(item.id); }
+                                    else { root.focus-item(item.id); }
+                                }
+                            }
+                        }
+                        if root.grid-items.length == 0: Text { text: "لا توجد عناصر بعد — المجثم ساكن حتى تصل البيانات."; color: Theme.muted; font-size: 17px; }
+                    }
+
+                    // ===== discover / search =====
+                    if root.page == 8: VerticalLayout {
+                        spacing: 14px;
+                        SectionTitle { title: "الاكتشاف والبحث"; sub: "بحث بالعنوان، أو وصفٌ يُفهم بالرفيق الذكي عند إدخال مفتاحه"; }
+                        Field {
+                            label: "البحث"; value <=> root.search-text;
+                            placeholder: "عنوان، ممثل، أو وصف مثل: فيلم عن صقر في الصحراء";
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "بحث"; primary: true; width: 160px; clicked => { root.search-changed(root.search-text); } }
+                            Btn { label: "بحث بالوصف عبر الرفيق"; width: 260px; clicked => { root.action("companion-search"); } }
+                            Btn { label: "مزاج الليلة"; width: 180px; clicked => { root.action("mood"); } }
+                        }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                        GridLayout {
+                            spacing: 18px;
+                            for item[i] in root.search-items: PosterCard {
+                                row: i / 5; col: 4 - (i - (i / 5) * 5);
+                                item: item; focused: item.id == root.focused-id;
+                                clicked => {
+                                    if (item.id == root.focused-id) { root.open-item(item.id); }
+                                    else { root.focus-item(item.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== title =====
+                    if root.page == 9: VerticalLayout {
+                        spacing: 14px;
+                        Rectangle {
+                            height: 340px; border-radius: 24px; clip: true;
+                            background: root.sel-hue; border-width: 1px; border-color: Theme.line;
+                            if root.sel-has-poster: Image { source: root.sel-poster; width: parent.width; height: parent.height; image-fit: cover; }
+                            Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(90deg, #00000000 25%, #000000d9 85%); }
+                            VerticalLayout {
+                                padding: 34px; spacing: 9px; alignment: end;
+                                Text { text: root.sel-title; color: Theme.ivory; font-size: 44px; font-weight: 800; }
+                                Text { text: root.sel-meta; color: Theme.gold2; font-size: 17px; }
+                                Text { text: root.sel-sub; color: Theme.ivory; font-size: 16px; wrap: word-wrap; width: 700px; }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Btn { label: "▶ المشاهدة"; primary: true; width: 190px; clicked => { root.action("sel-play"); } }
+                                    Btn { label: root.sel-in-library ? "✓ في قائمتي" : "＋ قائمتي"; width: 170px; clicked => { root.action("sel-list"); } }
+                                    Btn { label: "تنزيل"; width: 140px; clicked => { root.action("sel-download"); } }
+                                    Btn { label: "مشاركة"; width: 140px; clicked => { root.action("sel-share"); } }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for ch[i] in ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل"]: Chip {
+                                label: ch; width: 128px; active: root.chapter == i;
+                                clicked => { root.chapter = i; root.action("chapter:" + i); }
+                            }
+                        }
+                        if root.chapter == 0: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "خريطة التقييمات وشارات الحشو تظهر بجانب كل حلقة"; color: Theme.muted; font-size: 15px; }
+                            for ep in root.episodes: ListRow { line: ep; clicked => { root.line-clicked(10, ep.id); } }
+                            if root.episodes.length == 0: Text { text: "لا حلقات لهذا العمل — عملٌ سينمائي، تُفتح المصادر مباشرة من زر المشاهدة."; color: Theme.muted; font-size: 16px; }
+                        }
+                        if root.chapter == 1: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "مصادر حساب Nuvio فقط، مرتبة بالجودة وسرعة الاستجابة"; color: Theme.muted; font-size: 15px; }
+                            for s in root.sources: ListRow { line: s; clicked => { root.line-clicked(11, s.id); } }
+                            if root.sources.length == 0: Text { text: root.status == "" ? "لا مصادر بعد — يُسجَّل الدخول إلى Nuvio لتُجلب إضافات الحساب." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                        }
+                        if root.chapter == 2: Text { text: root.sel-story; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
+                        if root.chapter == 3: VerticalLayout {
+                            spacing: 10px;
+                            for c in root.cast: ListRow { line: c; clicked => { root.line-clicked(22, c.id); } }
+                        }
+                        if root.chapter == 4: VerticalLayout {
+                            spacing: 12px;
+                            Text { text: "المقاطع والإعلانات تُفتح في يوتيوب"; color: Theme.muted; font-size: 16px; }
+                            Btn { label: "فتح المقاطع في يوتيوب"; primary: true; width: 300px; clicked => { root.action("trailer"); } }
+                        }
+                        if root.chapter == 5: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "من عالم هذا العمل"; color: Theme.ivory; font-size: 20px; font-weight: 700; }
+                            Btn { label: "صفحة الشركة المنتجة"; width: 300px; clicked => { root.nav(23); } }
+                            Btn { label: "أعمال مشابهة"; width: 300px; clicked => { root.action("similar"); } }
+                        }
+                        if root.chapter == 6: Text { text: root.sel-meta + "\n" + root.sel-story; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
+                    }
+
+                    // ===== sources (standalone) =====
+                    if root.page == 11: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "المصادر"; sub: "من إضافات حساب Nuvio، تُفحص الاستجابة قبل العرض"; }
+                        Btn { label: "تحديث المصادر"; width: 220px; clicked => { root.action("refresh-sources"); } }
+                        for s in root.sources: ListRow { line: s; clicked => { root.line-clicked(11, s.id); } }
+                        if root.sources.length == 0: Text { text: root.status == "" ? "لا مصادر بعد." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                    }
+
+                    // ===== player =====
+                    if root.page == 12: VerticalLayout {
+                        spacing: 16px;
+                        Rectangle {
+                            height: 520px; border-radius: 24px; clip: true;
+                            background: @linear-gradient(160deg, #241b08 0%, #0a0a0d 70%);
+                            border-width: 1px; border-color: Theme.gold;
+                            VerticalLayout {
+                                alignment: center; spacing: 16px;
+                                Text { text: root.player-playing ? "🦅" : "⏸"; font-size: 84px; horizontal-alignment: center; }
+                                Text { text: root.player-title; color: Theme.ivory; font-size: 32px; font-weight: 800; horizontal-alignment: center; }
+                                Text { text: root.player-sub; color: Theme.muted; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
+                                Btn {
+                                    label: "▶ التشغيل على الشاشة الكاملة"; primary: true; width: 380px;
+                                    x: (parent.width - 380px) / 2;
+                                    clicked => { root.action("play-external"); }
+                                }
+                            }
+                        }
+                        FeatherBar { value: root.player-progress; }
+                        Text { text: root.player-time; color: Theme.muted; font-size: 15px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: root.player-playing ? "إيقاف مؤقت" : "تشغيل"; primary: true; width: 180px; clicked => { root.action("player-toggle"); } }
+                            Btn { label: "⏪ ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-back"); } }
+                            Btn { label: "⏩ ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-fwd"); } }
+                            Btn { label: "الترجمة"; width: 150px; clicked => { root.action("subtitles"); } }
+                            Btn { label: "الصوت"; width: 140px; clicked => { root.action("audio"); } }
+                            Btn { label: "السرعة"; width: 140px; clicked => { root.action("speed"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "مؤقّت النوم"; width: 180px; clicked => { root.action("sleep"); } }
+                            Btn { label: "تخطي المقدمة"; width: 190px; clicked => { root.action("skip-intro"); } }
+                            Btn { label: "الحلقة التالية"; width: 190px; clicked => { root.action("next-ep"); } }
+                            Btn { label: "تنزيل هذا المصدر"; width: 220px; clicked => { root.action("player-download"); } }
+                        }
+                        SectionTitle { title: "الرفيق"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
+                        Field { label: "سؤال الرفيق"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
+                        Btn { label: "إرسال إلى الرفيق"; width: 240px; clicked => { root.action("companion-ask"); } }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+
+                    // ===== live TV =====
+                    if root.page == 13: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "البث المباشر"; sub: "قنوات iptv-org حسب الدولة، مع فحص صحة يخفي المعطلة وشارة للحظر المناطقي"; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for c in ["السعودية","الإمارات","مصر","الكويت","قطر","الكل"]: Chip {
+                                label: c; width: 128px; active: root.live-country == c;
+                                clicked => { root.action("country:" + c); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "فحص صحة القنوات"; width: 240px; clicked => { root.action("health-check"); } }
+                            Btn { label: "تحديث الدليل"; width: 200px; clicked => { root.action("epg-refresh"); } }
+                        }
+                        if root.epg-text != "": Text { text: root.epg-text; color: Theme.gold2; font-size: 15px; wrap: word-wrap; }
+                        if root.busy: Text { text: "تُجلب القنوات… خفق جناح"; color: Theme.muted; font-size: 16px; }
+                        for ch in root.channels: ListRow { line: ch; clicked => { root.line-clicked(13, ch.id); } }
+                        if root.channels.length == 0 && !root.busy: Text { text: root.status == "" ? "لا قنوات بعد." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                    }
+
+                    // ===== sports =====
+                    if root.page == 14: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "الرياضة"; sub: "نتائج مباشرة من ESPN، وتُربط المشاهدة بالبث المباشر"; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for s in ["كرة القدم","الدوري السعودي","دوري الأبطال","كرة السلة"]: Chip {
+                                label: s; width: 170px; active: s == "كرة القدم";
+                                clicked => { root.action("sport:" + s); }
+                            }
+                            Btn { label: "تحديث"; small: true; width: 130px; clicked => { root.action("sports-refresh"); } }
+                        }
+                        if root.busy: Text { text: "تُجلب النتائج…"; color: Theme.muted; font-size: 16px; }
+                        for m in root.matches: ListRow { line: m; clicked => { root.line-clicked(14, m.id); } }
+                        if root.matches.length == 0 && !root.busy: Text { text: root.status == "" ? "لا مباريات اليوم." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                    }
+
+                    // ===== music =====
+                    if root.page == 15: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "الموسيقى"; sub: "رائج Deezer وقوائم مزاج، مع معاينة صوتية وتشغيل بالخلفية"; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for m in ["الرائج","هادئ","حماسي","كلاسيكي","بحث"]: Chip {
+                                label: m; width: 128px; active: m == "الرائج";
+                                clicked => { root.action("music:" + m); }
+                            }
+                        }
+                        if root.now-track != "": Rectangle {
+                            height: 76px; border-radius: 16px; background: Theme.panel2;
+                            border-width: 1px; border-color: Theme.gold;
+                            HorizontalLayout {
+                                padding: 16px; spacing: 16px;
+                                Text { text: root.music-playing ? "🎵" : "⏸"; font-size: 30px; }
+                                Text { text: root.now-track; color: Theme.ivory; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                                Btn { label: root.music-playing ? "إيقاف" : "تشغيل"; small: true; width: 130px; clicked => { root.action("music-toggle"); } }
+                            }
+                        }
+                        for t in root.tracks: ListRow { line: t; clicked => { root.line-clicked(15, t.id); } }
+                        if root.tracks.length == 0: Text { text: root.status == "" ? "تُجلب الأغاني…" : root.status; color: Theme.muted; font-size: 16px; }
+                    }
+
+                    // ===== youtube =====
+                    if root.page == 16: VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle { title: "يوتيوب"; sub: "بحث ومقاطع تُفتح في تطبيق يوتيوب، والرائج عند إدخال مفتاح YouTube في الإعدادات"; }
+                        Field { label: "بحث يوتيوب"; value <=> root.search-text; placeholder: "إعلان فيلم، مراجعة، ملخص مباراة"; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "فتح البحث في يوتيوب"; primary: true; width: 300px; clicked => { root.action("yt-search"); } }
+                            Btn { label: "الرائج الآن"; width: 200px; clicked => { root.action("yt-trending"); } }
+                        }
+                        for v in root.yt-items: ListRow { line: v; clicked => { root.line-clicked(16, v.id); } }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+
+                    // ===== local files =====
+                    if root.page == 17: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "الملفات المحلية"; sub: "مكتبة الجهاز الخاصة من مجلدات الأفلام والتنزيلات"; }
+                        Btn { label: "مسح الجهاز"; primary: true; width: 220px; clicked => { root.action("scan-files"); } }
+                        for f in root.files: ListRow { line: f; clicked => { root.line-clicked(17, f.id); } }
+                        if root.files.length == 0: Text { text: root.status == "" ? "لا ملفات بعد — يُمسح الجهاز، وتُمنح صلاحية الوسائط عند طلب النظام." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                    }
+
+                    // ===== downloads =====
+                    if root.page == 18: VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle { title: "التنزيلات"; sub: "تنزيل قابل للإيقاف والاستئناف من حيث توقف، دون فقدان التقدم"; }
+                        Field { label: "رابط تنزيل مباشر"; value <=> root.dl-url; placeholder: "https://…/movie.mp4"; }
+                        Btn { label: "بدء التنزيل"; primary: true; width: 220px; clicked => { root.action("dl-add"); } }
+                        for d in root.downloads: ListRow { line: d; clicked => { root.line-clicked(18, d.id); } }
+                        if root.downloads.length == 0: Text { text: "لا تنزيلات بعد — يُلصق رابط مباشر، أو يُنزَّل مصدر من صفحة العمل."; color: Theme.muted; font-size: 16px; }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+
+                    // ===== library =====
+                    if root.page == 19: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "المكتبة وقوائمي"; sub: "محفوظة على الجهاز وتُزامن مع Nuvio عند تسجيل الدخول"; }
+                        for l in root.library: ListRow { line: l; clicked => { root.line-clicked(19, l.id); } }
+                        if root.library.length == 0: Text { text: "المكتبة فارغة — تُضاف الأعمال من زر «قائمتي» في صفحتها."; color: Theme.muted; font-size: 16px; }
+                    }
+
+                    // ===== countdown =====
+                    if root.page == 20: VerticalLayout {
+                        spacing: 10px;
+                        SectionTitle { title: "القادم والعد التنازلي"; sub: "مواعيد الإصدار والحلقات القادمة"; }
+                        for u in root.upcoming: ListRow { line: u; clicked => { root.line-clicked(20, u.id); } }
+                        if root.upcoming.length == 0: Text { text: root.status == "" ? "لا مواعيد قادمة بعد." : root.status; color: Theme.muted; font-size: 16px; }
+                    }
+
+                    // ===== profile / taste =====
+                    if root.page == 21: VerticalLayout {
+                        spacing: 14px;
+                        Rectangle {
+                            height: 190px; border-radius: 24px;
+                            background: @linear-gradient(160deg, #2a2110 0%, #14141a 65%);
+                            border-width: 1px; border-color: Theme.gold;
+                            VerticalLayout {
+                                padding: 30px; spacing: 8px; alignment: center;
+                                Text { text: "🦅 " + root.profile-name; color: Theme.ivory; font-size: 36px; font-weight: 800; }
+                                Text { text: "بطاقة عضوية Falcon — حدّة العين: ذهبية"; color: Theme.gold2; font-size: 17px; }
+                                Text { text: "تُزامن العضوية والمشاهدة مع حساب Nuvio عند تسجيل الدخول"; color: Theme.muted; font-size: 15px; }
+                            }
+                        }
+                        SectionTitle { title: "لوحة ذوقي"; sub: "تُبنى من المشاهدة والتقييم على الجهاز"; }
+                        for label[i] in ["دراما","حركة","خيال علمي","كوميديا"]: HorizontalLayout {
+                            spacing: 16px;
+                            Text { text: label; color: Theme.ivory; font-size: 17px; width: 150px; }
+                            FeatherBar { value: root.taste-bars[i]; width: 560px; y: 8px; }
+                            Text { text: Math.round(root.taste-bars[i] * 100) + "٪"; color: Theme.gold2; font-size: 16px; }
+                        }
+                        Text { text: root.taste-text; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "تبديل الملف الشخصي"; width: 280px; clicked => { root.nav(2); } }
+                            Btn { label: "تسجيل الخروج من Nuvio"; width: 320px; clicked => { root.action("logout"); } }
+                        }
+                    }
+
+                    // ===== actor / studio =====
+                    if root.page == 22: VerticalLayout {
+                        spacing: 12px;
+                        Text { text: "🎭"; font-size: 72px; }
+                        Text { text: root.actor-name; color: Theme.ivory; font-size: 40px; font-weight: 800; }
+                        Text { text: root.actor-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
+                        Btn { label: "بحث عن أعماله"; primary: true; width: 280px; clicked => { root.action("actor-works"); } }
+                    }
+                    if root.page == 23: VerticalLayout {
+                        spacing: 12px;
+                        Text { text: "🏛"; font-size: 72px; }
+                        Text { text: root.studio-name; color: Theme.ivory; font-size: 40px; font-weight: 800; }
+                        Text { text: root.studio-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
+                        Btn { label: "بحث عن إنتاجاتها"; primary: true; width: 300px; clicked => { root.action("studio-works"); } }
+                    }
+
+                    // ===== family =====
+                    if root.page == 24: VerticalLayout {
+                        spacing: 16px;
+                        SectionTitle { title: "عجلة العائلة"; sub: "تُدار العجلة ويُختار عمل الليلة، وملف الأطفال مقيد بالعمر"; }
+                        Rectangle {
+                            height: 320px; border-radius: 24px; background: Theme.panel;
+                            border-width: 1px; border-color: Theme.gold;
+                            VerticalLayout {
+                                alignment: center; spacing: 16px;
+                                Text { text: "🎡"; font-size: 84px; horizontal-alignment: center; }
+                                Text { text: root.family-pick == "" ? "لم تُدر العجلة بعد" : root.family-pick; color: Theme.ivory; font-size: 28px; font-weight: 800; horizontal-alignment: center; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "إدارة العجلة"; primary: true; width: 240px; clicked => { root.action("spin"); } }
+                            Btn { label: "فتح المختار"; width: 220px; clicked => { root.action("spin-open"); } }
+                            Btn { label: "ملف الأطفال"; width: 220px; clicked => { root.action("kids"); } }
+                        }
+                    }
+
+                    // ===== settings =====
+                    if root.page == 25: VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle { title: "الإعدادات"; sub: "كل ميزة بمفتاح، وتُحفظ المفاتيح والمفاتيح السرية على الجهاز فقط"; }
+                        for t in root.toggles: ToggleRow { t: t; flipped(k, v) => { root.toggle-setting(k, v); } }
+                        SectionTitle { title: "المفاتيح والحسابات"; sub: "إدخال المفتاح يفعّل ميزته فورًا"; }
+                        Field { label: "مفتاح TMDB (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
+                        Field { label: "مفتاح Gemini (الرفيق والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
+                        Field { label: "رمز Trakt"; value <=> root.key-trakt; secret: true; }
+                        Field { label: "مفتاح YouTube Data"; value <=> root.key-youtube; secret: true; }
+                        Field { label: "رابط دليل البرامج XMLTV"; value <=> root.epg-url; placeholder: "https://…/guide.xml.gz"; }
+                        Btn { label: "حفظ المفاتيح وتفعيلها"; primary: true; width: 340px; clicked => { root.action("save-keys"); } }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+
+                    // ===== diagnostics =====
+                    if root.page == 26: VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle { title: "التشخيص والأداء"; sub: "نواة Rust وواجهة Slint ومشغّل أندرويد الأصلي، هدف ١٢٠ إطارًا فأكثر"; }
+                        Text { text: root.diag-text; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "قياس الأداء"; primary: true; width: 220px; clicked => { root.action("diag-run"); } }
+                            Btn { label: "فحص الشبكة"; width: 220px; clicked => { root.action("net-check"); } }
+                            Btn { label: "مسح الذاكرة المؤقتة"; width: 300px; clicked => { root.action("clear-cache"); } }
+                        }
+                        SectionTitle { title: "حالات الواجهة"; sub: "تحميل وفراغ وخطأ وانقطاع وقفل"; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "محاكاة انقطاع"; width: 240px; clicked => { root.action("sim-offline"); } }
+                            Btn { label: "قفل التطبيق"; width: 220px; clicked => { root.nav(3); } }
+                            Btn { label: "حالة الفراغ"; width: 220px; clicked => { root.nav(19); } }
+                        }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+
+                    // ===== about =====
+                    if root.page == 27: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "🦅 Falcon"; color: Theme.gold; font-size: 48px; font-weight: 800; }
+                        Text { text: "الإصدار ١٫٠ — تابلت أندرويد، عربي RTL، نواة Rust وواجهة Slint."; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
+                        Text { text: "التراخيص والنسب: Falcon برخصة GPL-3.0. بُنيت مزاياه على دراسة تطبيقَي موج (halhudhli/mawj) وStream Goat (sherazi5110/stream-goat) وكلاهما GPL-3.0، وأُعيدت كتابتها بـRust دون نسخ كود. بيانات القنوات من iptv-org، والنتائج من ESPN، والموسيقى من Deezer، والكتالوج من TMDB عند إدخال مفتاحه، والمصادر من حساب Nuvio."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                        Btn { label: "فحص التحديثات"; width: 260px; clicked => { root.action("update-check"); } }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                    }
+                }
+            }
+            if root.toast != "": Rectangle {
+                y: parent.height - 84px; x: 36px; height: 52px; width: 620px;
+                border-radius: 14px; background: Theme.panel2;
+                border-width: 1px; border-color: Theme.gold; z: 6;
+                Text { text: root.toast; color: Theme.ivory; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            if root.busy && root.page != 13 && root.page != 14: Rectangle {
+                y: 18px; x: 36px; height: 44px; width: 300px; z: 6;
+                border-radius: 12px; background: #14141acc;
+                border-width: 1px; border-color: Theme.gold;
+                Text { text: "🪽 تُجلب البيانات…"; color: Theme.gold2; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+
+        // nav rail (right)
+        Rectangle {
+            width: 104px; background: #0e0e12;
+            Rectangle { x: 0; width: 1px; height: parent.height; background: Theme.line; }
+            VerticalLayout {
+                padding: 14px; spacing: 6px; alignment: start;
+                Text { text: "🦅"; font-size: 34px; horizontal-alignment: center; }
+                for item in [
+                    {p: 4, i: "⌂", t: "الرئيسية"}, {p: 5, i: "🎬", t: "أفلام"},
+                    {p: 6, i: "📺", t: "مسلسلات"}, {p: 7, i: "🌸", t: "أنمي"},
+                    {p: 8, i: "🧭", t: "اكتشاف"}, {p: 13, i: "📡", t: "مباشر"},
+                    {p: 14, i: "⚽", t: "رياضة"}, {p: 15, i: "🎵", t: "موسيقى"},
+                    {p: 16, i: "▶", t: "يوتيوب"}, {p: 17, i: "🗂", t: "ملفاتي"},
+                    {p: 18, i: "⬇", t: "تنزيلات"}, {p: 19, i: "📚", t: "مكتبتي"},
+                    {p: 20, i: "⏳", t: "القادم"}, {p: 24, i: "🎡", t: "العائلة"},
+                    {p: 21, i: "👤", t: "ملفي"}, {p: 25, i: "⚙", t: "إعدادات"},
+                    {p: 26, i: "🩺", t: "تشخيص"}, {p: 27, i: "ℹ", t: "حول"},
+                ]: Rectangle {
+                    height: 58px; border-radius: 14px;
+                    background: root.page == item.p ? Theme.panel2 : transparent;
+                    border-width: root.page == item.p ? 1px : 0px;
+                    border-color: Theme.gold;
+                    VerticalLayout {
+                        alignment: center; spacing: 1px;
+                        Text { text: item.i; font-size: 21px; horizontal-alignment: center; }
+                        Text { text: item.t; color: root.page == item.p ? Theme.gold2 : Theme.muted; font-size: 12px; horizontal-alignment: center; }
+                    }
+                    TouchArea { clicked => { root.nav(item.p); } }
+                }
+            }
+        }
+    }
+}
