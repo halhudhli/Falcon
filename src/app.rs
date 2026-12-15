@@ -244,6 +244,16 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                     }
                     // continue watching from account progress
                     let progress = nuvio::watch_progress(&sess);
+                    {
+                        let mut s = lock(&st2);
+                        for (id, typ, video, _f, pos, dur) in &progress {
+                            let p = if *pos > 10000.0 { pos / 1000.0 } else { *pos };
+                            let d = if *dur > 10000.0 { dur / 1000.0 } else { *dur };
+                            s.progress.insert(format!("{typ}:{video}"), (p, d));
+                            s.progress.insert(format!("{typ}:{id}"), (p, d));
+                        }
+                    }
+                    push_local_progress(&st2, &sess);
                     if !progress.is_empty() {
                         let mut by_id: std::collections::HashMap<String, Title> =
                             std::collections::HashMap::new();
@@ -472,8 +482,26 @@ fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str)
     });
 }
 
+fn push_local_progress(st: &Shared, sess: &nuvio::Session) {
+    let path = crate::store::data_dir().join("progress.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+    let (id, typ, video) = (v["id"].as_str().unwrap_or(""), v["typ"].as_str().unwrap_or(""), v["video"].as_str().unwrap_or(""));
+    let pos = v["pos"].as_f64().unwrap_or(0.0);
+    let dur = v["dur"].as_f64().unwrap_or(0.0);
+    if id.is_empty() || pos < 5.0 { return; }
+    {
+        let mut s = lock(st);
+        s.progress.insert(format!("{typ}:{video}"), (pos, dur));
+    }
+    match nuvio::progress_push(sess, id, typ, video, (pos * 1000.0) as i64, (dur * 1000.0) as i64) {
+        Ok(()) => { let _ = std::fs::remove_file(&path); lock(st).log("progress pushed"); }
+        Err(e) => lock(st).log(format!("progress push failed: {e}")),
+    }
+}
+
 fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
-    let (source, title_name, typ, video_id, legacy) = {
+    let (source, title_name, typ, video_id, legacy, content_id, resume_secs) = {
         let s = lock(st);
         let Some(src) = s.sources.get(idx).cloned() else {
             toast(weak, "لا مصدر متاح بعد — تُنتظر نتائج الإضافات");
@@ -485,6 +513,8 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(),
             s.current_video.clone(),
             s.legacy_vo,
+            s.current.as_ref().map(|t| t.id.clone()).unwrap_or_default(),
+            s.progress.get(&format!("{}:{}", s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(), s.current_video)).map(|(p, d)| if *d > 0.0 && p / d < 0.95 { *p } else { 0.0 }).unwrap_or(0.0),
         )
     };
     set_status(weak, "تُجلب الترجمة العربية…", true);
@@ -519,7 +549,8 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             .map(|(_, u)| u.clone())
             .collect::<Vec<_>>()
             .join("\n");
-        bridge::play(&source.url, &title_name, &headers, &subs_text, 0.0, legacy);
+        let meta = format!("{content_id}\t{typ}\t{video_id}");
+        bridge::play(&source.url, &title_name, &headers, &subs_text, resume_secs, legacy, &meta);
         set_status(&weak2, "", false);
     });
 }
@@ -888,7 +919,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     .map(|(k, v)| format!("{k}: {v}"))
                     .collect::<Vec<_>>()
                     .join("\n");
-                bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy);
+                bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy, "");
             } else {
                 toast(&weak, "القناة غير متاحة");
             }

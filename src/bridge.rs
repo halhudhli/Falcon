@@ -30,10 +30,10 @@ mod android {
         }
     }
 
-    pub fn play(url: &str, title: &str, headers: &str, subs: &str, start_secs: f64, legacy_vo: bool) {
+    pub fn play(url: &str, title: &str, headers: &str, subs: &str, start_secs: f64, legacy_vo: bool, meta: &str) {
         let clean = |t: &str| t.replace('\0', "");
-        let (url, title, headers, subs) =
-            (clean(url), clean(title), clean(headers), clean(subs));
+        let (url, title, headers, subs, meta) =
+            (clean(url), clean(title), clean(headers), clean(subs), clean(meta));
         with_env(|env, activity| {
             let Ok(cls) = env.find_class("com/halhudhli/falcon/PlayerActivity") else {
                 return;
@@ -56,6 +56,7 @@ mod android {
                 ("title", title.as_str()),
                 ("headers", headers.as_str()),
                 ("subtitles", subs.as_str()),
+                ("meta", meta.as_str()),
             ] {
                 let (Ok(jk), Ok(jv)) = (env.new_string(k), env.new_string(v)) else {
                     return;
@@ -216,7 +217,7 @@ mod android {
 
 #[cfg(not(target_os = "android"))]
 mod stub {
-    pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool) {}
+    pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool, _meta: &str) {}
     // No Android Keystore off-device: encryption honestly unavailable.
     pub fn secure_encrypt(_plain: &str) -> Option<String> {
         None

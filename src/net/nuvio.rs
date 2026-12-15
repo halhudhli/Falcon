@@ -186,3 +186,22 @@ pub fn library_delete(s: &Session, id: &str, typ: &str) -> Result<(), String> {
     }]}))?;
     Ok(())
 }
+
+pub fn progress_push(s: &Session, id: &str, typ: &str, video: &str, pos_ms: i64, dur_ms: i64) -> Result<(), String> {
+    rpc(s, "sync_push_watch_progress", json!({
+        "p_profile_id": 1,
+        "p_entries": [{
+            "content_id": id, "content_type": typ, "video_id": video,
+            "position": pos_ms, "duration": dur_ms,
+            "last_watched": chrono_now_ms(),
+        }],
+    }))?;
+    Ok(())
+}
+
+fn chrono_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

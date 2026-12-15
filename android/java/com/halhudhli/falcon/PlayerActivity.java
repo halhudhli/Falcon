@@ -51,6 +51,7 @@ public class PlayerActivity extends Activity {
     private String subtitles = "";
     private boolean legacyVo;
     private double startSecs;
+    private String meta = "";
 
     public static class FalconMpvView extends BaseMPVView {
         private final boolean legacyVo;
@@ -102,6 +103,7 @@ public class PlayerActivity extends Activity {
         if (title.isEmpty()) title = "Falcon";
         headers = orEmpty(getIntent().getStringExtra("headers"));
         subtitles = orEmpty(getIntent().getStringExtra("subtitles"));
+        meta = orEmpty(getIntent().getStringExtra("meta"));
         legacyVo = getIntent().getBooleanExtra("legacy_vo", false);
         startSecs = getIntent().getDoubleExtra("start", 0);
 
@@ -295,6 +297,7 @@ public class PlayerActivity extends Activity {
                             Log.i(TAG, "libmpv playing time-pos=" + pos);
                             runOnUiThread(() -> status.setVisibility(View.GONE));
                         }
+                        saveProgress(pos);
                         Boolean eof = mpvView.getMpv().getPropertyBoolean("eof-reached");
                         if (eof != null && eof) {
                             runOnUiThread(this::finish);
@@ -426,6 +429,28 @@ public class PlayerActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+    }
+
+    private long lastProgressSave;
+
+    private void saveProgress(Double pos) {
+        if (meta.isEmpty() || pos == null || pos < 5) return;
+        long now = System.currentTimeMillis();
+        if (now - lastProgressSave < 5000) return;
+        lastProgressSave = now;
+        try {
+            String[] parts = meta.split("\t", -1);
+            if (parts.length < 3) return;
+            Double dur = mpvView.getMpv().getPropertyDouble("duration");
+            String json = "{\"id\":\"" + parts[0] + "\",\"typ\":\"" + parts[1]
+                    + "\",\"video\":\"" + parts[2] + "\",\"pos\":" + pos
+                    + ",\"dur\":" + (dur == null ? 0 : dur) + "}";
+            File f = new File(getFilesDir(), "progress.json");
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(json.getBytes("UTF-8"));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
