@@ -25,7 +25,7 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Falcon"
         android:usesCleartextTraffic="true"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:supportsRtl="true"
         android:hardwareAccelerated="true"
         android:extractNativeLibs="true">
