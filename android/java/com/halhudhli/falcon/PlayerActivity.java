@@ -131,11 +131,6 @@ public class PlayerActivity extends Activity {
             if (instance.mpvAlive && instance.mpvView != null) {
                 instance.mpvView.getMpv().setPropertyDouble("speed", speed);
             }
-            if (instance.video != null && android.os.Build.VERSION.SDK_INT >= 23) {
-                try { instance.video.setPlaybackParams(
-                        instance.video.getPlaybackParams().setSpeed((float) speed)); }
-                catch (Throwable ignored) {}
-            }
             if (instance.audio != null && android.os.Build.VERSION.SDK_INT >= 23) {
                 try { instance.audio.setPlaybackParams(
                         instance.audio.getPlaybackParams().setSpeed((float) speed)); }
