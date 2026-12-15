@@ -806,7 +806,7 @@ export component AppWindow inherits Window {
                         SectionTitle { title: "الإعدادات"; sub: "كل ميزة بمفتاح، وتُحفظ المفاتيح والمفاتيح السرية على الجهاز فقط"; }
                         for t in root.toggles: ToggleRow { t: t; flipped(k, v) => { root.toggle-setting(k, v); } }
                         SectionTitle { title: "المفاتيح والحسابات"; sub: "لكل مفتاح زر تشغيل وإيقاف أعلاه، وإدخاله يفعّل ميزته فورًا"; }
-                        Field { label: "مفتاح TMDB (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
+                        Field { label: "مفتاح TMDB — يُضاف هنا داخل التطبيق فقط (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
                         Field { label: "مفتاح Gemini (مساعد Falcon والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
                         Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
                         Field { label: "مفتاح MDBList"; value <=> root.key-mdblist; secret: true; }
