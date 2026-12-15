@@ -566,7 +566,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
     pool.submit(move || {
         let mut channels = Vec::new();
         let playlist = lock(&st2).keys.get("playlist_url").cloned().unwrap_or_default();
-        if playlist.starts_with("http") {
+        if playlist.starts_with("http") || playlist.starts_with("xtream://") {
             match iptv::playlist_url(&playlist) {
                 Ok(list) => channels.extend(list),
                 Err(e) => lock(&st2).log(format!("playlist failed: {e}")),
@@ -896,7 +896,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let weak = weak.clone();
         ui.on_add_playlist(move |url| {
             let url = url.trim().to_string();
-            if !url.starts_with("http") {
+            if !url.starts_with("http") && !url.starts_with("xtream://") {
                 set_status(&weak, "يُلصق رابط قائمة يبدأ بـ http", false);
                 return;
             }
