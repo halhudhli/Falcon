@@ -60,13 +60,18 @@ pub struct NuvioSession {
     pub email: String,
 }
 
+// Official Nuvio server is baked in (mawj ServerConfiguration); the
+// /.well-known/nuvio discovery document is only for self-hosted servers.
+const NUVIO_BACKEND: &str = "https://api.nuvio.tv";
+const NUVIO_PUBLISHABLE_KEY: &str = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN";
+
 pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> {
-    let disc = get_json("https://api.nuvio.tv/.well-known/nuvio")?;
-    let backend = disc["backend_url"].as_str().unwrap_or("https://api.nuvio.tv").trim_end_matches('/').to_string();
-    let key = disc["publishable_key"].as_str().ok_or("تعذر اكتشاف خادم Nuvio")?.to_string();
+    let backend = NUVIO_BACKEND.to_string();
+    let key = NUVIO_PUBLISHABLE_KEY.to_string();
     let mut r = agent()
         .post(format!("{backend}/auth/v1/token?grant_type=password"))
         .header("apikey", &key)
+        .header("Authorization", format!("Bearer {{key}}"))
         .header("Content-Type", "application/json")
         .send_json(json!({"email": email, "password": password}))
         .map_err(|e| format!("فشل تسجيل الدخول: {e}"))?;
@@ -87,7 +92,7 @@ pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> 
 /// Addon manifest URLs from the owner's Nuvio account (sources via Nuvio only).
 pub fn nuvio_addons(s: &NuvioSession) -> Result<Vec<String>, String> {
     let mut r = agent()
-        .get(format!("{}/rest/v1/addons?select=*&order=sort_order.asc", s.backend))
+        .get(format!("{}/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq.1&order=sort_order.asc", s.backend))
         .header("apikey", &s.publishable_key)
         .header("Authorization", format!("Bearer {}", s.access_token))
         .call()
