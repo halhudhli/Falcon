@@ -1001,6 +1001,16 @@ mod platform {
         });
     }
 
+    pub fn bug_report() {
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
+                let _ = env.call_static_method(&cls, "captureAndShare",
+                    "(Landroid/app/Activity;)V",
+                    &[jni::objects::JValue::Object(activity)]);
+            }
+        });
+    }
+
     pub fn player_control(method: &str) {
         let method = method.to_string();
         with_env(|env, _| {
@@ -1016,6 +1026,7 @@ mod platform {
     pub fn play(_url: &str, _title: &str, _audio: bool) {}
     pub fn open_url(_url: &str) {}
     pub fn player_control(_method: &str) {}
+    pub fn bug_report() {}
 }
 
 fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: String, audio: bool) {
@@ -1117,6 +1128,8 @@ fn run_app() {
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
         ui.set_key_gemini(s.keys.get("gemini").cloned().unwrap_or_default().into());
         ui.set_key_trakt(s.keys.get("trakt").cloned().unwrap_or_default().into());
+        ui.set_key_trakt_secret(s.keys.get("trakt_secret").cloned().unwrap_or_default().into());
+        ui.set_key_simkl(s.keys.get("simkl").cloned().unwrap_or_default().into());
         ui.set_key_youtube(s.keys.get("youtube").cloned().unwrap_or_default().into());
         ui.set_epg_url(s.keys.get("epg").cloned().unwrap_or_default().into());
     }
@@ -1940,6 +1953,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     s.keys.insert("tmdb".into(), ui.get_key_tmdb().trim().into());
                     s.keys.insert("gemini".into(), ui.get_key_gemini().trim().into());
                     s.keys.insert("trakt".into(), ui.get_key_trakt().trim().into());
+                    s.keys.insert("trakt_secret".into(), ui.get_key_trakt_secret().trim().into());
+                    s.keys.insert("simkl".into(), ui.get_key_simkl().trim().into());
                     s.keys.insert("youtube".into(), ui.get_key_youtube().trim().into());
                     s.keys.insert("epg".into(), ui.get_epg_url().trim().into());
                 }
@@ -1950,6 +1965,35 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 if st.lock().unwrap_or_else(|e| e.into_inner()).keys.get("tmdb").map(|k| k.is_empty()).unwrap_or(true) {
                     ui.set_busy(false);
                 }
+            }
+            "link-trakt" | "link-simkl" => {
+                let trakt = a == "link-trakt";
+                let id = st.lock().unwrap_or_else(|e| e.into_inner())
+                    .keys.get(if trakt { "trakt" } else { "simkl" }).cloned().unwrap_or_default();
+                if id.is_empty() {
+                    ui.set_status(if trakt {
+                        "يُدخل معرّف عميل Trakt ويُحفظ أولًا".into()
+                    } else {
+                        "يُدخل معرّف عميل Simkl ويُحفظ أولًا".into()
+                    });
+                } else {
+                    ui.set_busy(true);
+                    let weak2 = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let r = if trakt { net::trakt_device_code(&id) } else { net::simkl_device_code(&id) };
+                        spawn_ui(weak2, move |ui| {
+                            ui.set_busy(false);
+                            ui.set_status(match r {
+                                Ok((code, url)) => format!("رمز الربط {code} — يُدخل في {url}").into(),
+                                Err(e) => format!("تعذّر بدء الربط: {e}").into(),
+                            });
+                        });
+                    });
+                }
+            }
+            "bug-report" => {
+                platform::bug_report();
+                toast(&ui, "تُلتقط لقطة وتُفتح ورقة المشاركة");
             }
             "diag-run" => {
                 ui.invoke_nav(26);
