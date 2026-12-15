@@ -395,6 +395,7 @@ export component AppWindow inherits Window {
 
     // hero / selected title
     in property <string> hero-title: "Falcon";
+    in property <bool> has-catalogue: false;
     in property <string> hero-sub: "";
     in property <string> hero-why: "";
     in property <string> hero-meta: "";
@@ -645,12 +646,13 @@ export component AppWindow inherits Window {
                                 Text { text: root.hero-title; color: Theme.ivory; font-family: Theme.display; font-size: 74px; font-weight: 800; }
                                 Text { text: root.hero-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.hero-sub; color: Theme.ivory; font-size: 17px; wrap: word-wrap; width: 640px; }
-                                HorizontalLayout {
+                                if root.has-catalogue: HorizontalLayout {
                                     spacing: 12px;
                                     PlayBtn { clicked => { root.action("hero-play"); } }
                                     Btn { label: "التفاصيل"; width: 150px; clicked => { root.action("hero-open"); } }
                                     Btn { label: "＋ قائمتي"; width: 150px; clicked => { root.action("hero-list"); } }
                                 }
+                                if !root.has-catalogue: Btn { label: "تسجيل الدخول إلى Nuvio وسحب الإضافات"; primary: true; width: 460px; clicked => { root.nav(1); } }
                             }
                         }
                         Rectangle {
