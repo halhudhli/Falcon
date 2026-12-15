@@ -25,7 +25,7 @@ mod android {
                     let activity = jni::objects::JObject::from_raw(act as jni::sys::jobject);
                     f(&mut env, &activity);
                     std::mem::forget(activity);
-                }
+                };
             }
         }
     }
@@ -129,7 +129,7 @@ mod android {
                                 let js = jni::objects::JString::from(obj);
                                 if let Ok(s) = env.get_string(&js) {
                                     out = Some(String::from(s));
-                                }
+                                };
                             }
                         }
                     }
@@ -185,7 +185,7 @@ mod android {
                                     let js = jni::objects::JString::from(obj);
                                     if let Ok(s) = env.get_string(&js) {
                                         out = Some(String::from(s));
-                                    }
+                                    };
                                 }
                             }
                         }
