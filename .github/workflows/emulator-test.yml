@@ -120,14 +120,10 @@ jobs:
             adb logcat -d > shots/logcat.txt
             grep -E "FATAL|UnsatisfiedLink|dlopen|panic|falcon" shots/logcat.txt | tail -60 || true
             adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
-            adb shell input tap 632 1320; sleep 3
-            adb exec-out screencap -p > shots/02-profiles.png
-            adb shell input tap 626 800; sleep 2
-            adb exec-out screencap -p > shots/03-pin.png
-            adb shell input tap 1056 660; sleep 1
-            adb shell input tap 1280 660; sleep 1
-            adb shell input tap 1504 660; sleep 1
-            adb shell input tap 1056 836; sleep 4
+            # guest entry: honest empty catalogue, no demo data anywhere
+            adb shell input tap 632 1320; sleep 4
+            adb exec-out screencap -p > shots/02-guest-home-empty.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED ON GUEST ENTRY"; exit 1)
             adb exec-out screencap -p > shots/04-home.png
             adb shell input tap 2428 710; sleep 3
             adb exec-out screencap -p > shots/05-movies.png
