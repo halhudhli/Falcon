@@ -1,31 +1,34 @@
 # Third-party attribution
 
-Falcon is GPL-3.0-only. Its feature set was designed by studying two
-GPL-3.0 projects and reimplementing their behaviour in Rust (no code copied):
+Falcon is GPL-3.0. Source is available in this repository.
 
-- **Mawj** — https://github.com/halhudhli/mawj (GPL-3.0): Nuvio account
-  integration, catalogue, profiles, taste board, Falcon assistant, live TV.
-- **Stream Goat** — https://github.com/sherazi5110/stream-goat (GPL-3.0):
-  iptv-org live TV with health checks, sports scores, music, local files.
-  Its CloudStream/Stremio addon systems are deliberately not used; sources
-  come through the owner's Nuvio account only.
+## Functional references (rebuilt in Rust, no code copied)
 
-Runtime data/services (accessed live, not bundled):
-iptv-org (channel lists), ESPN public scoreboard, Deezer (chart/search and
-30s previews), Nuvio (owner account), TMDB / Gemini / Simkl / MDBList / YouTube Data
-(owner-entered keys), XMLTV guide (owner-entered URL).
+- **Mawj** (`halhudhli/mawj`, GPL-3.0) — the owner's app; the complete
+  functional/visual reference for Falcon (divisions, living backgrounds,
+  page depth, Nuvio integration). Its repository is never modified.
+- **Tuvora** (`paradox-kush/TuvoraMobile`, GPL-3.0, https://tuvora.co) —
+  IPTV (M3U/Xtream/Stalker), EPG, sports centre, Jellyfin/Emby/Plex.
+  Tuvora is built on **Nuvio** by NuvioMedia (GPL-3.0).
+- **Stremio addon protocol** — manifest/catalog/meta/stream/subtitles
+  shapes implemented from the public protocol documentation.
 
-Bundled: Slint (GPL-3.0 / royalty-free / commercial tri-license), ureq,
-serde_json, flate2, image, jni — see Cargo.lock. Fonts: Noto Kufi Arabic and
-Noto Sans Arabic (SIL OFL 1.1).
+## Bundled components
 
-Bundled player: libmpv + FFmpeg via mpv-android-lib 0.1.1
-(io.github.aryan447:mpv-android-lib-android, Maven Central), GPL-3.0-or-later,
-with cacert.pem and subfont.ttf assets. Kotlin stdlib / coroutines / atomicfu
-(Apache-2.0) for its wrapper. The platform VideoView remains as fallback.
+- **libmpv / FFmpeg** via `mpv-android-lib` AAR (Maven Central, pinned
+  version + SHA-256 in `scripts/build-apk.sh`). mpv and FFmpeg are
+  GPL/LGPL; the AAR wrapper classes are a binary dependency only — no
+  Kotlin is written in this project.
+- **Slint** (GPL-3.0) — UI toolkit.
+- **Amiri** and **IBM Plex Sans Arabic** fonts (SIL OFL 1.1), fetched in
+  CI from google/fonts with pinned SHA-256 (`scripts/fetch-fonts.sh`).
+- Rust crates: ureq (MIT/Apache-2.0), serde_json (MIT/Apache-2.0),
+  flate2 (MIT/Apache-2.0), sha2 (MIT/Apache-2.0), image (MIT/Apache-2.0),
+  jni (MIT/Apache-2.0).
 
-- **Stream-Tube-Desktop** — https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop
-  (MIT, Copyright (c) 2026 Avaneesh Inamdar): full ad-free YouTube experience adapted
-  functionally inside Falcon — keyless Innertube search and trending,
-  visionOS/iOS Innertube HLS manifest played in libmpv, plus
-  SponsorBlock skip segments (data: sponsor.ajay.app, CC BY-NC-SA 4.0).
+## Data services (user-configured, keys entered in-app only)
+
+- **Nuvio** account/addons; **TMDB** metadata (this product uses the
+  TMDB API but is not endorsed or certified by TMDB; JustWatch
+  attribution applies where watch providers are shown).
+- **iptv-org** public channel lists.

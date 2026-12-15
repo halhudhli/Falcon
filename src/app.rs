@@ -1,0 +1,972 @@
+//! Screen glue: callbacks, account refresh fan-out, rendering models,
+//! poster loading, playback launch. Network/disk never on the UI thread.
+
+use crate::bridge;
+use crate::data::{RowData, Title};
+use crate::net::{addons, iptv, nuvio, tmdb};
+use crate::sched::parallel_map;
+use crate::state::{lock, rows_from_json, rows_to_json, Shared};
+use crate::store;
+use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, Row, SourceRow};
+use slint::{Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+thread_local! {
+    static ROWS_MODEL: RefCell<Option<Rc<VecModel<Row>>>> = const { RefCell::new(None) };
+    static GRID_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
+    static CHANNELS_MODEL: RefCell<Option<Rc<VecModel<UiChannel>>>> = const { RefCell::new(None) };
+}
+
+fn card(t: &Title) -> Card {
+    Card {
+        id: t.id.clone().into(),
+        typ: t.typ.clone().into(),
+        name: t.name.clone().into(),
+        meta: t.meta_line().into(),
+        poster: Image::default(),
+        progress: t.progress,
+    }
+}
+
+fn decode_image(bytes: &[u8], w: u32, h: u32) -> Option<SharedPixelBuffer<slint::Rgba8Pixel>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let img = img.thumbnail(w, h).to_rgba8();
+    let (iw, ih) = img.dimensions();
+    Some(SharedPixelBuffer::clone_from_slice(img.as_raw(), iw, ih))
+}
+
+/// Fetch one image on the image pool, deliver pixels to the UI thread.
+fn load_image(st: &Shared, url: String, w: u32, h: u32, apply: impl FnOnce(Image) + Send + 'static) {
+    if url.is_empty() {
+        return;
+    }
+    let pool = lock(st).pools.img.clone();
+    pool.submit(move || {
+        if let Ok(bytes) = crate::net::get_bytes(&url) {
+            if let Some(buf) = decode_image(&bytes, w, h) {
+                let _ = slint::invoke_from_event_loop(move || {
+                    apply(Image::from_rgba8(buf));
+                });
+            }
+        }
+    });
+}
+
+fn toast(weak: &Weak<AppWindow>, msg: &str) {
+    let msg = msg.to_string();
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast(msg.into());
+        }
+    });
+}
+
+fn set_status(weak: &Weak<AppWindow>, msg: &str, busy: bool) {
+    let msg = msg.to_string();
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_status(msg.into());
+            ui.set_busy(busy);
+        }
+    });
+}
+
+pub fn render_rows(st: &Shared, weak: &Weak<AppWindow>) {
+    let rows = lock(st).rows.clone();
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        // hero = first title with a backdrop
+        let hero = rows
+            .iter()
+            .flat_map(|r| r.titles.iter())
+            .find(|t| !t.background.is_empty())
+            .cloned();
+        if let Some(h) = &hero {
+            ui.set_has_hero(true);
+            ui.set_hero_id(h.id.clone().into());
+            ui.set_hero_typ(h.typ.clone().into());
+            ui.set_hero_name(h.name.clone().into());
+            ui.set_hero_meta(h.meta_line().into());
+            ui.set_hero_overview(h.overview.clone().into());
+            let weak3 = weak2.clone();
+            load_image(&st2, h.background.clone(), 1280, 720, move |img| {
+                if let Some(ui) = weak3.upgrade() {
+                    ui.set_hero_backdrop(img);
+                }
+            });
+        } else {
+            ui.set_has_hero(false);
+        }
+        let model: Rc<VecModel<Row>> = Rc::new(VecModel::default());
+        for row in &rows {
+            let cards: Rc<VecModel<Card>> = Rc::new(VecModel::default());
+            for t in &row.titles {
+                cards.push(card(t));
+            }
+            model.push(Row {
+                title: row.title.clone().into(),
+                cards: ModelRc::from(cards),
+            });
+        }
+        ui.set_rows(ModelRc::from(model.clone()));
+        ROWS_MODEL.with(|m| *m.borrow_mut() = Some(model));
+        // posters, visible rows first
+        for (ri, row) in rows.iter().enumerate() {
+            for (ci, t) in row.titles.iter().enumerate() {
+                if t.poster.is_empty() {
+                    continue;
+                }
+                load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+                    ROWS_MODEL.with(|m| {
+                        if let Some(model) = m.borrow().as_ref() {
+                            if let Some(row) = model.row_data(ri) {
+                                if let Some(mut c) = row.cards.row_data(ci) {
+                                    c.poster = img;
+                                    row.cards.set_row_data(ci, c);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+        }
+    });
+}
+
+fn render_grid(st: &Shared, weak: &Weak<AppWindow>, titles: Vec<Title>) {
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<Card>> = Rc::new(VecModel::default());
+        for t in &titles {
+            model.push(card(t));
+        }
+        ui.set_grid(ModelRc::from(model.clone()));
+        GRID_MODEL.with(|m| *m.borrow_mut() = Some(model));
+        for (ci, t) in titles.iter().enumerate() {
+            if t.poster.is_empty() {
+                continue;
+            }
+            load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+                GRID_MODEL.with(|m| {
+                    if let Some(model) = m.borrow().as_ref() {
+                        if let Some(mut c) = model.row_data(ci) {
+                            c.poster = img;
+                            model.set_row_data(ci, c);
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn account_line(st: &Shared) -> String {
+    let s = lock(st);
+    match &s.session {
+        Some(sess) => format!(
+            "Zoro · {} إضافة",
+            s.addons.len()
+        )
+        .replace(&sess.email, "Zoro"),
+        None => "دون حساب".to_string(),
+    }
+}
+
+/// Full account refresh: addons -> manifests -> catalogs -> rows,
+/// continue-watching from progress, TMDB rows if a key exists.
+/// Runs on the network pool; fan-out capped at 6 concurrent.
+pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
+    let (pool, session, tmdb_key) = {
+        let mut s = lock(st);
+        s.generation += 1;
+        (
+            s.pools.net.clone(),
+            s.session.clone(),
+            s.keys.get("tmdb").cloned().unwrap_or_default(),
+        )
+    };
+    let gen = lock(st).generation;
+    set_status(weak, "يُسحب الكتالوج من الإضافات…", true);
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let mut rows: Vec<RowData> = Vec::new();
+        let mut note = String::new();
+        if let Some(mut sess) = session {
+            match nuvio::addon_urls(&sess) {
+                Ok(urls) => {
+                    let fetched = parallel_map(urls, 6, |u| addons::fetch_manifest(&u));
+                    let mut ok = Vec::new();
+                    let mut failed = Vec::new();
+                    for r in fetched {
+                        match r {
+                            Ok(a) => ok.push(a),
+                            Err(e) => failed.push(e),
+                        }
+                    }
+                    {
+                        let mut s = lock(&st2);
+                        s.log(format!(
+                            "addons: {} ok, {} failed",
+                            ok.len(),
+                            failed.len()
+                        ));
+                        s.addons = ok.clone();
+                        s.failed_addons = failed;
+                    }
+                    // catalogs in account order, capped fan-out
+                    let mut jobs: Vec<(usize, addons::CatalogDef)> = Vec::new();
+                    for (i, a) in ok.iter().enumerate() {
+                        for def in a.catalogs.iter().filter(|c| !c.needs_extra) {
+                            jobs.push((i, def.clone()));
+                        }
+                    }
+                    let ok_ref = &ok;
+                    let results = parallel_map(jobs, 6, |(i, def)| {
+                        addons::catalog_row(&ok_ref[i], &def)
+                    });
+                    for r in results.into_iter().flatten() {
+                        // dedupe within row
+                        let mut seen = HashSet::new();
+                        let mut row = r;
+                        row.titles.retain(|t| seen.insert(format!("{}:{}", t.typ, t.id)));
+                        if !row.titles.is_empty() {
+                            rows.push(row);
+                        }
+                    }
+                    // continue watching from account progress
+                    let progress = nuvio::watch_progress(&sess);
+                    if !progress.is_empty() {
+                        let mut by_id: std::collections::HashMap<String, Title> =
+                            std::collections::HashMap::new();
+                        for row in &rows {
+                            for t in &row.titles {
+                                by_id
+                                    .entry(format!("{}:{}", t.typ, t.id))
+                                    .or_insert_with(|| t.clone());
+                            }
+                        }
+                        let mut cont: Vec<Title> = Vec::new();
+                        for (id, typ, _video, frac, _pos, _dur) in &progress {
+                            if *frac <= 0.01 || *frac >= 0.98 {
+                                continue;
+                            }
+                            if let Some(t) = by_id.get(&format!("{typ}:{id}")) {
+                                let mut t = t.clone();
+                                t.progress = *frac;
+                                if !cont.iter().any(|x: &Title| x.id == t.id) {
+                                    cont.push(t);
+                                }
+                            }
+                        }
+                        if !cont.is_empty() {
+                            rows.insert(
+                                0,
+                                RowData {
+                                    title: "متابعة المشاهدة".to_string(),
+                                    titles: cont,
+                                },
+                            );
+                        }
+                    }
+                    let _ = &mut sess;
+                }
+                Err(e) if e.starts_with("401") || e.starts_with("403") => {
+                    // one refresh attempt, persist rotated tokens at once
+                    match nuvio::refresh(&sess) {
+                        Ok(new_sess) => {
+                            {
+                                let mut s = lock(&st2);
+                                s.session = Some(new_sess);
+                                s.persist();
+                                s.log("nuvio session refreshed");
+                            }
+                            note = "جُدّدت الجلسة — تُعاد المحاولة".to_string();
+                            refresh_account(&st2, &weak2);
+                            return;
+                        }
+                        Err(_) => {
+                            note = "انتهت جلسة Nuvio — يُسجَّل الدخول من جديد".to_string();
+                        }
+                    }
+                }
+                Err(e) => {
+                    note = format!("تعذّر سحب الإضافات: {e}");
+                }
+            }
+        }
+        if !tmdb_key.is_empty() {
+            rows.extend(tmdb::trending_rows(&tmdb_key));
+        }
+        if lock(&st2).generation != gen {
+            return; // superseded
+        }
+        if !rows.is_empty() {
+            store::cache_write("home", &rows_to_json(&rows));
+            let mut s = lock(&st2);
+            s.rows = rows;
+            s.index_titles();
+            s.log(format!("home rows: {}", s.rows.len()));
+        }
+        render_rows(&st2, &weak2);
+        let line = account_line(&st2);
+        let weak3 = weak2.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak3.upgrade() {
+                ui.set_account_line(line.into());
+            }
+        });
+        set_status(&weak2, &note, false);
+    });
+}
+
+fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
+    let title = {
+        let s = lock(st);
+        s.titles
+            .get(&format!("{typ}:{id}"))
+            .cloned()
+            .unwrap_or(Title {
+                id: id.clone(),
+                typ: typ.clone(),
+                ..Default::default()
+            })
+    };
+    {
+        let mut s = lock(st);
+        s.current = Some(title.clone());
+        s.current_video = id.clone();
+        s.episodes.clear();
+        s.sources.clear();
+    }
+    let weak2 = weak.clone();
+    let t2 = title.clone();
+    let st_img = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            ui.set_t_name(t2.name.clone().into());
+            ui.set_t_meta(t2.meta_line().into());
+            ui.set_t_overview(t2.overview.clone().into());
+            ui.set_episodes(ModelRc::from(Rc::new(VecModel::<UiEpisode>::default())));
+            ui.set_sources(ModelRc::from(Rc::new(VecModel::<SourceRow>::default())));
+            ui.set_sources_note("تُجلب المصادر من الإضافات…".into());
+            ui.set_page(8);
+            ui.set_busy(true);
+        }
+    });
+    if !title.background.is_empty() {
+        let weak3 = weak.clone();
+        load_image(st, title.background.clone(), 1280, 720, move |img| {
+            if let Some(ui) = weak3.upgrade() {
+                ui.set_t_backdrop(img);
+            }
+        });
+    }
+    let _ = st_img;
+    // meta + sources on network pool
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak4 = weak.clone();
+    pool.submit(move || {
+        let addons = lock(&st2).addons.clone();
+        let mut title = title;
+        let episodes = addons::meta(&addons, &mut title);
+        let video_id = if episodes.is_empty() {
+            title.id.clone()
+        } else {
+            episodes[0].id.clone()
+        };
+        {
+            let mut s = lock(&st2);
+            s.current = Some(title.clone());
+            s.episodes = episodes.clone();
+            s.current_video = video_id.clone();
+        }
+        fetch_sources(&st2, &weak4, &title.typ, &video_id);
+        let weak5 = weak4.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak5.upgrade() {
+                ui.set_t_name(title.name.clone().into());
+                ui.set_t_meta(title.meta_line().into());
+                ui.set_t_overview(title.overview.clone().into());
+                let model: Rc<VecModel<UiEpisode>> = Rc::new(VecModel::default());
+                for e in &episodes {
+                    model.push(UiEpisode {
+                        id: e.id.clone().into(),
+                        label: e.label.clone().into(),
+                        meta: e.meta.clone().into(),
+                    });
+                }
+                ui.set_episodes(ModelRc::from(model));
+            }
+        });
+    });
+}
+
+fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str) {
+    let addons = lock(st).addons.clone();
+    let serving: Vec<addons::Addon> = addons
+        .into_iter()
+        .filter(|a| a.serves("stream", typ, video_id))
+        .collect();
+    let typ = typ.to_string();
+    let video_id = video_id.to_string();
+    let results = parallel_map(serving, 6, |a| addons::streams(&a, &typ, &video_id));
+    let mut sources = Vec::new();
+    let mut unplayable = 0usize;
+    for (list, un) in results {
+        sources.extend(list);
+        unplayable += un;
+    }
+    sources.sort_by(|a, b| b.score.cmp(&a.score));
+    sources.truncate(60);
+    {
+        let mut s = lock(st);
+        s.log(format!(
+            "sources: {} playable, {} infohash/external",
+            sources.len(),
+            unplayable
+        ));
+        s.sources = sources.clone();
+    }
+    let note = if sources.is_empty() {
+        if unplayable > 0 {
+            format!("لا مصادر قابلة للتشغيل مباشرة — وُجد {unplayable} مصدر تورنت/خارجي لا يُشغَّل داخل Falcon")
+        } else {
+            "لا مصادر لهذا العمل من الإضافات الحالية".to_string()
+        }
+    } else {
+        format!("{} مصدرًا مرتبًا بالجودة والديبريد", sources.len())
+    };
+    let weak2 = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+            for src in &sources {
+                model.push(SourceRow {
+                    label: src.label.clone().into(),
+                    detail: src.detail.clone().into(),
+                });
+            }
+            ui.set_sources(ModelRc::from(model));
+            ui.set_sources_note(note.into());
+            ui.set_busy(false);
+        }
+    });
+}
+
+fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
+    let (source, title_name, typ, video_id, legacy) = {
+        let s = lock(st);
+        let Some(src) = s.sources.get(idx).cloned() else {
+            toast(weak, "لا مصدر متاح بعد — تُنتظر نتائج الإضافات");
+            return;
+        };
+        (
+            src,
+            s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+            s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(),
+            s.current_video.clone(),
+            s.legacy_vo,
+        )
+    };
+    set_status(weak, "تُجلب الترجمة العربية…", true);
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let addons = lock(&st2).addons.clone();
+        let serving: Vec<addons::Addon> = addons
+            .into_iter()
+            .filter(|a| a.serves("subtitles", &typ, &video_id))
+            .collect();
+        let results = parallel_map(serving, 6, |a| addons::subtitles(&a, &typ, &video_id));
+        let mut subs: Vec<(String, String)> = results.into_iter().flatten().collect();
+        subs.sort_by_key(|(lang, _)| if addons::is_arabic_lang(lang) { 0 } else { 1 });
+        let mut seen = HashSet::new();
+        subs.retain(|(_, u)| seen.insert(u.clone()));
+        subs.truncate(12);
+        let arabic = subs.iter().filter(|(l, _)| addons::is_arabic_lang(l)).count();
+        {
+            let mut s = lock(&st2);
+            s.log(format!("subtitles: {} total, {} arabic", subs.len(), arabic));
+        }
+        let headers = source
+            .headers
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let subs_text = subs
+            .iter()
+            .map(|(_, u)| u.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        bridge::play(&source.url, &title_name, &headers, &subs_text, 0.0, legacy);
+        set_status(&weak2, "", false);
+    });
+}
+
+fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
+    if !lock(st).channels.is_empty() {
+        return;
+    }
+    set_status(weak, "تُجلب القنوات…", true);
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let mut channels = Vec::new();
+        for code in ["sa", "ae", "eg", "kw", "qa"] {
+            if let Ok(list) = iptv::iptv_org_country(code) {
+                channels.extend(list);
+            }
+            if channels.len() >= 240 {
+                break;
+            }
+        }
+        channels.truncate(240);
+        {
+            let mut s = lock(&st2);
+            s.log(format!("live channels: {}", channels.len()));
+            s.channels = channels.clone();
+        }
+        let weak3 = weak2.clone();
+        let st3 = st2.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak3.upgrade() else { return };
+            let model: Rc<VecModel<UiChannel>> = Rc::new(VecModel::default());
+            for ch in &channels {
+                model.push(UiChannel {
+                    name: ch.name.clone().into(),
+                    now: ch.group.clone().into(),
+                    logo: Image::default(),
+                });
+            }
+            ui.set_channels(ModelRc::from(model.clone()));
+            CHANNELS_MODEL.with(|m| *m.borrow_mut() = Some(model));
+            for (i, ch) in channels.iter().enumerate() {
+                if ch.logo.is_empty() {
+                    continue;
+                }
+                load_image(&st3, ch.logo.clone(), 240, 120, move |img| {
+                    CHANNELS_MODEL.with(|m| {
+                        if let Some(model) = m.borrow().as_ref() {
+                            if let Some(mut c) = model.row_data(i) {
+                                c.logo = img;
+                                model.set_row_data(i, c);
+                            }
+                        }
+                    });
+                });
+            }
+        });
+        set_status(&weak2, "", false);
+    });
+}
+
+fn diag_text(st: &Shared) -> String {
+    let s = lock(st);
+    let mut out = String::new();
+    out.push_str(&format!("Falcon {}\n", env!("CARGO_PKG_VERSION")));
+    out.push_str(&format!(
+        "الحساب: {}\n",
+        s.session.as_ref().map(|x| x.email.as_str()).unwrap_or("دون حساب")
+    ));
+    out.push_str(&format!(
+        "الإضافات: {} ناجحة، {} فاشلة\n",
+        s.addons.len(),
+        s.failed_addons.len()
+    ));
+    for a in &s.addons {
+        out.push_str(&format!("- {}\n", a.name));
+    }
+    out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
+    out.push_str(&format!(
+        "المشغّل: {}\n",
+        if s.legacy_vo {
+            "المسار القديم vo=gpu (مفتاح الرجوع)"
+        } else {
+            "المسار الآمن vo=mediacodec_embed + hwdec=mediacodec"
+        }
+    ));
+    out.push_str("المفاتيح المحفوظة (الطول فقط):\n");
+    for (k, v) in &s.keys {
+        out.push_str(&format!("- {k}: {} حرفًا\n", v.chars().count()));
+    }
+    out.push_str("\nسجل المراحل:\n");
+    for line in &s.diag {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+pub fn wire(ui: &AppWindow, st: &Shared) {
+    let weak = ui.as_weak();
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_login(move |email, password| {
+            let email = email.trim().to_string();
+            let password = password.to_string();
+            if email.is_empty() || password.is_empty() {
+                set_status(&weak, "يُدخل البريد وكلمة المرور", false);
+                return;
+            }
+            set_status(&weak, "يُسجَّل الدخول…", true);
+            let pool = lock(&st).pools.net.clone();
+            let st2 = st.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || match nuvio::login(&email, &password) {
+                Ok(sess) => {
+                    {
+                        let mut s = lock(&st2);
+                        s.session = Some(sess);
+                        s.persist();
+                        s.log("nuvio login ok");
+                    }
+                    let weak3 = weak2.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak3.upgrade() {
+                            ui.set_password(SharedString::default());
+                            ui.set_page(1);
+                        }
+                    });
+                    refresh_account(&st2, &weak2);
+                }
+                Err(e) => set_status(&weak2, &e, false),
+            });
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_guest(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_page(1);
+            }
+            refresh_account(&st, &weak);
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_nav(move |page| {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_page(page);
+                ui.set_status(SharedString::default());
+            }
+            match page {
+                3 | 4 | 5 => {
+                    let titles: Vec<Title> = {
+                        let s = lock(&st);
+                        let mut seen = HashSet::new();
+                        let mut out = Vec::new();
+                        for row in &s.rows {
+                            if page == 5 && row.title != "متابعة المشاهدة" {
+                                continue;
+                            }
+                            for t in &row.titles {
+                                let type_ok = match page {
+                                    3 => t.typ == "movie",
+                                    4 => t.typ == "series" || t.typ == "anime",
+                                    _ => true,
+                                };
+                                if type_ok && seen.insert(format!("{}:{}", t.typ, t.id)) {
+                                    out.push(t.clone());
+                                }
+                            }
+                        }
+                        out
+                    };
+                    if titles.is_empty() {
+                        set_status(
+                            &weak,
+                            "لا محتوى بعد — يُسجَّل الدخول أو يُحدَّث الكتالوج",
+                            false,
+                        );
+                    }
+                    render_grid(&st, &weak, titles);
+                }
+                6 => load_live(&st, &weak),
+                9 => {
+                    let text = diag_text(&st);
+                    let exit = lock(&st).exit_text.clone();
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_diag_text(text.into());
+                        ui.set_exit_text(exit.into());
+                    }
+                }
+                10 => {
+                    let s = lock(&st);
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_tmdb_key(
+                            s.keys.get("tmdb").cloned().unwrap_or_default().into(),
+                        );
+                        ui.set_gemini_key(
+                            s.keys.get("gemini").cloned().unwrap_or_default().into(),
+                        );
+                        ui.set_simkl_key(
+                            s.keys.get("simkl").cloned().unwrap_or_default().into(),
+                        );
+                        ui.set_mdblist_key(
+                            s.keys.get("mdblist").cloned().unwrap_or_default().into(),
+                        );
+                        ui.set_keys_state(
+                            if s.keys.is_empty() {
+                                "لا مفاتيح محفوظة بعد".to_string()
+                            } else {
+                                format!("{} مفاتيح محفوظة مشفّرة", s.keys.len())
+                            }
+                            .into(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_open_card(move |id, typ| {
+            open_title(&st, &weak, id.to_string(), typ.to_string());
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_search(move |query| {
+            let query = query.trim().to_string();
+            if query.is_empty() {
+                return;
+            }
+            set_status(&weak, "يُبحث في كتالوجات الإضافات…", true);
+            let pool = lock(&st).pools.net.clone();
+            let st2 = st.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || {
+                let addons = lock(&st2).addons.clone();
+                let results = parallel_map(addons, 6, |a| addons::search_in(&a, &query));
+                let mut seen = HashSet::new();
+                let mut titles: Vec<Title> = Vec::new();
+                for t in results.into_iter().flatten() {
+                    if seen.insert(format!("{}:{}", t.typ, t.id)) {
+                        titles.push(t);
+                    }
+                }
+                {
+                    let mut s = lock(&st2);
+                    for t in &titles {
+                        s.titles
+                            .entry(format!("{}:{}", t.typ, t.id))
+                            .or_insert_with(|| t.clone());
+                    }
+                    s.log(format!("search results: {}", titles.len()));
+                }
+                if titles.is_empty() {
+                    set_status(&weak2, "لا نتائج — تُجرَّب كلمة أخرى", false);
+                } else {
+                    set_status(&weak2, &format!("{} نتيجة", titles.len()), false);
+                }
+                render_grid(&st2, &weak2, titles);
+            });
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_play_best(move || play_source(&st, &weak, 0));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_play_source(move |idx| play_source(&st, &weak, idx.max(0) as usize));
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_open_episode(move |video_id| {
+            let (typ, video_id) = {
+                let mut s = lock(&st);
+                s.current_video = video_id.to_string();
+                (
+                    s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(),
+                    video_id.to_string(),
+                )
+            };
+            set_status(&weak, "تُجلب مصادر الحلقة…", true);
+            let pool = lock(&st).pools.net.clone();
+            let st2 = st.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || fetch_sources(&st2, &weak2, &typ, &video_id));
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_play_channel(move |idx| {
+            let (ch, legacy) = {
+                let s = lock(&st);
+                (s.channels.get(idx.max(0) as usize).cloned(), s.legacy_vo)
+            };
+            if let Some(ch) = ch {
+                let headers = ch
+                    .headers
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy);
+            } else {
+                toast(&weak, "القناة غير متاحة");
+            }
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_refresh(move || refresh_account(&st, &weak));
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_logout(move || {
+            {
+                let mut s = lock(&st);
+                s.session = None;
+                s.addons.clear();
+                s.persist();
+                s.log("logged out");
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_page(0);
+                ui.set_account_line("دون حساب".into());
+            }
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_save_keys(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let pairs = [
+                ("tmdb", ui.get_tmdb_key().trim().to_string()),
+                ("gemini", ui.get_gemini_key().trim().to_string()),
+                ("simkl", ui.get_simkl_key().trim().to_string()),
+                ("mdblist", ui.get_mdblist_key().trim().to_string()),
+            ];
+            {
+                let mut s = lock(&st);
+                for (k, v) in pairs {
+                    if v.is_empty() {
+                        s.keys.remove(k);
+                    } else {
+                        s.keys.insert(k.to_string(), v);
+                    }
+                }
+                s.persist();
+                s.log(format!("keys saved: {}", s.keys.len()));
+            }
+            ui.set_keys_state("حُفظت المفاتيح مشفّرة بمخزن مفاتيح الجهاز".into());
+            toast(&weak, "حُفظت المفاتيح");
+            refresh_account(&st, &weak);
+        });
+    }
+
+    {
+        let st = st.clone();
+        ui.on_set_legacy_vo(move |on| {
+            let mut s = lock(&st);
+            s.legacy_vo = on;
+            s.persist();
+            s.log(format!("legacy_vo={on}"));
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_copy_diag(move || {
+            bridge::copy_text(&diag_text(&st));
+            toast(&weak, "نُسخ تقرير التشخيص");
+        });
+    }
+    {
+        let st = st.clone();
+        ui.on_share_diag(move || {
+            bridge::share_text(&diag_text(&st));
+        });
+    }
+
+    {
+        let weak = weak.clone();
+        ui.on_back(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_page(1);
+            }
+        });
+    }
+}
+
+/// Warm start: cached rows first, exit-reason check, then refresh.
+pub fn start(ui: &AppWindow, st: &Shared) {
+    let weak = ui.as_weak();
+    {
+        let mut s = lock(st);
+        s.load_persisted();
+        if let Some(cached) = store::cache_read("home") {
+            s.rows = rows_from_json(&cached);
+            s.index_titles();
+            s.log(format!("cached home rows: {}", s.rows.len()));
+        }
+        if let Some(exit) = bridge::last_exit() {
+            if let Some((kind, text)) = exit.split_once('\n') {
+                if kind == "abnormal" {
+                    s.exit_text = format!("سبب آخر إغلاق:\n{text}");
+                    s.log("abnormal previous exit recorded");
+                }
+            }
+        }
+    }
+    ui.set_legacy_vo(lock(st).legacy_vo);
+    ui.set_account_line(account_line(st).into());
+    let has_session = lock(st).session.is_some();
+    let has_rows = !lock(st).rows.is_empty();
+    let abnormal = !lock(st).exit_text.is_empty();
+    if abnormal {
+        ui.set_page(9);
+        ui.set_diag_text(diag_text(st).into());
+        ui.set_exit_text(lock(st).exit_text.clone().into());
+    } else if has_session || has_rows {
+        ui.set_page(1);
+    } else {
+        ui.set_page(0);
+    }
+    if has_rows {
+        render_rows(st, &weak);
+    }
+    if has_session {
+        refresh_account(st, &weak);
+    }
+}

@@ -1,0 +1,170 @@
+import { Theme } from "theme.slint";
+
+// Falcon eye mark: ring + pupil + beak notch, drawn, never an emoji.
+export component EyeMark inherits Rectangle {
+    in property <length> size: 54px;
+    width: size;
+    height: size;
+    background: transparent;
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.width / 2;
+        border-width: 3px;
+        border-color: Theme.gold;
+        background: transparent;
+    }
+    Rectangle {
+        x: parent.width * 0.36;
+        y: parent.height * 0.36;
+        width: parent.width * 0.28;
+        height: parent.height * 0.28;
+        border-radius: parent.width * 0.14;
+        background: Theme.gold;
+    }
+    // beak notch: a gold wedge cut into the lower-left of the ring
+    Path {
+        x: parent.width * 0.08;
+        y: parent.height * 0.62;
+        width: parent.width * 0.34;
+        height: parent.height * 0.3;
+        fill: Theme.gold;
+        commands: "M 0 0 L 34 8 L 6 30 Z";
+    }
+}
+
+export component GoldButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 56px;
+    border-radius: 14px;
+    background: enabled ? Theme.gold : Theme.surface-2;
+    animate background { duration: Theme.fast; }
+    Text {
+        text: root.text;
+        color: enabled ? Theme.gold-ink : Theme.ivory-dim;
+        font-family: Theme.body-font;
+        font-size: 19px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 52px;
+    border-radius: 14px;
+    background: #141822cc;
+    border-width: 1px;
+    border-color: Theme.line;
+    Text {
+        text: root.text;
+        color: Theme.ivory;
+        font-family: Theme.body-font;
+        font-size: 17px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    height: 34px;
+    width: label.preferred-width + 28px;
+    border-radius: 17px;
+    background: #0d1017b8;
+    border-width: 1px;
+    border-color: Theme.line;
+    label := Text {
+        text: root.text;
+        color: Theme.ivory;
+        font-family: Theme.body-font;
+        font-size: 15px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export struct Card {
+    id: string,
+    typ: string,
+    name: string,
+    meta: string,
+    poster: image,
+    progress: float,
+}
+
+export struct Row {
+    title: string,
+    cards: [Card],
+}
+
+export component CardView inherits Rectangle {
+    in property <Card> card;
+    callback clicked();
+    width: 168px;
+    height: 300px;
+    background: transparent;
+    Rectangle {
+        y: 0;
+        width: parent.width;
+        height: 252px;
+        border-radius: 16px;
+        background: Theme.surface;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: card.poster;
+            image-fit: cover;
+        }
+        // feather progress: gold line = watched progress
+        if card.progress > 0: Rectangle {
+            x: parent.width - parent.width * card.progress;
+            y: parent.height - 5px;
+            width: parent.width * card.progress;
+            height: 5px;
+            background: Theme.gold;
+        }
+    }
+    Text {
+        y: 258px;
+        width: parent.width;
+        height: 24px;
+        text: card.name;
+        color: Theme.ivory;
+        font-family: Theme.body-font;
+        font-size: 16px;
+        font-weight: 700;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        y: 282px;
+        width: parent.width;
+        height: 18px;
+        text: card.meta;
+        color: Theme.ivory-dim;
+        font-family: Theme.body-font;
+        font-size: 13px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component SectionTitle inherits Text {
+    color: Theme.ivory;
+    font-family: Theme.display-font;
+    font-size: 30px;
+    font-weight: 700;
+    horizontal-alignment: right;
+}

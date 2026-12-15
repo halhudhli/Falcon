@@ -53,10 +53,9 @@ mkdir -p "$OUT/classes" "$OUT/dex"
 javac -source 17 -target 17 \
   -cp "$PLATFORM/android.jar:$MPV_DIR/classes.jar:$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
   -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java \
-  android/java/com/halhudhli/falcon/BugReport.java \
-  android/java/com/halhudhli/falcon/CastClient.java \
   android/java/com/halhudhli/falcon/SecureStore.java \
-  android/java/com/halhudhli/falcon/ExitReasons.java
+  android/java/com/halhudhli/falcon/ExitReasons.java \
+  android/java/com/halhudhli/falcon/ShareUtil.java
 "$BT/d8" --release --min-api 26 --output "$OUT/dex" \
   $(find "$OUT/classes" -name '*.class') \
   "$MPV_DIR/classes.jar" "$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
@@ -67,8 +66,8 @@ javac -source 17 -target 17 \
   -I "$PLATFORM/android.jar" \
   --manifest android/AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 35 \
-  --version-code "${FALCON_VERSION_CODE:-10039}" \
-  --version-name "${FALCON_VERSION_NAME:-1.0.39}" \
+  --version-code "${FALCON_VERSION_CODE:-30001}" \
+  --version-name "${FALCON_VERSION_NAME:-2.0.0}" \
   "$OUT/res.zip"
 
 mkdir -p "$OUT/stage/lib/$ABI"

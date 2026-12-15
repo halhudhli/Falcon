@@ -1,8 +1,6 @@
-/target/
-/build/
-/build-emu/
-*.apk
-*.keystore
-*.idsig
+/target
+/build-arm64-v8a
+/build-x86_64
 /assets/fonts/*.ttf
-/android/res/mipmap-*/ic_launcher.png
+/android/res/mipmap-xxxhdpi/ic_launcher.png
+*.apk

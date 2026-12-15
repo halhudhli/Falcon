@@ -1,1505 +1,882 @@
-// Falcon — Arabic RTL tablet UI. Identity: falcon eye = focus, feather = progress,
-// wingspan frame, onyx / gold / ivory. Motion: transform & opacity only.
-import { ScrollView, LineEdit, Slider } from "std-widgets.slint";
+import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Str } from "strings.slint";
+import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle } from "components.slint";
 
-export struct Item {
-    id: int, title: string, sub: string, meta: string, badge: string,
-    hue: color, progress: float, rating: string, poster: image, has-poster: bool,
-}
-export struct RowData { title: string, items: [Item] }
-export struct Line {
-    id: int, title: string, sub: string, meta: string, badge: string,
-    ok: bool, progress: float,
-}
-export struct Toggle { key: string, title: string, sub: string, on: bool }
-
-global Theme {
-    // Five kept identities, chosen in Settings and persisted:
-    // 0 Al-Majtham wa al-Diwan, 1 Al-Inqidad (the stoop), 2 Al-Burqa (the hood),
-    // 3 Sama Maqluba (inverted sky), 4 Khuyut Mashduda (taut strings).
-    in-out property <int> identity: 0;
-    out property <color> bg: identity == 0 ? #0d0c0a : identity == 1 ? #090d13 : identity == 2 ? #160f0a : identity == 3 ? #dcebe8 : #0a0f22;
-    out property <color> panel: identity == 0 ? #171410 : identity == 1 ? #111927 : identity == 2 ? #241811 : identity == 3 ? #f4f1e6 : #121a38;
-    out property <color> panel2: identity == 0 ? #221c15 : identity == 1 ? #1a2638 : identity == 2 ? #332216 : identity == 3 ? #ffffff : #1b2852;
-    out property <color> gold: identity == 0 ? #d4af37 : identity == 1 ? #ff5a36 : identity == 2 ? #c98a4b : identity == 3 ? #0e6b6e : #37d0c4;
-    out property <color> gold2: identity == 0 ? #e9cf7a : identity == 1 ? #ffb03a : identity == 2 ? #e8c48a : identity == 3 ? #b4552d : #f2c14e;
-    out property <color> ivory: identity == 3 ? #14252b : identity == 1 ? #eef4ff : identity == 2 ? #f3e6d3 : identity == 4 ? #edf2ff : #f4eee1;
-    out property <color> muted: identity == 0 ? #b3a893 : identity == 1 ? #9db0c6 : identity == 2 ? #bfa58c : identity == 3 ? #5d7377 : #a8b6dd;
-    out property <color> line: identity == 0 ? #3a3226 : identity == 1 ? #2b3d55 : identity == 2 ? #4a3421 : identity == 3 ? #b9cdc9 : #2c3d78;
-    out property <color> on-accent: identity == 3 ? #ffffff : identity == 1 ? #1a0d08 : #141005;
-    out property <color> ok: #46a758;
-    out property <color> bad: #e5484d;
-    out property <color> live: #e5484d;
-    out property <length> radius: identity == 0 ? 4px : identity == 1 ? 0px : identity == 2 ? 20px : identity == 3 ? 26px : 2px;
-    out property <string> display: identity == 0 ? "Amiri" : identity == 1 ? "Noto Kufi Arabic" : identity == 2 ? "El Messiri" : identity == 3 ? "Readex Pro" : "Cairo";
-    out property <string> body: identity == 0 ? "IBM Plex Sans Arabic" : identity == 1 ? "Tajawal" : identity == 2 ? "Almarai" : identity == 3 ? "Rubik" : "Almarai";
-    // motion material per identity (Emil restraint, UI Moments physics):
-    // diwan ledger calm, stoop fast dive, burqa viscous, sky float, strings taut snap
-    out property <duration> press-ms: identity == 1 ? 70ms : identity == 2 ? 160ms : identity == 3 ? 180ms : identity == 4 ? 80ms : 90ms;
-    out property <duration> focus-ms: identity == 1 ? 130ms : identity == 2 ? 240ms : identity == 3 ? 260ms : identity == 4 ? 150ms : 180ms;
-}
-
-// Falcon eye: abstract geometric mark, focus/rating identity. No emoji.
-component FalconEye inherits Rectangle {
-    in property <length> size: 72px;
-    width: size; height: size;
-    Path {
-        width: parent.width; height: parent.height;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 100;
-        stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-        commands: "M6 50 C24 22 40 14 50 14 C60 14 76 22 94 50 C76 78 60 86 50 86 C40 86 24 78 6 50 Z";
-    }
-    Rectangle {
-        width: parent.width * 0.30; height: parent.width * 0.30;
-        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2; background: Theme.gold;
-    }
-    Rectangle {
-        width: parent.width * 0.12; height: parent.width * 0.12;
-        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2; background: Theme.on-accent;
-    }
-}
-
-component Btn inherits Rectangle {
-    in property <string> label;
-    in property <bool> primary: false;
-    in property <bool> small: false;
-    // true when the button sits on a fixed dark surface (assistant panel):
-    // text stays fixed-light in every identity, incl. inverted sky.
-    in property <bool> on-dark: false;
-    callback clicked;
-    height: small ? 44px : 52px;
-    border-radius: Theme.radius; clip: true;
-    transform-scale: ta.pressed ? 0.97 : 1.0;
-    animate transform-scale { duration: Theme.press-ms; easing: ease-out; }
-    background: primary ? (ta.pressed ? Theme.gold2 : Theme.gold) : on-dark ? (ta.pressed ? #2c2c38 : #1e1e28) : (ta.pressed ? Theme.line : Theme.panel);
-    border-width: 1px; border-color: primary ? Theme.gold : on-dark ? #4a4436 : Theme.line;
-    animate background { duration: 140ms; }
-    Text {
-        text: label; color: primary ? Theme.on-accent : on-dark ? #f7f2e7 : Theme.ivory;
-        font-size: small ? 15px : 17px; font-weight: 700;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    // identity ornament: beak cut / dive blade / hood eye / sky sun / string knot
-    if Theme.identity == 0 || Theme.identity == 1: Path {
-        x: 0px; y: 0px; width: Theme.identity == 1 ? 30px : 18px; height: Theme.identity == 1 ? 30px : 18px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
-        fill: Theme.bg; commands: "M0 0 L18 0 L0 18 Z";
-    }
-    if Theme.identity == 2 || Theme.identity == 3 || Theme.identity == 4: Rectangle {
-        x: 10px; y: (parent.height - 10px) / 2; width: 10px; height: 10px;
-        border-radius: Theme.identity == 4 ? 2px : 5px;
-        background: primary ? Theme.on-accent : Theme.gold;
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> active: false;
-    in property <bool> on-dark: false; // fixed-light text on fixed dark surface
-    callback clicked;
-    height: 44px; border-radius: Theme.radius;
-    transform-scale: ta.pressed ? 0.97 : 1.0;
-    animate transform-scale { duration: Theme.press-ms; easing: ease-out; }
-    background: active ? Theme.gold : on-dark ? (ta.pressed ? #2c2c38 : #1e1e28) : (ta.pressed ? Theme.panel2 : Theme.panel);
-    border-width: 1px; border-color: active ? Theme.gold : on-dark ? #4a4436 : Theme.line;
-    Text {
-        text: label; color: active ? Theme.on-accent : on-dark ? #f7f2e7 : Theme.ivory; font-size: 16px; font-weight: 600;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component Badge inherits Rectangle {
-    in property <string> label;
-    in property <color> tint: Theme.gold;
-    height: 28px; border-radius: Theme.radius; background: #000000b3;
-    border-width: 1px; border-color: tint;
-    Text {
-        text: label; color: tint; font-size: 13px; font-weight: 800;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-}
-
-// Falcon line icons: geometric strokes, falcon-eye gold, no emoji.
-component NavIcon inherits Rectangle {
-    in property <int> kind; in property <color> tint: Theme.gold2;
-    width: 20px; height: 20px;
-    if root.kind == 0: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 11 L12 4 L20 11 M6 10 L6 20 L18 20 L18 10 M10 20 L10 14 L14 14 L14 20"; }
-    if root.kind == 1: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 5 L20 5 L20 19 L4 19 Z M4 9 L20 9 M8 5 L8 9 M16 5 L16 9 M10 12 L16 15 L10 18 Z"; }
-    if root.kind == 2: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M3 7 L21 7 L21 18 L3 18 Z M8 7 L12 3 L16 7"; }
-    if root.kind == 3: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 3 C7 7 5 12 12 21 C19 12 17 7 12 3 Z M12 8 L12 16"; }
-    if root.kind == 4: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M15 9 L13 13 L9 15 L11 11 Z"; }
-    if root.kind == 5: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 12 L19 5 M5 19 A10 10 0 0 1 19 5 M8 16 A5 5 0 0 1 16 8 M12 12 L12 12"; }
-    if root.kind == 6: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M12 8 L17 12 L12 16 L7 12 Z"; }
-    if root.kind == 7: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M9 18 L9 5 L19 3 L19 16 M9 18 A3 3 0 1 1 6 18 A3 3 0 1 1 9 18 M19 16 A3 3 0 1 1 16 16 A3 3 0 1 1 19 16"; }
-    if root.kind == 8: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M3 7 C3 5 5 4 12 4 C19 4 21 5 21 7 L21 17 C21 19 19 20 12 20 C5 20 3 19 3 17 Z M10 9 L16 12 L10 15 Z"; }
-    if root.kind == 9: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M3 8 L9 8 L11 11 L21 11 L21 19 L3 19 Z M3 8 L3 19"; }
-    if root.kind == 10: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 3 L12 15 M6 10 L12 16 L18 10 M4 20 L20 20"; }
-    if root.kind == 11: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M5 4 L19 4 L19 20 L5 20 Z M9 4 L9 20 M13 8 L17 8 M13 12 L17 12"; }
-    if root.kind == 12: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M12 7 L12 12 L16 14"; }
-    if root.kind == 13: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M8 21 L8 10 A4 4 0 0 1 16 10 L16 21 M12 3 A2 2 0 1 0 12 7 A2 2 0 1 0 12 3"; }
-    if root.kind == 14: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 11 A4 4 0 1 0 12 3 A4 4 0 1 0 12 11 M4 21 C5 16 8 14 12 14 C16 14 19 16 20 21"; }
-    if root.kind == 15: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 M12 3 L12 6 M12 18 L12 21 M3 12 L6 12 M18 12 L21 12 M5 5 L7 7 M17 17 L19 19 M19 5 L17 7 M7 17 L5 19"; }
-    if root.kind == 16: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 12 L8 12 L10 6 L14 18 L16 12 L20 12"; }
-    if root.kind == 17: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 10 A2 2 0 1 0 12 14 A2 2 0 1 0 12 10 M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3"; }
-    if root.kind == 18: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 4 L10 4 L10 10 L4 10 Z M14 4 L20 4 L20 10 L14 10 Z M4 14 L10 14 L10 20 L4 20 Z M14 14 L20 14 L20 20 L14 20 Z"; }
-}
-
-component FeatherBar inherits Rectangle {
-    in property <float> value; // 0..1
-    height: 6px; border-radius: 3px; background: #ffffff2e;
-    Rectangle {
-        x: parent.width * (1 - root.value); width: parent.width * root.value;
-        height: parent.height; border-radius: 3px; background: Theme.gold;
-        animate width { duration: 220ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    }
-}
-
-component PosterCard inherits Rectangle {
-    in property <Item> item;
-    in property <bool> focused: false;
-    callback clicked;
-    width: 160px; height: 240px; border-radius: Theme.radius; clip: true;
-    transform-scale: focused ? 1.05 : (ta.pressed ? 0.97 : 1.0);
-    animate transform-scale { duration: Theme.focus-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-    background: item.hue;
-    border-width: focused ? 3px : 1px;
-    border-color: focused ? Theme.gold : Theme.line;
-    animate border-color { duration: 140ms; }
-    if item.has-poster: Image {
-        source: item.poster; width: parent.width; height: parent.height;
-        image-fit: cover;
-    }
-    if !item.has-poster: Text {
-        text: item.title; color: #ffffffcc; font-size: 31px; font-weight: 800; wrap: word-wrap;
-        horizontal-alignment: center; vertical-alignment: center;
-        width: parent.width; height: parent.height - 70px;
-    }
-    Rectangle {
-        y: parent.height - 96px; height: 96px; width: parent.width;
-        background: @linear-gradient(180deg, #00000000 0%, #000000e6 52%);
-        VerticalLayout {
-            padding: 12px; spacing: 3px; alignment: end;
-            // fixed light: this text always sits on the dark scrim above,
-            // so it stays readable in the inverted-sky identity too.
-            Text { text: item.title; color: #f7f2e7; font-size: 18px; font-weight: 800; overflow: elide; }
-            Text { text: item.sub; color: #d9d2bf; font-size: 14px; overflow: elide; }
-        }
-    }
-    if item.badge != "": Badge { x: 8px; y: 8px; width: 72px; label: item.badge; tint: #f7f2e7; }
-    if item.rating != "": Badge { x: parent.width - 80px; y: 8px; width: 72px; label: item.rating; tint: #e9cf7a; }
-    if item.progress > 0: FeatherBar {
-        x: 10px; y: parent.height - 10px; width: parent.width - 20px; value: item.progress;
-    }
-    // identity corner: feather tip / dive blade / hood slit / sky disc / knot
-    if Theme.identity == 0 || Theme.identity == 1: Path {
-        x: 0px; y: 0px; width: Theme.identity == 1 ? 44px : 26px; height: Theme.identity == 1 ? 44px : 26px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 26; viewbox-height: 26;
-        fill: focused ? Theme.gold : Theme.bg;
-        commands: "M0 0 L26 0 L0 26 Z";
-        animate fill { duration: 140ms; }
-    }
-    if Theme.identity == 2: Rectangle {
-        x: 14px; y: 14px; width: 52px; height: 12px; border-radius: 6px;
-        background: focused ? Theme.gold : #00000088;
-    }
-    if Theme.identity == 3: Rectangle {
-        x: 12px; y: 12px; width: 22px; height: 22px; border-radius: 11px;
-        background: focused ? Theme.gold2 : Theme.gold;
-    }
-    if Theme.identity == 4: Rectangle {
-        x: 12px; y: 0px; width: 3px; height: parent.height;
-        background: focused ? Theme.gold2 : Theme.gold;
-        Rectangle { x: -4px; y: 26px; width: 11px; height: 11px; border-radius: 3px; background: Theme.gold2; }
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component SectionTitle inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> sub: "";
-    spacing: 14px; padding-top: 30px; padding-bottom: 14px;
-    Rectangle {
-        width: Theme.identity == 2 ? 44px : Theme.identity == 4 ? 4px : 12px;
-        height: Theme.identity == 4 ? 44px : 12px; y: 14px;
-        border-radius: Theme.identity == 3 ? 6px : Theme.identity == 2 ? 6px : 0px;
-        background: Theme.gold;
-    }
-    VerticalLayout {
-        Text { text: title; color: Theme.ivory; font-size: 34px; font-weight: 800; font-family: Theme.display; }
-        if sub != "": Text { text: sub; color: Theme.muted; font-size: 15px; }
-        Rectangle { height: 1px; background: Theme.line; }
-    }
-}
-
-component ListRow inherits Rectangle {
-    in property <Line> line;
-    callback clicked;
-    height: 78px; border-radius: Theme.radius; clip: true;
-    transform-scale: ta.pressed ? 0.995 : 1.0;
-    animate transform-scale { duration: 110ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    background: ta.pressed ? Theme.panel2 : Theme.panel;
-    border-width: 1px; border-color: Theme.line;
-    HorizontalLayout {
-        padding: 14px; spacing: 14px;
-        Rectangle {
-            width: 10px; height: 10px; border-radius: 5px; y: 17px;
-            background: line.ok ? Theme.ok : Theme.bad;
-        }
-        VerticalLayout {
-            spacing: 3px; alignment: center;
-            Text { text: line.title; color: Theme.ivory; font-size: 19px; font-weight: 700; overflow: elide; }
-            Text { text: line.sub; color: Theme.muted; font-size: 14px; overflow: elide; }
-            if line.progress > 0: FeatherBar { value: line.progress; width: 420px; }
-        }
-        Text { text: line.meta; color: Theme.gold2; font-size: 15px; vertical-alignment: center; }
-        if line.badge != "": Badge { label: line.badge; width: 92px; y: 10px; }
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component Field inherits VerticalLayout {
-    in property <bool> on-dark: false; // fixed-light label on fixed dark surface
-    in property <string> label;
-    in-out property <string> value;
-    in property <string> placeholder: "";
-    in property <bool> secret: false;
-    spacing: 6px;
-    Text { text: label; color: on-dark ? #d9d2bf : Theme.muted; font-size: 14px; }
-    Rectangle {
-        height: 52px; border-radius: Theme.radius; background: on-dark ? #1e1e28 : Theme.panel;
-        border-width: 1px; border-color: edit.has-focus ? Theme.gold : on-dark ? #4a4436 : Theme.line;
-        edit := LineEdit {
-            x: 8px; width: parent.width - 16px; height: parent.height;
-            text <=> root.value; placeholder-text: root.placeholder;
-            input-type: root.secret ? password : text;
-            font-size: 17px;
-        }
-    }
-}
-
-component ToggleRow inherits Rectangle {
-    in property <Toggle> t;
-    in property <bool> show: true;
-    visible: show;
-    callback flipped(string, bool);
-    height: show ? 68px : 0px; border-radius: Theme.radius; background: Theme.panel;
-    border-width: 1px; border-color: Theme.line;
-    HorizontalLayout {
-        padding: 14px; spacing: 14px;
-        VerticalLayout {
-            alignment: center; spacing: 2px;
-            Text { text: t.title; color: Theme.ivory; font-size: 17px; font-weight: 700; }
-            Text { text: t.sub; color: Theme.muted; font-size: 13px; overflow: elide; }
-        }
-        Rectangle {
-            width: 56px; height: 32px; border-radius: 4px; y: 4px;
-            background: t.on ? Theme.gold : #3a3a44;
-            animate background { duration: 160ms; }
-            Rectangle {
-                width: 26px; height: 26px; border-radius: 3px; y: 3px;
-                x: t.on ? 3px : 27px; background: t.on ? Theme.on-accent : Theme.ivory;
-                animate x { duration: 180ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-            }
-        }
-    }
-    TouchArea { clicked => { root.flipped(t.key, !t.on); } }
-}
-
-component PlayBtn inherits Rectangle {
-    in property <string> label: "المشاهدة";
-    callback clicked;
-    width: 340px; height: 86px; border-radius: Theme.radius; clip: true;
-    background: @linear-gradient(135deg, Theme.gold2 0%, Theme.gold 55%, Theme.gold2 130%);
-    border-width: 2px; border-color: Theme.gold2;
-    transform-scale: ta.pressed ? 0.96 : 1.0;
-    animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-    HorizontalLayout {
-        alignment: center; spacing: 16px;
-        Rectangle {
-            width: 56px; height: 56px; border-radius: 28px; y: 15px;
-            background: Theme.on-accent;
-            Path {
-                x: 19px; y: 16px; width: 22px; height: 24px;
-                viewbox-x: 0; viewbox-y: 0; viewbox-width: 22; viewbox-height: 24;
-                fill: Theme.gold; commands: "M2 2 L20 12 L2 22 Z";
-            }
-        }
-        Text { text: root.label; color: Theme.on-accent; font-size: 27px; font-weight: 900; vertical-alignment: center; }
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component DestBtn inherits Rectangle {
-    in property <int> kind;
-    in property <string> label;
-    in property <bool> active: false;
-    in property <bool> horizontal: false;
-    callback clicked;
-    border-radius: Theme.radius; clip: true;
-    transform-scale: active ? 1.0 : 0.98;
-    animate transform-scale { duration: Theme.focus-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-    background: active ? Theme.gold : transparent;
-    animate background { duration: 160ms; }
-    if active && (Theme.identity == 0 || Theme.identity == 1): Path {
-        x: 0px; y: 0px; width: 16px; height: 16px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
-        fill: Theme.bg; commands: "M0 0 L16 0 L0 16 Z";
-    }
-    if Theme.identity == 4: Rectangle {
-        x: (parent.width - 11px) / 2; y: 4px; width: 11px; height: 11px;
-        border-radius: 3px; background: active ? Theme.on-accent : Theme.gold2;
-    }
-    VerticalLayout {
-        alignment: center; spacing: 3px;
-        HorizontalLayout { alignment: center; NavIcon { kind: root.kind; tint: root.active ? Theme.on-accent : Theme.gold2; } }
-        Text { text: root.label; color: root.active ? Theme.on-accent : Theme.ivory; font-size: 14px; font-weight: root.active ? 800 : 600; horizontal-alignment: center; }
-    }
-    TouchArea { clicked => { root.clicked(); } }
-}
-
-// Visible back affordance for detail pages; Rust handles action("back").
-component BackBtn inherits Btn {
-    label: "→ رجوع"; small: true; width: 150px;
-}
+export struct Episode { id: string, label: string, meta: string }
+export struct SourceRow { label: string, detail: string }
+export struct Channel { name: string, now: string, logo: image }
 
 export component AppWindow inherits Window {
     title: "Falcon";
-    background: Theme.bg;
-    default-font-family: Theme.body;
-    preferred-width: 1280px; preferred-height: 800px;
+    background: Theme.agate;
+    default-font-family: Theme.body-font;
 
+    // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
+    //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys
     in-out property <int> page: 0;
-    in-out property <int> identity <=> Theme.identity;
-    property <bool> settings-active: page == 28 || page == 25 || page == 26 || page == 27 || page == 15 || page == 16 || page == 17 || page == 18 || page == 21 || page == 29 || page == 30;
-    in-out property <int> chapter: 0;
-    in-out property <int> focused-id: -1;
+    in property <bool> busy: false;
     in property <string> status: "";
     in property <string> toast: "";
-    in property <bool> busy: false;
-    in property <bool> offline: false;
-    in property <string> profile-name: "";
-    in property <string> pin-dots: "";
-    in property <string> sample-note: "لا كتالوج بعد — يُسجَّل الدخول إلى Nuvio أو يُضاف مفتاح TMDB";
+    in property <string> account-line: "";
+    in-out property <string> email: "";
+    in-out property <string> password: "";
+    in-out property <string> query: "";
 
-    in property <[RowData]> home-rows;
-    in property <[Item]> grid-items;
-    in property <string> grid-title: "";
-    in property <[Item]> search-items;
-    in property <[Line]> episodes;
-    in property <[Line]> sources;
-    in property <[Line]> channels;
-    in property <[Line]> matches;
-    in property <[Line]> tracks;
-    in property <[Line]> yt-items;
-    in property <[Line]> ost-items;
-    in property <[string]> chapters;
-    in property <[Line]> files;
-    in property <[Line]> downloads;
-    in property <[Line]> library;
-    in property <[Line]> upcoming;
-    in property <[Line]> cast;
-    in property <[Toggle]> toggles;
-    in property <[string]> profiles;
-
-    // hero / selected title
-    in property <string> hero-title: "Falcon";
-    in property <bool> has-catalogue: false;
-    in property <string> hero-sub: "";
-    in property <string> hero-why: "";
+    in property <[Row]> rows;
+    in property <[Card]> grid;
+    in property <string> hero-id: "";
+    in property <string> hero-typ: "";
+    in property <string> hero-name: "";
     in property <string> hero-meta: "";
-    in property <color> hero-hue: #1c1c24;
-    in property <image> hero-poster;
-    in property <bool> hero-has-poster: false;
-    in property <string> sel-title: "";
-    in property <string> sel-sub: "";
-    in property <string> sel-meta: "";
-    in property <string> sel-story: "";
-    in property <string> sel-why: "";
-    in property <[Item]> suggestions;
-    in property <color> sel-hue: #1c1c24;
-    in property <image> sel-poster;
-    in property <bool> sel-has-poster: false;
-    in property <bool> sel-in-library: false;
-    in property <string> actor-name: "";
-    in property <string> actor-sub: "";
-    in property <string> studio-name: "";
-    in property <string> studio-sub: "";
+    in property <string> hero-overview: "";
+    in property <image> hero-backdrop;
+    in property <bool> has-hero: false;
 
-    // player / music / downloads state
-    in property <string> player-title: "";
-    in property <string> player-sub: "";
-    in property <bool> player-playing: false;
-    in property <float> player-progress: 0;
-    in property <string> player-time: "";
-    in property <string> now-track: "";
-    in property <bool> music-playing: false;
+    in property <string> t-name: "";
+    in property <string> t-meta: "";
+    in property <string> t-overview: "";
+    in property <image> t-backdrop;
+    in property <[Episode]> episodes;
+    in property <[SourceRow]> sources;
+    in property <string> sources-note: "";
+
+    in property <[Channel]> channels;
     in property <string> diag-text: "";
-    in property <string> taste-text: "";
-    in property <[float]> taste-bars; // no fake defaults: empty until Rust sends real taste data
-    in property <string> live-country: "السعودية";
-    in property <string> epg-text: "";
+    in property <string> exit-text: "";
 
-    in-out property <string> login-email: "";
-    in-out property <string> login-pass: "";
-    in-out property <string> search-text: "";
-    in-out property <string> companion-text: "";
-    in-out property <bool> assistant-open: false;
-    // Local chip selection, updated on tap so "active" never lies. Rust has no
-    // property for these yet; authoritative state (e.g. reset on page change)
-    // needs Rust properties bound here instead.
-    property <string> genre-sel: "الكل";
-    property <string> sport-sel: "كرة القدم";
-    property <string> music-sel: "الرائج";
-    property <int> season-sel: 1;
-    property <bool> assistant-visible: page >= 4 && page != 13 && !settings-active;
-    in-out property <string> key-tmdb: "";
-    in-out property <string> key-gemini: "";
-    in-out property <string> key-simkl: "";
-    in-out property <string> key-mdblist: "";
-    in-out property <string> key-youtube: "";
-    in-out property <string> epg-url: "";
-    in-out property <string> dl-url: "";
+    in-out property <bool> legacy-vo: false;
+    in-out property <string> tmdb-key: "";
+    in-out property <string> gemini-key: "";
+    in-out property <string> simkl-key: "";
+    in-out property <string> mdblist-key: "";
+    in property <string> keys-state: "";
 
+    callback login(string, string);
+    callback guest();
     callback nav(int);
-    callback open-item(int);
-    callback focus-item(int);
-    callback line-clicked(int, int); // page, id
-    callback action(string);
-    callback toggle-setting(string, bool);
-    callback pin-digit(string);
-    callback profile-pick(int);
-    callback search-changed(string);
+    callback open-card(string, string);
+    callback search(string);
+    callback play-best();
+    callback play-source(int);
+    callback open-episode(string);
+    callback play-channel(int);
+    callback refresh();
+    callback logout();
+    callback save-keys();
+    callback set-legacy-vo(bool);
+    callback copy-diag();
+    callback share-diag();
+    callback back();
 
-    // ---------- splash ----------
+    // ---- living world background: falcon sky over every page ----
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(180deg, #0d1220 0%, #080a0e 55%, #05070a 100%);
+    }
+    // moon / eye disc
+    Rectangle {
+        x: parent.width * 0.72;
+        y: -parent.height * 0.22;
+        width: parent.height * 0.62;
+        height: parent.height * 0.62;
+        border-radius: parent.height * 0.31;
+        background: #e9cf7a14;
+        border-width: 1px;
+        border-color: #d4af3726;
+    }
+    Rectangle {
+        x: parent.width * 0.72 + parent.height * 0.24;
+        y: -parent.height * 0.22 + parent.height * 0.24;
+        width: parent.height * 0.14;
+        height: parent.height * 0.14;
+        border-radius: parent.height * 0.07;
+        background: #d4af371f;
+    }
+
+    // ================= LOGIN =================
     if page == 0: Rectangle {
-        background: Theme.bg;
+        width: parent.width;
+        height: parent.height;
         VerticalLayout {
-            alignment: center; spacing: 18px;
-            HorizontalLayout { alignment: center; FalconEye { size: 110px; } }
-            Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 76px; font-weight: 800; horizontal-alignment: center; }
-            Text { text: "يُرى كل شيء من علٍ، ويُنقضّ على ما يستحق المشاهدة"; color: Theme.muted; font-size: 20px; horizontal-alignment: center; }
-            FeatherBar { value: 0.7; width: 320px; x: (parent.width - 320px) / 2; }
-        }
-    }
-
-    // ---------- login ----------
-    if page == 1: Rectangle {
-        background: Theme.bg;
-        HorizontalLayout {
-            padding: 56px; spacing: 56px;
-            VerticalLayout {
-                alignment: center; spacing: 14px; width: 520px;
-                HorizontalLayout { spacing: 16px; FalconEye { size: 64px; } Text { text: "Falcon"; color: Theme.gold; font-size: 54px; font-weight: 800; vertical-alignment: center; } }
-                Text { text: "تسجيل الدخول إلى Nuvio"; color: Theme.ivory; font-family: Theme.display; font-size: 38px; font-weight: 800; }
-                Text { text: "تُجلب الإضافات والمزامنة من حساب Nuvio مباشرة. لا تُحفظ كلمة المرور، ويُحفظ رمز الجلسة على الجهاز فقط."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                Field { label: "البريد الإلكتروني"; value <=> root.login-email; placeholder: "name@example.com"; }
-                Field { label: "كلمة المرور"; value <=> root.login-pass; secret: true; }
-                Btn { label: root.busy ? "يُسجَّل الدخول…" : "تسجيل الدخول"; primary: true; clicked => { root.action("login"); } }
-                Btn { label: "المتابعة دون حساب — مباشر ورياضة ويوتيوب"; clicked => { root.action("guest"); } }
-                if root.status != "": Text { text: root.status; color: Theme.bad; font-size: 15px; wrap: word-wrap; }
-            }
-            Rectangle {
-                border-radius: 6px; background: @linear-gradient(160deg, #2a2110 0%, #14141a 60%);
-                border-width: 1px; border-color: Theme.gold;
-                VerticalLayout {
-                    alignment: center; spacing: 12px; padding: 40px;
-                    Text { text: "عين الصقر"; color: #e9cf7a; font-size: 34px; font-weight: 800; horizontal-alignment: center; }
-                    Text { text: "لمسة أولى للتركيز وتغيير الخلفية، ولمسة ثانية للفتح. ريشة ذهبية لخط التقدم، وحدّة العين للتقييم."; color: #f7f2e7; font-size: 18px; wrap: word-wrap; horizontal-alignment: center; }
-                }
-            }
-        }
-    }
-
-    // ---------- profiles ----------
-    if page == 2: Rectangle {
-        background: Theme.bg;
-        VerticalLayout {
-            alignment: center; spacing: 28px; padding: 56px;
-            Text { text: "اختيار الملف الشخصي"; color: Theme.ivory; font-family: Theme.display; font-size: 44px; font-weight: 800; horizontal-alignment: center; }
+            alignment: center;
+            spacing: 18px;
+            padding: 48px;
             HorizontalLayout {
-                alignment: center; spacing: 28px;
-                for name[i] in root.profiles: Rectangle {
-                    width: 190px; height: 230px; border-radius: 6px;
-                    background: Theme.panel; border-width: 1px; border-color: Theme.line;
-                    VerticalLayout {
-                        alignment: center; spacing: 14px;
-                        HorizontalLayout { alignment: center; FalconEye { size: 72px; } }
-                        Text { text: name; color: Theme.ivory; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
-                        Text { text: "ملف Nuvio الأساسي · محمي برمز"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
-                    }
-                    TouchArea { clicked => { root.profile-pick(i); } }
+                alignment: center;
+                EyeMark { size: 92px; }
+            }
+            Text {
+                text: Str.app-name;
+                color: Theme.ivory;
+                font-family: Theme.display-font;
+                font-size: 64px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Str.tagline;
+                color: Theme.gold-soft;
+                font-size: 20px;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Str.login-title;
+                color: Theme.ivory;
+                font-size: 24px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Str.login-sub;
+                color: Theme.ivory-dim;
+                font-size: 16px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                LineEdit {
+                    width: 520px;
+                    height: 56px;
+                    placeholder-text: Str.email;
+                    text <=> root.email;
+                    font-size: 18px;
                 }
             }
-            if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 16px; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                LineEdit {
+                    width: 520px;
+                    height: 56px;
+                    placeholder-text: Str.password;
+                    input-type: password;
+                    text <=> root.password;
+                    font-size: 18px;
+                    accepted => { root.login(root.email, root.password); }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 16px;
+                GoldButton {
+                    width: 300px;
+                    text: root.busy ? Str.loading : Str.login;
+                    enabled: !root.busy;
+                    clicked => { root.login(root.email, root.password); }
+                }
+                GhostButton {
+                    width: 260px;
+                    text: Str.guest;
+                    clicked => { root.guest(); }
+                }
+            }
+            if root.status != "": Text {
+                text: root.status;
+                color: Theme.danger;
+                font-size: 17px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
     }
 
-    // ---------- PIN ----------
-    if page == 3: Rectangle {
-        background: Theme.bg;
+    // ================= NAV RAIL (right, RTL) =================
+    if page >= 1: Rectangle {
+        x: parent.width - 104px;
+        width: 104px;
+        height: parent.height;
+        background: #0d1017d9;
+        border-width: 1px;
+        border-color: Theme.line;
         VerticalLayout {
-            alignment: center; spacing: 20px;
-            Text { text: "إدخال الرمز"; color: Theme.ivory; font-size: 34px; font-weight: 800; horizontal-alignment: center; }
-            Text { text: root.pin-dots == "" ? "○ ○ ○ ○" : root.pin-dots; color: Theme.gold; font-size: 34px; horizontal-alignment: center; }
-            for row in [["1","2","3"],["4","5","6"],["7","8","9"],["⌫","0","إلغاء"]]: HorizontalLayout {
-                alignment: center; spacing: 16px;
-                for d in row: Rectangle {
-                    width: 96px; height: 72px; border-radius: Theme.radius;
-                    background: Theme.panel; border-width: 1px; border-color: Theme.line;
-                    Text { text: d; color: Theme.ivory; font-size: 26px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.pin-digit(d); } }
-                }
+            padding-top: 28px;
+            padding-bottom: 28px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                EyeMark { size: 52px; }
             }
-            Text { text: "أول رمز من أربعة أرقام يُحفظ لهذا الملف، ويُطلب بعدها في كل دخول."; color: Theme.muted; font-size: 15px; horizontal-alignment: center; }
+            for item[i] in [
+                { p: 1, label: Str.home },
+                { p: 2, label: Str.discover },
+                { p: 3, label: Str.movies },
+                { p: 4, label: Str.series },
+                { p: 5, label: Str.library },
+                { p: 6, label: Str.live },
+                { p: 7, label: Str.settings },
+            ]: Rectangle {
+                height: 74px;
+                background: transparent;
+                Rectangle {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height - 8px;
+                    y: 4px;
+                    border-radius: 18px;
+                    background: root.page == item.p || (item.p == 7 && (root.page == 9 || root.page == 10))
+                        ? #d4af3726 : transparent;
+                    border-width: root.page == item.p ? 1px : 0px;
+                    border-color: Theme.gold;
+                    animate background { duration: Theme.fast; }
+                }
+                // beak notch on the active destination
+                if root.page == item.p: Path {
+                    x: parent.width - 16px;
+                    y: parent.height / 2 - 9px;
+                    width: 14px;
+                    height: 18px;
+                    fill: Theme.gold;
+                    commands: "M 14 0 L 0 9 L 14 18 Z";
+                }
+                Text {
+                    text: item.label;
+                    color: root.page == item.p ? Theme.gold-soft : Theme.ivory;
+                    font-size: 17px;
+                    font-weight: root.page == item.p ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { root.nav(item.p); } }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Text {
+                text: root.account-line;
+                color: Theme.ivory-dim;
+                font-size: 13px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
     }
 
-    // ---------- main shell: content inset follows the identity's navigation ----------
-    if page >= 4: Rectangle {
-        background: Theme.bg;
-        // identity backdrop geometry behind every page
-        if Theme.identity == 1: Path {
-            width: parent.width; height: parent.height;
-            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
-            stroke: Theme.line; stroke-width: 2px; fill: transparent;
-            commands: "M0 800 L1280 180 M0 620 L1280 60";
+    // ================= HOME =================
+    if page == 1: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            spacing: 26px;
+            padding-bottom: 40px;
+
+            // hero: the work swallows the screen, title floats on it
+            if root.has-hero: Rectangle {
+                height: 560px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.hero-backdrop;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, #080a0ef2 0%, #080a0e99 45%, #080a0e1a 100%);
+                }
+                Rectangle {
+                    y: parent.height - 180px;
+                    width: parent.width;
+                    height: 180px;
+                    background: @linear-gradient(180deg, #080a0e00 0%, #080a0e 100%);
+                }
+                VerticalLayout {
+                    x: 48px;
+                    y: 90px;
+                    width: parent.width * 0.58;
+                    spacing: 14px;
+                    alignment: start;
+                    Text {
+                        text: "مدّ الليلة";
+                        color: Theme.gold-soft;
+                        font-size: 17px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.hero-name;
+                        color: Theme.ivory;
+                        font-family: Theme.display-font;
+                        font-size: 76px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.hero-meta;
+                        color: Theme.ivory-dim;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.hero-overview;
+                        color: Theme.ivory;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                        max-height: 110px;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 16px;
+                        GoldButton {
+                            width: 280px;
+                            height: 68px;
+                            text: Str.open;
+                            clicked => { root.open-card(root.hero-id, root.hero-typ); }
+                        }
+                    }
+                }
+            }
+
+            if !root.has-hero: VerticalLayout {
+                padding: 64px;
+                spacing: 16px;
+                EyeMark { size: 72px; }
+                SectionTitle { text: Str.empty-home; }
+                Text {
+                    text: Str.empty-home-sub;
+                    color: Theme.ivory-dim;
+                    font-size: 18px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 16px;
+                    GoldButton {
+                        width: 280px;
+                        text: Str.login;
+                        clicked => { root.nav(0); }
+                    }
+                    GhostButton {
+                        width: 220px;
+                        text: Str.refresh;
+                        clicked => { root.refresh(); }
+                    }
+                }
+            }
+
+            if root.status != "": Text {
+                x: 48px;
+                width: parent.width - 96px;
+                text: root.status;
+                color: Theme.ivory-dim;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+
+            for row in root.rows: VerticalLayout {
+                spacing: 12px;
+                SectionTitle {
+                    x: 48px;
+                    width: parent.width - 96px;
+                    text: row.title;
+                }
+                Flickable {
+                    height: 308px;
+                    viewport-width: max(self.width, row.cards.length * 184px + 96px);
+                    init => {
+                        self.viewport-x = -(self.viewport-width - self.width);
+                    }
+                    for card[i] in row.cards: CardView {
+                        x: row.cards.length * 184px - (i + 1) * 184px + 48px;
+                        card: card;
+                        clicked => { root.open-card(card.id, card.typ); }
+                    }
+                }
+            }
         }
-        if Theme.identity == 2: Path {
-            width: parent.width; height: parent.height;
-            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
-            stroke: Theme.line; stroke-width: 3px; fill: transparent;
-            commands: "M240 0 L240 150 M520 0 L520 110 M800 0 L800 150 M1080 0 L1080 110";
+    }
+
+    // ================= DISCOVER / MOVIES / SERIES / LIBRARY (grid) =================
+    if page == 2 || page == 3 || page == 4 || page == 5: VerticalLayout {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        padding: 40px;
+        spacing: 20px;
+        SectionTitle {
+            text: page == 2 ? Str.discover : page == 3 ? Str.movies
+                : page == 4 ? Str.series : Str.library;
         }
-        if Theme.identity == 3: Rectangle {
-            y: parent.height * 0.62; height: parent.height * 0.38; width: parent.width;
-            background: #f4f1e680;
+        if page == 2: HorizontalLayout {
+            spacing: 16px;
+            alignment: end;
+            GoldButton {
+                width: 180px;
+                text: root.busy ? Str.loading : Str.search;
+                enabled: !root.busy;
+                clicked => { root.search(root.query); }
+            }
+            LineEdit {
+                width: 640px;
+                height: 56px;
+                placeholder-text: Str.search-hint;
+                text <=> root.query;
+                font-size: 19px;
+                accepted => { root.search(root.query); }
+            }
         }
-        if Theme.identity == 4: Path {
-            width: parent.width; height: parent.height;
-            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
-            stroke: Theme.line; stroke-width: 2px; fill: transparent;
-            commands: "M340 0 L340 800 M620 0 L620 800 M900 0 L900 800 M1180 0 L1180 800";
+        if root.status != "": Text {
+            text: root.status;
+            color: Theme.ivory-dim;
+            font-size: 16px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            viewport-height: max(self.height, ceil(root.grid.length / 6) * 324px + 24px);
+            for card[i] in root.grid: CardView {
+                x: parent.width - 48px - (mod(i, 6) + 1) * 184px;
+                y: floor(i / 6) * 324px;
+                card: card;
+                clicked => { root.open-card(card.id, card.typ); }
+            }
+        }
+    }
+
+    // ================= TITLE =================
+    if page == 8: Rectangle {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.t-backdrop;
+            image-fit: cover;
         }
         Rectangle {
-            x: Theme.identity == 2 ? 128px : Theme.identity == 4 ? 112px : 0px;
-            y: Theme.identity == 1 ? 92px : 0px;
-            width: parent.width - (Theme.identity == 0 ? 140px : Theme.identity == 2 ? 128px : Theme.identity == 4 ? 112px : 0px);
-            height: parent.height - (Theme.identity == 1 ? 92px : Theme.identity == 3 ? 96px : 0px);
-            background: transparent;
-            if root.offline: Rectangle {
-                y: 0; height: 40px; width: parent.width; background: #3a2410; z: 5;
-                Text { text: "انقطع الاتصال — تُعرض البيانات المحفوظة، وتُستأنف المزامنة عند عودة الشبكة"; color: #e9cf7a; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
-            }
-            ScrollView {
-                y: root.offline ? 40px : 0px;
-                height: parent.height - (root.offline ? 40px : 0px);
-                VerticalLayout {
-                    padding: 36px; spacing: 8px;
-
-                    // ===== home =====
-                    if root.page == 4: VerticalLayout {
-                        spacing: 8px;
-                        Rectangle {
-                            height: 640px; border-radius: Theme.radius; clip: true;
-                            background: root.hero-hue;
-                            border-width: 1px; border-color: Theme.line;
-                            if root.hero-has-poster: Image { source: root.hero-poster; width: parent.width; height: parent.height; image-fit: cover; }
-                            // cinematic scrim over the work's backdrop, under identity geometry
-                            Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(180deg, #00000059 0%, #00000000 34%, #00000000 52%, #000000cc 100%); }
-                            Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(90deg, #00000000 46%, #0000008c 100%); }
-                            // hero geometry per identity
-                            if Theme.identity == 0: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 640;
-                                fill: #0d0c0ae8;
-                                commands: "M1200 0 L560 0 L760 640 L1200 640 Z";
-                            }
-                            if Theme.identity == 0: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 640;
-                                stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-                                commands: "M560 0 L760 640";
-                            }
-                            if Theme.identity == 1: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 640;
-                                fill: #090d13d9;
-                                commands: "M0 640 L1200 224 L1200 640 Z";
-                            }
-                            if Theme.identity == 1: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 640;
-                                stroke: Theme.gold; stroke-width: 5px; fill: transparent;
-                                commands: "M0 640 L1200 224 M0 461 L1200 77";
-                            }
-                            if Theme.identity == 2: Rectangle {
-                                y: parent.height * 0.30; height: parent.height * 0.70; width: parent.width;
-                                background: #160f0ae6; border-radius: 36px;
-                            }
-                            if Theme.identity == 2: Rectangle {
-                                x: parent.width * 0.08; y: parent.height * 0.22;
-                                width: parent.width * 0.84; height: 14px; border-radius: 7px;
-                                background: Theme.gold;
-                            }
-                            if Theme.identity == 3: Rectangle {
-                                y: parent.height * 0.42; height: parent.height * 0.58; width: parent.width;
-                                background: #f4f1e6f2; border-radius: 40px;
-                            }
-                            if Theme.identity == 3: Rectangle {
-                                x: parent.width * 0.06; y: 26px; width: 64px; height: 64px;
-                                border-radius: 32px; background: Theme.gold2;
-                            }
-                            if Theme.identity == 4: Rectangle {
-                                width: parent.width; height: parent.height; background: #0a0f22cc;
-                            }
-                            if Theme.identity == 4: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 640;
-                                stroke: Theme.gold; stroke-width: 2px; fill: transparent;
-                                commands: "M180 0 L180 640 M420 0 L420 640 M660 0 L660 640 M900 0 L900 640";
-                            }
-                            VerticalLayout {
-                                padding: 42px; spacing: 12px; alignment: end;
-                                Badge { label: "عين الصقر"; width: 118px; }
-                                Text { text: root.hero-title; color: Theme.ivory; font-family: Theme.display; font-size: 90px; font-weight: 800; wrap: word-wrap; }
-                                Text { text: root.hero-meta; color: Theme.gold2; font-size: 19px; font-weight: 700; }
-                                Text { text: root.hero-sub; color: Theme.ivory; font-size: 18px; wrap: word-wrap; width: 720px; }
-                                if root.has-catalogue: HorizontalLayout {
-                                    spacing: 12px;
-                                    PlayBtn { clicked => { root.action("hero-play"); } }
-                                    Btn { label: "التفاصيل"; width: 150px; clicked => { root.action("hero-open"); } }
-                                    Btn { label: "＋ قائمتي"; width: 150px; clicked => { root.action("hero-list"); } }
-                                }
-                                if !root.has-catalogue: Btn { label: "تسجيل الدخول إلى Nuvio وسحب الإضافات"; primary: true; width: 460px; clicked => { root.nav(1); } }
-                            }
-                        }
-                        Rectangle {
-                            border-radius: Theme.radius; background: Theme.panel;
-                            border-width: 1px; border-color: Theme.gold;
-                            HorizontalLayout {
-                                padding: 20px; spacing: 16px;
-                                FalconEye { size: 52px; }
-                                VerticalLayout {
-                                    spacing: 4px; alignment: center;
-                                    Text { text: "لماذا قد يعجب؟ — مساعد Falcon"; color: Theme.gold2; font-size: 17px; font-weight: 800; }
-                                    Text { text: root.hero-why; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
-                                }
-                            }
-                        }
-                        Text { text: root.sample-note; color: Theme.muted; font-size: 13px; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        // ===== upcoming on home =====
-                        VerticalLayout {
-                            spacing: 6px;
-                            HorizontalLayout { spacing: 12px;
-                                SectionTitle { title: "القادم"; sub: "مواعيد الإصدار والحلقات القادمة"; }
-                                Btn { label: "عرض الكل"; small: true; width: 150px; clicked => { root.nav(20); } }
-                            }
-                            if root.upcoming.length == 0: Text { text: "لا مواعيد قادمة بعد — تظهر هنا عند توفر مواعيد إصدار موثوقة."; color: Theme.muted; font-size: 15px; }
-                            Flickable {
-                                height: root.upcoming.length == 0 ? 0px : 132px;
-                                HorizontalLayout {
-                                    spacing: 14px; alignment: end;
-                                    for u in root.upcoming: Rectangle {
-                                        width: 368px; height: 122px; border-radius: 4px; clip: true;
-                                        Rectangle { x: parent.width - 6px; width: 6px; height: parent.height; background: Theme.gold; }
-                                        background: Theme.panel; border-width: 1px; border-color: Theme.line;
-                                        VerticalLayout {
-                                            padding: 16px; spacing: 5px; alignment: center;
-                                            HorizontalLayout { spacing: 10px;
-                                                Text { text: u.title; color: Theme.ivory; font-size: 20px; font-weight: 800; overflow: elide; }
-                                                Badge { label: u.badge; width: 72px; }
-                                            }
-                                            Text { text: u.sub; color: Theme.muted; font-size: 14px; overflow: elide; }
-                                            Text { text: u.meta; color: Theme.gold2; font-size: 15px; font-weight: 700; }
-                                        }
-                                        TouchArea { clicked => { root.line-clicked(20, u.id); } }
-                                    }
-                                }
-                            }
-                        }
-                        if root.home-rows.length == 0: Rectangle {
-                            border-radius: Theme.radius; background: Theme.panel;
-                            border-width: 1px; border-color: Theme.line;
-                            VerticalLayout {
-                                padding: 28px; spacing: 10px;
-                                Text { text: root.busy ? "يُسحب فعليًا من إضافات Nuvio…" : "لا كتالوج مسحوب بعد"; color: Theme.ivory; font-size: 24px; font-weight: 800; }
-                                Text { text: "يُسجَّل الدخول إلى Nuvio لتظهر كتالوجات إضافات الحساب هنا، أو يُضاف مفتاح TMDB من الإعدادات. لا بيانات تجريبية في Falcon."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                                Btn { label: "تسجيل الدخول إلى Nuvio"; primary: true; width: 320px; clicked => { root.nav(1); } }
-                            }
-                        }
-                        for row in root.home-rows: VerticalLayout {
-                            SectionTitle { title: row.title; }
-                            Flickable {
-                                height: 262px;
-                                HorizontalLayout {
-                                    spacing: 18px; alignment: end;
-                                    for item in row.items: PosterCard {
-                                        item: item; focused: item.id == root.focused-id;
-                                        clicked => {
-                                            if (item.id == root.focused-id) { root.open-item(item.id); }
-                                            else { root.focus-item(item.id); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // ===== catalogue grid (movies/series) =====
-                    if root.page == 5 || root.page == 6: VerticalLayout {
-                        SectionTitle { title: root.grid-title; sub: root.sample-note; }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for g in ["الكل","دراما","حركة","خيال علمي","كوميديا","جريمة"]: Chip {
-                                label: g; width: 128px; active: root.genre-sel == g;
-                                clicked => { root.genre-sel = g; root.action("genre:" + g); }
-                            }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        // whole catalogue (no 28-item cap): 6 large posters per row.
-                        // All items instantiate, as before; ~200 posters is the design load.
-                        GridLayout {
-                            spacing: 18px; width: 1050px;
-                            for item[i] in root.grid-items: PosterCard {
-                                row: i / 6; col: 5 - (i - (i / 6) * 6);
-                                item: item; focused: item.id == root.focused-id;
-                                clicked => {
-                                    if (item.id == root.focused-id) { root.open-item(item.id); }
-                                    else { root.focus-item(item.id); }
-                                }
-                            }
-                        }
-                        if root.grid-items.length == 0 && !root.busy: Text { text: root.status == "" ? "لا توجد عناصر بعد — المجثم ساكن حتى تصل البيانات من إضافات Nuvio أو TMDB." : ""; color: Theme.muted; font-size: 17px; }
-                    }
-
-                    // ===== discover / search =====
-                    if root.page == 8: VerticalLayout {
-                        spacing: 14px;
-                        SectionTitle { title: "الاكتشاف والبحث"; sub: "بحث بالعنوان، أو وصفٌ يُفهم بمساعد Falcon عند إدخال مفتاحه"; }
-                        Field {
-                            label: "البحث"; value <=> root.search-text;
-                            placeholder: "عنوان، ممثل، أو وصف مثل: فيلم عن صقر في الصحراء";
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "بحث"; primary: true; width: 160px; clicked => { root.search-changed(root.search-text); } }
-                            Btn { label: "بحث بالوصف عبر مساعد Falcon"; width: 260px; clicked => { root.action("companion-search"); } }
-                            Btn { label: "مزاج الليلة"; width: 180px; clicked => { root.action("mood"); } }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        if root.search-items.length == 0 && !root.busy && root.status == "": Text { text: "لا نتائج معروضة بعد — يُكتب عنوان أو وصف ثم يُضغط «بحث»، فتظهر النتائج هنا بملصقاتها. لا نتائج وهمية قبل البحث."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        GridLayout {
-                            spacing: 18px; width: 1050px;
-                            for item[i] in root.search-items: PosterCard {
-                                row: i / 6; col: 5 - (i - (i / 6) * 6);
-                                item: item; focused: item.id == root.focused-id;
-                                clicked => {
-                                    if (item.id == root.focused-id) { root.open-item(item.id); }
-                                    else { root.focus-item(item.id); }
-                                }
-                            }
-                        }
-                    }
-
-                    // ===== title =====
-                    if root.page == 9: VerticalLayout {
-                        spacing: 14px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        Rectangle {
-                            height: 580px; border-radius: Theme.radius; clip: true;
-                            background: root.sel-hue; border-width: 1px; border-color: Theme.line;
-                            if root.sel-has-poster: Image { source: root.sel-poster; width: parent.width; height: parent.height; image-fit: cover; }
-                            Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(180deg, #00000059 0%, #00000000 34%, #00000000 50%, #000000cc 100%); }
-                            Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(90deg, #00000000 46%, #0000008c 100%); }
-                            // hero geometry per identity
-                            if Theme.identity == 0: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 580;
-                                fill: #0d0c0ae8;
-                                commands: "M1200 0 L560 0 L760 580 L1200 580 Z";
-                            }
-                            if Theme.identity == 0: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 580;
-                                stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-                                commands: "M560 0 L760 580";
-                            }
-                            if Theme.identity == 1: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 580;
-                                fill: #090d13d9;
-                                commands: "M0 580 L1200 203 L1200 580 Z";
-                            }
-                            if Theme.identity == 1: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 580;
-                                stroke: Theme.gold; stroke-width: 5px; fill: transparent;
-                                commands: "M0 580 L1200 203 M0 418 L1200 70";
-                            }
-                            if Theme.identity == 2: Rectangle {
-                                y: parent.height * 0.30; height: parent.height * 0.70; width: parent.width;
-                                background: #160f0ae6; border-radius: 36px;
-                            }
-                            if Theme.identity == 2: Rectangle {
-                                x: parent.width * 0.08; y: parent.height * 0.22;
-                                width: parent.width * 0.84; height: 14px; border-radius: 7px;
-                                background: Theme.gold;
-                            }
-                            if Theme.identity == 3: Rectangle {
-                                y: parent.height * 0.42; height: parent.height * 0.58; width: parent.width;
-                                background: #f4f1e6f2; border-radius: 40px;
-                            }
-                            if Theme.identity == 3: Rectangle {
-                                x: parent.width * 0.06; y: 26px; width: 64px; height: 64px;
-                                border-radius: 32px; background: Theme.gold2;
-                            }
-                            if Theme.identity == 4: Rectangle {
-                                width: parent.width; height: parent.height; background: #0a0f22cc;
-                            }
-                            if Theme.identity == 4: Path {
-                                width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 580;
-                                stroke: Theme.gold; stroke-width: 2px; fill: transparent;
-                                commands: "M180 0 L180 580 M420 0 L420 580 M660 0 L660 580 M900 0 L900 580";
-                            }
-                            VerticalLayout {
-                                padding: 42px; spacing: 11px; alignment: end;
-                                Text { text: root.sel-title; color: Theme.ivory; font-family: Theme.display; font-size: 76px; font-weight: 800; wrap: word-wrap; }
-                                Text { text: root.sel-meta; color: Theme.gold2; font-size: 19px; font-weight: 700; }
-                                Text { text: root.sel-sub; color: Theme.ivory; font-size: 18px; wrap: word-wrap; width: 740px; }
-                                HorizontalLayout {
-                                    spacing: 12px;
-                                    PlayBtn { clicked => { root.action("sel-play"); } }
-                                    Btn { label: root.sel-in-library ? "✓ في قائمتي" : "＋ قائمتي"; width: 170px; clicked => { root.action("sel-list"); } }
-                                    Btn { label: "تنزيل"; width: 140px; clicked => { root.action("sel-download"); } }
-                                    Btn { label: "مشاركة"; width: 140px; clicked => { root.action("sel-share"); } }
-                                }
-                            }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for ch[i] in root.chapters: Chip {
-                                label: ch; width: 104px; active: root.chapter == i;
-                                clicked => { root.chapter = i; root.action("chapter:" + i); }
-                            }
-                        }
-                        if root.chapter == 0: VerticalLayout {
-                            spacing: 10px;
-                            if root.episodes.length > 0: HorizontalLayout {
-                                spacing: 8px;
-                                for sn[i] in ["١","٢","٣","٤","٥","٦","٧","٨"]: Chip {
-                                    label: "موسم " + sn; width: 110px; active: root.season-sel == i + 1;
-                                    clicked => { root.season-sel = i + 1; root.action("season:" + (i + 1)); }
-                                }
-                            }
-                            if root.episodes.length > 0: Text { text: "تُختار الحلقة فتُجلب مصادر موسمها من إضافات Nuvio"; color: Theme.muted; font-size: 15px; }
-                            for ep in root.episodes: ListRow { line: ep; clicked => { root.line-clicked(10, ep.id); } }
-                            if root.episodes.length == 0: Text { text: "لا حلقات لهذا العمل — عملٌ سينمائي، تُفتح المصادر مباشرة من زر المشاهدة."; color: Theme.muted; font-size: 16px; }
-                        }
-                        if root.chapter == 1: VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "مصادر حساب Nuvio فقط، مرتبة بالجودة وسرعة الاستجابة"; color: Theme.muted; font-size: 15px; }
-                            for s in root.sources: ListRow { line: s; clicked => { root.line-clicked(11, s.id); } }
-                            if root.sources.length == 0: Text { text: root.status == "" ? "لا مصادر بعد — يُسجَّل الدخول إلى Nuvio لتُجلب إضافات الحساب." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        }
-                        if root.chapter == 2: VerticalLayout {
-                            spacing: 14px;
-                            Rectangle {
-                                border-radius: Theme.radius; background: Theme.panel;
-                                border-width: 1px; border-color: Theme.gold;
-                                HorizontalLayout {
-                                    padding: 22px; spacing: 16px;
-                                    FalconEye { size: 58px; }
-                                    VerticalLayout {
-                                        spacing: 5px; alignment: center;
-                                        Text { text: "لماذا قد يعجب؟"; color: Theme.gold2; font-family: Theme.display; font-size: 26px; font-weight: 800; }
-                                        Text { text: root.sel-why; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
-                                    }
-                                }
-                            }
-                            Btn { label: "سؤال مساعد Falcon عن هذا العمل"; primary: true; width: 380px; clicked => { root.assistant-open = true; } }
-                        }
-                        if root.chapter == 3: Text { text: root.sel-story; color: Theme.ivory; font-size: 19px; wrap: word-wrap; }
-                        if root.chapter == 4: VerticalLayout {
-                            spacing: 10px;
-                            for c in root.cast: ListRow { line: c; clicked => { root.line-clicked(22, c.id); } }
-                            if root.cast.length == 0: Text { text: "لا طاقم معروض بعد — يظهر عند توفر بيانات العمل."; color: Theme.muted; font-size: 16px; }
-                        }
-                        if root.chapter == 5: VerticalLayout {
-                            spacing: 12px;
-                            Text { text: "الشركات والعالم"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
-                            Text { text: root.studio-name == "" ? root.sel-meta : root.studio-name; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
-                            Btn { label: "صفحة الشركة المنتجة"; primary: true; width: 340px; clicked => { root.nav(23); } }
-                            Btn { label: "أعمال من العالم نفسه"; width: 340px; clicked => { root.action("similar"); } }
-                        }
-                        if root.chapter == 6: VerticalLayout {
-                            spacing: 12px;
-                            Text { text: "الوسائط والمقاطع تُشغَّل بلا إعلانات داخل Falcon"; color: Theme.muted; font-size: 16px; }
-                            Btn { label: "فتح المقاطع في يوتيوب"; primary: true; width: 340px; clicked => { root.action("trailer"); } }
-                            Btn { label: "بحث يوتيوب عن هذا العمل"; width: 340px; clicked => { root.action("yt-title"); } }
-                        }
-                        if root.chapter == 7: VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "التفاصيل"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
-                            Text { text: root.sel-meta + "\n\n" + root.sel-story; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
-                        }
-                        if root.chapter == 8: VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "مقترحات من روح هذا العمل"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
-                            Flickable {
-                                height: 262px;
-                                HorizontalLayout {
-                                    spacing: 18px; alignment: end;
-                                    for item in root.suggestions: PosterCard {
-                                        item: item; focused: item.id == root.focused-id;
-                                        clicked => { root.open-item(item.id); }
-                                    }
-                                }
-                            }
-                            if root.suggestions.length == 0: Text { text: "لا مقترحات بعد — تظهر من أعمال النوع نفسه في الكتالوج."; color: Theme.muted; font-size: 16px; }
-                        }
-                        if root.chapter == 9: VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "أوپنينق وإندينق الأنمي من AnimeThemes، وساوند تراك الأعمال يُشغَّل بلا إعلانات"; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                            for o in root.ost-items: ListRow { line: o; clicked => { root.line-clicked(31, o.id); } }
-                            if root.ost-items.length == 0: Text { text: root.status == "" ? "تُجلب موسيقى العمل…" : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        }
-                    }
-
-                    // ===== sources (standalone) =====
-                    if root.page == 11: VerticalLayout {
-                        spacing: 10px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        SectionTitle { title: "المصادر"; sub: "من إضافات حساب Nuvio، تُفحص الاستجابة قبل العرض"; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        Btn { label: "تحديث المصادر"; width: 220px; clicked => { root.action("refresh-sources"); } }
-                        for s in root.sources: ListRow { line: s; clicked => { root.line-clicked(11, s.id); } }
-                        if root.sources.length == 0 && root.status == "": Text { text: "لا مصادر بعد — تُحدَّث المصادر أو يُسجَّل الدخول إلى Nuvio."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                    }
-
-                    // ===== player =====
-                    if root.page == 12: VerticalLayout {
-                        spacing: 16px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        Rectangle {
-                            height: 520px; border-radius: 6px; clip: true;
-                            background: @linear-gradient(160deg, #241b08 0%, #0a0a0d 70%);
-                            border-width: 1px; border-color: Theme.gold;
-                            VerticalLayout {
-                                alignment: center; spacing: 16px;
-                                HorizontalLayout { alignment: center; FalconEye { size: 92px; } }
-                                Text { text: root.player-title; color: #f7f2e7; font-family: Theme.display; font-size: 44px; font-weight: 800; horizontal-alignment: center; }
-                                Text { text: root.player-sub; color: #d9d2bf; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
-                                Btn {
-                                    label: "▶ التشغيل على الشاشة الكاملة"; primary: true; width: 380px;
-                                    x: (parent.width - 380px) / 2;
-                                    clicked => { root.action("play-external"); }
-                                }
-                            }
-                        }
-                        FeatherBar { value: root.player-progress; }
-                        Text { text: root.player-time; color: Theme.muted; font-size: 15px; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: root.player-playing ? "إيقاف مؤقت" : "تشغيل"; primary: true; width: 180px; clicked => { root.action("player-toggle"); } }
-                            Btn { label: "رجوع ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-back"); } }
-                            Btn { label: "تقديم ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-fwd"); } }
-                            Btn { label: "الترجمة"; width: 150px; clicked => { root.action("subtitles"); } }
-                            Btn { label: "الصوت"; width: 140px; clicked => { root.action("audio"); } }
-                            Btn { label: "السرعة"; width: 140px; clicked => { root.action("speed"); } }
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "مؤقّت النوم"; width: 180px; clicked => { root.action("sleep"); } }
-                            Btn { label: "تخطي المقدمة"; width: 190px; clicked => { root.action("skip-intro"); } }
-                            Btn { label: "الحلقة التالية"; width: 190px; clicked => { root.action("next-ep"); } }
-                            Btn { label: "تنزيل هذا المصدر"; width: 220px; clicked => { root.action("player-download"); } }
-                            Btn { label: "بث Chromecast"; width: 220px; clicked => { root.action("cast"); } }
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "حجم الترجمة"; width: 190px; clicked => { root.action("sub-size"); } }
-                            Btn { label: "توقيت الترجمة"; width: 210px; clicked => { root.action("sub-delay"); } }
-                            Btn { label: "خلفية الترجمة"; width: 210px; clicked => { root.action("sub-bg"); } }
-                        }
-                        SectionTitle { title: "مساعد Falcon"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
-                        Field { label: "سؤال مساعد Falcon"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
-                        Btn { label: "إرسال إلى مساعد Falcon"; width: 240px; clicked => { root.action("companion-ask"); } }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                    }
-
-                    // ===== live TV =====
-                    if root.page == 13: VerticalLayout {
-                        spacing: 10px;
-                        SectionTitle { title: "البث المباشر"; sub: "قنوات iptv-org حسب الدولة، مع فحص صحة يخفي المعطلة وشارة للحظر المناطقي"; }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for c in ["السعودية","الإمارات","مصر","الكويت","قطر","الكل"]: Chip {
-                                label: c; width: 128px; active: root.live-country == c;
-                                clicked => { root.action("country:" + c); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "فحص صحة القنوات"; width: 240px; clicked => { root.action("health-check"); } }
-                            Btn { label: "تحديث الدليل"; width: 200px; clicked => { root.action("epg-refresh"); } }
-                        }
-                        if root.epg-text != "": Text { text: root.epg-text; color: Theme.gold2; font-size: 15px; wrap: word-wrap; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        if root.busy: Text { text: "تُجلب القنوات… خفق جناح"; color: Theme.muted; font-size: 16px; }
-                        for ch in root.channels: ListRow { line: ch; clicked => { root.line-clicked(13, ch.id); } }
-                        if root.channels.length == 0 && !root.busy && root.status == "": Text { text: "لا قنوات بعد — تُجلب قنوات الدولة المختارة أو يُفحص اتصال الشبكة."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-
-                        SectionTitle { title: "الرياضة — داخل مباشر"; sub: "نتائج مباشرة من ESPN، وتُربط المشاهدة بالبث المباشر"; }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for s in ["كرة القدم","الدوري السعودي","دوري الأبطال","كرة السلة"]: Chip {
-                                label: s; width: 170px; active: root.sport-sel == s;
-                                clicked => { root.sport-sel = s; root.action("sport:" + s); }
-                            }
-                            Btn { label: "تحديث"; small: true; width: 130px; clicked => { root.action("sports-refresh"); } }
-                        }
-                        if root.busy: Text { text: "تُجلب النتائج…"; color: Theme.muted; font-size: 16px; }
-                        for m in root.matches: ListRow { line: m; clicked => { root.line-clicked(14, m.id); } }
-                        if root.matches.length == 0 && !root.busy && root.status == "": Text { text: "لا مباريات اليوم في هذا القسم."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                    }
-
-                    // ===== music =====
-                    if root.page == 15: VerticalLayout {
-                        spacing: 10px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "الموسيقى"; sub: "رائج Deezer وقوائم مزاج، مع معاينة صوتية وتشغيل بالخلفية"; }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for m in ["الرائج","هادئ","حماسي","كلاسيكي","بحث"]: Chip {
-                                label: m; width: 128px; active: root.music-sel == m;
-                                clicked => { root.music-sel = m; root.action("music:" + m); }
-                            }
-                        }
-                        if root.now-track != "": Rectangle {
-                            height: 76px; border-radius: 4px; background: Theme.panel2;
-                            border-width: 1px; border-color: Theme.gold;
-                            HorizontalLayout {
-                                padding: 16px; spacing: 16px;
-                                Text { text: root.music-playing ? "❚❚" : "▶"; color: Theme.gold2; font-size: 30px; vertical-alignment: center; }
-                                Text { text: root.now-track; color: Theme.ivory; font-size: 18px; font-weight: 700; vertical-alignment: center; }
-                                Btn { label: root.music-playing ? "إيقاف" : "تشغيل"; small: true; width: 130px; clicked => { root.action("music-toggle"); } }
-                            }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        for t in root.tracks: ListRow { line: t; clicked => { root.line-clicked(15, t.id); } }
-                        if root.tracks.length == 0 && root.status == "": Text { text: root.busy ? "تُجلب الأغاني…" : "لا أغانٍ معروضة بعد — يُختار قسم من الأعلى لتُجلب قائمته."; color: Theme.muted; font-size: 16px; }
-                    }
-
-                    // ===== youtube =====
-                    if root.page == 16: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "يوتيوب"; sub: "بحث ورائج وتشغيل بلا إعلانات داخل Falcon مع تخطي الرعايات، والمفتاح يُضاف داخل التطبيق من الإعدادات"; }
-                        Field { label: "بحث يوتيوب"; value <=> root.search-text; placeholder: "إعلان فيلم، مراجعة، ملخص مباراة"; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "بحث يوتيوب"; primary: true; width: 300px; clicked => { root.action("yt-search"); } }
-                            Btn { label: "الرائج الآن"; width: 200px; clicked => { root.action("yt-trending"); } }
-                        }
-                        for v in root.yt-items: ListRow { line: v; clicked => { root.line-clicked(16, v.id); } }
-                        if root.yt-items.length == 0 && !root.busy && root.status == "": Text { text: "لا مقاطع معروضة بعد — يُبحث بعبارة، أو يُضغط «الرائج الآن» لتظهر المقاطع الرائجة هنا."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                    }
-
-                    // ===== local files =====
-                    if root.page == 17: VerticalLayout {
-                        spacing: 10px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "الملفات المحلية"; sub: "مكتبة الجهاز الخاصة من مجلدات الأفلام والتنزيلات"; }
-                        Btn { label: "مسح الجهاز"; primary: true; width: 220px; clicked => { root.action("scan-files"); } }
-                        for f in root.files: ListRow { line: f; clicked => { root.line-clicked(17, f.id); } }
-                        if root.files.length == 0: Text { text: root.status == "" ? "لا ملفات بعد — يُمسح الجهاز، وتُمنح صلاحية الوسائط عند طلب النظام." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                    }
-
-                    // ===== downloads =====
-                    if root.page == 18: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "التنزيلات"; sub: "تنزيل قابل للإيقاف والاستئناف من حيث توقف، دون فقدان التقدم"; }
-                        Field { label: "رابط تنزيل مباشر"; value <=> root.dl-url; placeholder: "https://…/movie.mp4"; }
-                        Btn { label: "بدء التنزيل"; primary: true; width: 220px; clicked => { root.action("dl-add"); } }
-                        for d in root.downloads: ListRow { line: d; clicked => { root.line-clicked(18, d.id); } }
-                        if root.downloads.length == 0: Text { text: "لا تنزيلات بعد — يُلصق رابط مباشر، أو يُنزَّل مصدر من صفحة العمل."; color: Theme.muted; font-size: 16px; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                    }
-
-                    // ===== library =====
-                    if root.page == 19: VerticalLayout {
-                        spacing: 10px;
-                        SectionTitle { title: "المكتبة وقوائمي"; sub: "محفوظة على الجهاز وتُزامن مع Nuvio عند تسجيل الدخول"; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        for l in root.library: ListRow { line: l; clicked => { root.line-clicked(19, l.id); } }
-                        if root.library.length == 0: Text { text: "المكتبة فارغة — تُضاف الأعمال من زر «قائمتي» في صفحتها."; color: Theme.muted; font-size: 16px; }
-                    }
-
-                    // ===== countdown =====
-                    if root.page == 20: VerticalLayout {
-                        spacing: 10px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        SectionTitle { title: "القادم والعد التنازلي"; sub: "مواعيد الإصدار والحلقات القادمة"; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        for u in root.upcoming: ListRow { line: u; clicked => { root.line-clicked(20, u.id); } }
-                        if root.upcoming.length == 0 && root.status == "": Text { text: "لا مواعيد قادمة بعد — تظهر هنا عند توفر مواعيد إصدار موثوقة."; color: Theme.muted; font-size: 16px; }
-                    }
-
-                    // ===== profile / taste =====
-                    if root.page == 21: VerticalLayout {
-                        spacing: 14px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        Rectangle {
-                            height: 190px; border-radius: 6px;
-                            background: @linear-gradient(160deg, #2a2110 0%, #14141a 65%);
-                            border-width: 1px; border-color: Theme.gold;
-                            VerticalLayout {
-                                padding: 30px; spacing: 8px; alignment: center;
-                                Text { text: root.profile-name; color: #f7f2e7; font-size: 36px; font-weight: 800; }
-                                Text { text: "بطاقة عضوية Falcon — حدّة العين: ذهبية"; color: #e9cf7a; font-size: 17px; }
-                                Text { text: "تُزامن العضوية والمشاهدة مع حساب Nuvio عند تسجيل الدخول"; color: #d9d2bf; font-size: 15px; }
-                            }
-                        }
-                        SectionTitle { title: "لوحة ذوقي"; sub: "تُبنى من المشاهدة والتقييم على الجهاز"; }
-                        if root.taste-bars.length == 0: Text { text: "لا لوحة ذوق بعد — تُبنى من المشاهدة والتقييم على الجهاز، وتظهر هنا حين تتوفر بيانات حقيقية."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        for label[i] in ["دراما","حركة","خيال علمي","كوميديا"]: HorizontalLayout {
-                            spacing: 16px;
-                            if i < root.taste-bars.length: Text { text: label; color: Theme.ivory; font-size: 17px; width: 150px; }
-                            if i < root.taste-bars.length: FeatherBar { value: root.taste-bars[i]; width: 560px; y: 8px; }
-                            if i < root.taste-bars.length: Text { text: Math.round(root.taste-bars[i] * 100) + "٪"; color: Theme.gold2; font-size: 16px; }
-                        }
-                        if root.taste-text != "": Text { text: root.taste-text; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "تبديل الملف الشخصي"; width: 280px; clicked => { root.nav(2); } }
-                            Btn { label: "تسجيل الخروج من Nuvio"; width: 320px; clicked => { root.action("logout"); } }
-                        }
-                    }
-
-                    // ===== actor / studio =====
-                    if root.page == 22: VerticalLayout {
-                        spacing: 12px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        FalconEye { size: 84px; }
-                        Text { text: root.actor-name; color: Theme.ivory; font-family: Theme.display; font-size: 52px; font-weight: 800; wrap: word-wrap; }
-                        Text { text: root.actor-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        Btn { label: "بحث عن أعماله"; primary: true; width: 280px; clicked => { root.action("actor-works"); } }
-                    }
-                    if root.page == 23: VerticalLayout {
-                        spacing: 12px;
-                        BackBtn { clicked => { root.action("back"); } }
-                        FalconEye { size: 84px; }
-                        Text { text: root.studio-name; color: Theme.ivory; font-family: Theme.display; font-size: 52px; font-weight: 800; wrap: word-wrap; }
-                        Text { text: root.studio-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        Btn { label: "بحث عن إنتاجاتها"; primary: true; width: 300px; clicked => { root.action("studio-works"); } }
-                    }
-
-                    // ===== settings hub: independent ordered subpages =====
-                    if root.page == 25: VerticalLayout {
-                        spacing: 16px;
-                        SectionTitle { title: "الإعدادات"; sub: "كل قسم متقارب في صفحته المستقلة"; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        Rectangle {
-                            height: 96px; border-radius: Theme.radius;
-                            background: ta-id.pressed ? Theme.panel2 : Theme.panel;
-                            border-width: 2px; border-color: Theme.gold;
-                            HorizontalLayout {
-                                padding: 20px; spacing: 18px;
-                                FalconEye { size: 56px; }
-                                VerticalLayout {
-                                    alignment: center; spacing: 4px;
-                                    Text { text: "الهويات — كلها محفوظة"; color: Theme.ivory; font-family: Theme.display; font-size: 24px; font-weight: 800; }
-                                    Text { text: "المِجثم والديوان · الانقضاض · البرقع · سماء مقلوبة · خيوط مشدودة"; color: Theme.muted; font-size: 15px; }
-                                }
-                                Text { text: "التبديل فوري ويُحفظ"; color: Theme.gold2; font-size: 15px; font-weight: 700; vertical-alignment: center; }
-                            }
-                            ta-id := TouchArea { clicked => { root.nav(28); } }
-                        }
-                        for row in [
-                            [{p: 29, k: 15, t: "المفاتيح والحسابات", d: "TMDB وGemini وSimkl وMDBList"}, {p: 30, k: 18, t: "الميزات والأزرار", d: "تشغيل وإيقاف كل ميزة"}, {p: 21, k: 14, t: "ملفي وذوقي", d: "العضوية ولوحة الذوق"}],
-                            [{p: 15, k: 7, t: "الموسيقى", d: "رائج ومعاينة وتشغيل بالخلفية"}, {p: 16, k: 8, t: "يوتيوب", d: "Stream Tube بلا إعلانات"}, {p: 17, k: 9, t: "ملفاتي", d: "مكتبة الجهاز المحلية"}],
-                            [{p: 18, k: 10, t: "تنزيلات", d: "إيقاف واستئناف التقدم"}, {p: 26, k: 16, t: "تشخيص", d: "الأداء والشبكة وتقرير عطل"}, {p: 27, k: 17, t: "حول", d: "الإصدار والتراخيص والتحديث"}],
-                        ]: HorizontalLayout {
-                            spacing: 14px; alignment: start;
-                            for item in row: Rectangle {
-                                width: 318px; height: 132px; border-radius: 4px;
-                                background: ta.pressed ? Theme.panel2 : Theme.panel; border-width: 1px; border-color: Theme.line;
-                                VerticalLayout {
-                                    alignment: center; spacing: 7px; padding: 16px;
-                                    HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: Theme.gold2; } }
-                                    Text { text: item.t; color: Theme.ivory; font-size: 19px; font-weight: 800; horizontal-alignment: center; }
-                                    Text { text: item.d; color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
-                                }
-                                ta := TouchArea { clicked => { root.nav(item.p); } }
-                            }
-                        }
-                    }
-
-
-                    // ===== identities: all five kept, instant switch =====
-                    if root.page == 28: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "الهويات"; sub: "كل الهويات محفوظة؛ تُبدَّل فورًا على كل الصفحات ويُحفظ الاختيار على الجهاز"; }
-                        for idn in [
-                            {i: 0, t: "المِجثم والديوان", d: "حبر دفتري وذهب، تنقّل مِجثم يمينًا وبطاقات ريش، خطا الأميري وIBM Plex", c: #d4af37, bgc: #171410},
-                            {i: 1, t: "الانقضاض", d: "شفرات هابطة وشريط علوي حاد، حركة انقضاض سريعة، خطا الكوفي وTajawal", c: #ff5a36, bgc: #111927},
-                            {i: 2, t: "البرقع", d: "جلد وشقّ عين وسبوق متدلية يسارًا، حركة لزجة هادئة، خطا المسيري وAlmarai", c: #c98a4b, bgc: #241811},
-                            {i: 3, t: "سماء مقلوبة", d: "نهار معكوس وشريط سفلي عائم وبطاقات دائرية، خطا Readex وRubik", c: #0e6b6e, bgc: #f4f1e6},
-                            {i: 4, t: "خيوط مشدودة", d: "خيط عمودي بعُقد يسارًا وخطوط مشدودة، حركة نابض حادة، خطا Cairo وAlmarai", c: #37d0c4, bgc: #121a38},
-                        ]: Rectangle {
-                            height: 104px; border-radius: Theme.radius; clip: true;
-                            background: idn.bgc;
-                            border-width: Theme.identity == idn.i ? 3px : 1px;
-                            border-color: Theme.identity == idn.i ? idn.c : Theme.line;
-                            Rectangle { x: parent.width - 14px; width: 14px; height: parent.height; background: idn.c; }
-                            HorizontalLayout {
-                                padding: 20px; spacing: 18px;
-                                Rectangle {
-                                    width: 92px; height: 64px; border-radius: Theme.radius;
-                                    background: idn.c;
-                                    Text { text: idn.i == 0 ? "ديوان" : idn.i == 1 ? "انقضاض" : idn.i == 2 ? "برقع" : idn.i == 3 ? "سماء" : "خيوط"; color: #ffffff; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                                VerticalLayout {
-                                    alignment: center; spacing: 5px;
-                                    Text { text: idn.t; color: idn.i == 3 ? #14252b : #f4eee1; font-size: 24px; font-weight: 800; }
-                                    Text { text: idn.d; color: idn.i == 3 ? #5d7377 : #b8b0a0; font-size: 15px; wrap: word-wrap; }
-                                }
-                                Text { text: Theme.identity == idn.i ? "المعروضة الآن ✓" : "اختيار"; color: idn.c; font-size: 16px; font-weight: 800; vertical-alignment: center; }
-                            }
-                            TouchArea { clicked => { root.action("identity:" + idn.i); } }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; }
-                    }
-
-                    // ===== settings: keys & accounts (independent page) =====
-                    if root.page == 29: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "المفاتيح والحسابات"; sub: "لكل مفتاح زر تشغيل وإيقاف، وإدخاله يفعّل ميزته فورًا. TMDB يُضاف هنا داخل التطبيق فقط"; }
-                        for t in root.toggles: ToggleRow { t: t; show: t.key == "key_tmdb" || t.key == "key_gemini" || t.key == "key_simkl" || t.key == "key_mdblist" || t.key == "key_youtube"; flipped(k, v) => { root.toggle-setting(k, v); } }
-                        Field { label: "مفتاح TMDB — يُضاف هنا داخل التطبيق فقط (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
-                        Field { label: "مفتاح Gemini (مساعد Falcon والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
-                        Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
-                        Field { label: "مفتاح MDBList"; value <=> root.key-mdblist; secret: true; }
-                        HorizontalLayout { spacing: 12px;
-                            Btn { label: "ربط Simkl برمز جهاز"; width: 300px; clicked => { root.action("link-simkl"); } }
-                            Btn { label: "مزامنة Simkl"; width: 260px; clicked => { root.action("sync-simkl"); } }
-                            Btn { label: "مزامنة MDBList"; width: 280px; clicked => { root.action("sync-mdblist"); } }
-                        }
-                        Field { label: "مفتاح YouTube Data — يُضاف هنا داخل التطبيق فقط"; value <=> root.key-youtube; secret: true; }
-                        Field { label: "رابط دليل البرامج XMLTV"; value <=> root.epg-url; placeholder: "https://…/guide.xml.gz"; }
-                        Btn { label: "حفظ المفاتيح وتفعيلها"; primary: true; width: 340px; clicked => { root.action("save-keys"); } }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                    }
-
-                    // ===== settings: features & switches =====
-                    if root.page == 30: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "الميزات والأزرار"; sub: "كل ميزة بمفتاح تشغيل وإيقاف يُحفظ على الجهاز"; }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                        for t in root.toggles: ToggleRow { t: t; show: t.key != "key_tmdb" && t.key != "key_gemini" && t.key != "key_simkl" && t.key != "key_mdblist" && t.key != "key_youtube"; flipped(k, v) => { root.toggle-setting(k, v); } }
-                    }
-
-                    // ===== diagnostics =====
-                    if root.page == 26: VerticalLayout {
-                        spacing: 12px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "التشخيص والأداء"; sub: "نواة Rust وواجهة Slint ومشغّل libmpv، هدف ١٢٠ إطارًا فأكثر"; }
-                        Text { text: root.diag-text; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "قياس الأداء"; primary: true; width: 220px; clicked => { root.action("diag-run"); } }
-                            Btn { label: "فحص الشبكة"; width: 220px; clicked => { root.action("net-check"); } }
-                            Btn { label: "مسح الذاكرة المؤقتة"; width: 300px; clicked => { root.action("clear-cache"); } }
-                            Btn { label: "الإبلاغ عن عطل بلقطة"; width: 300px; clicked => { root.action("bug-report"); } }
-                            Btn { label: "نسخ سبب آخر إغلاق"; width: 300px; clicked => { root.action("copy-diag"); } }
-                            Btn { label: "مشاركة سبب آخر إغلاق"; width: 320px; clicked => { root.action("share-diag"); } }
-                        }
-                        SectionTitle { title: "حالات الواجهة"; sub: "تحميل وفراغ وخطأ وانقطاع وقفل"; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Btn { label: "قفل التطبيق"; width: 220px; clicked => { root.nav(3); } }
-                            Btn { label: "حالة الفراغ"; width: 220px; clicked => { root.nav(19); } }
-                        }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
-                    }
-
-                    // ===== about =====
-                    if root.page == 27: VerticalLayout {
-                        spacing: 14px;
-                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        HorizontalLayout { spacing: 16px; FalconEye { size: 58px; } Text { text: "Falcon"; color: Theme.gold; font-size: 48px; font-weight: 800; vertical-alignment: center; } }
-                        Text { text: "تابلت أندرويد، عربي RTL، نواة Rust وواجهة Slint ومشغّل libmpv. يُعرف رقم الإصدار المثبّت من إعدادات النظام، وتُفحص التحديثات من الزر أدناه."; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
-                        Text { text: "التراخيص والنسب: Falcon برخصة GPL-3.0. بُنيت مزاياه على دراسة تطبيقَي موج (halhudhli/mawj) وStream Goat (sherazi5110/stream-goat) وكلاهما GPL-3.0، وأُعيدت كتابتها بـRust دون نسخ كود. بيانات القنوات من iptv-org، والنتائج من ESPN، والموسيقى من Deezer، والكتالوج من TMDB عند إدخال مفتاحه، والمصادر من حساب Nuvio."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
-                        Btn { label: "فحص التحديثات"; width: 260px; clicked => { root.action("update-check"); } }
-                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(90deg, #080a0ef5 0%, #080a0eb8 52%, #080a0e40 100%);
+        }
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                padding: 48px;
+                spacing: 18px;
+                HorizontalLayout {
+                    alignment: end;
+                    GhostButton {
+                        width: 160px;
+                        text: Str.back;
+                        clicked => { root.back(); }
                     }
                 }
-            }
-            if root.assistant-visible && root.assistant-open: Rectangle {
-                x: 28px; y: parent.height - 348px; width: 540px; height: 256px; z: 7;
-                border-radius: 4px; background: #14141af2;
-                border-width: 1px; border-color: Theme.gold;
-                VerticalLayout {
-                    padding: 18px; spacing: 10px;
-                    Text { text: root.page == 9 || root.page == 12 ? "مساعد Falcon — يسأل عن «" + root.sel-title + "»" : "مساعد Falcon"; color: #e9cf7a; font-size: 17px; font-weight: 800; }
-                    Field { label: "السؤال"; on-dark: true; value <=> root.companion-text; placeholder: root.page == 9 || root.page == 12 ? "اسأل عن هذا العمل، طاقمه، أو ماذا فات دون حرق" : "اسأل مساعد Falcon"; }
-                    HorizontalLayout { spacing: 8px;
-                        Chip { label: "لماذا قد يعجب؟"; on-dark: true; width: 150px; clicked => { root.companion-text = "لماذا قد يعجبني هذا العمل دون حرق؟"; root.action("companion-ask"); } }
-                        Chip { label: "من الطاقم؟"; on-dark: true; width: 130px; clicked => { root.companion-text = "من أبرز طاقم هذا العمل؟"; root.action("companion-ask"); } }
-                        Chip { label: "ماذا فات؟"; on-dark: true; width: 120px; clicked => { root.companion-text = "ماذا فاتني حتى الآن دون حرق؟"; root.action("companion-ask"); } }
-                    }
-                    HorizontalLayout { spacing: 10px;
-                        Btn { label: "إرسال"; primary: true; width: 150px; clicked => { root.action("companion-ask"); } }
-                        Btn { label: "إغلاق"; on-dark: true; width: 130px; clicked => { root.assistant-open = false; } }
-                    }
-                    if root.status != "": Text { text: root.status; color: #f7f2e7; font-size: 15px; wrap: word-wrap; }
+                Text {
+                    text: root.t-name;
+                    color: Theme.ivory;
+                    font-family: Theme.display-font;
+                    font-size: 68px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
                 }
-            }
-            if root.assistant-visible: Rectangle {
-                x: 28px; y: parent.height - 88px; width: 264px; height: 66px; z: 7;
-                border-radius: 4px; background: Theme.gold;
-                Text { text: "◉ مساعد Falcon"; color: Theme.on-accent; font-size: 18px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.assistant-open = !root.assistant-open; } }
-            }
-            if root.toast != "": Rectangle {
-                y: parent.height - 84px; x: 36px; height: 52px; width: 620px;
-                border-radius: 4px; background: Theme.panel2;
-                border-width: 1px; border-color: Theme.gold; z: 6;
-                Text { text: root.toast; color: Theme.ivory; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
-            }
-            if root.busy && root.page != 13 && root.page != 14: Rectangle {
-                y: 18px; x: 36px; height: 44px; width: 300px; z: 6;
-                border-radius: 4px; background: #14141acc;
-                border-width: 1px; border-color: Theme.gold;
-                Text { text: "تُجلب البيانات…"; color: #e9cf7a; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                Text {
+                    text: root.t-meta;
+                    color: Theme.gold-soft;
+                    font-size: 19px;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: root.t-overview;
+                    color: Theme.ivory;
+                    font-size: 19px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 16px;
+                    GoldButton {
+                        width: 320px;
+                        height: 72px;
+                        text: root.busy ? Str.loading : Str.play;
+                        enabled: !root.busy;
+                        clicked => { root.play-best(); }
+                    }
+                }
+                if root.episodes.length > 0: SectionTitle { text: Str.episodes; }
+                for ep in root.episodes: Rectangle {
+                    height: 64px;
+                    border-radius: 14px;
+                    background: #141822cc;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        alignment: space-between;
+                        Text {
+                            text: ep.meta;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: ep.label;
+                            color: Theme.ivory;
+                            font-size: 18px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.open-episode(ep.id); } }
+                }
+                SectionTitle { text: Str.sources; }
+                if root.sources-note != "": Text {
+                    text: root.sources-note;
+                    color: Theme.ivory-dim;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                for src[i] in root.sources: Rectangle {
+                    height: 72px;
+                    border-radius: 14px;
+                    background: i == 0 ? #d4af3722 : #141822cc;
+                    border-width: 1px;
+                    border-color: i == 0 ? Theme.gold : Theme.line;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: src.label;
+                            color: Theme.ivory;
+                            font-size: 18px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: src.detail;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                    }
+                    TouchArea { clicked => { root.play-source(i); } }
+                }
             }
         }
+    }
 
-        // navigation geometry per identity; seven destinations in every one
-        // 0 perch rail (right)
-        if Theme.identity == 0: Rectangle {
-            x: parent.width - 140px; width: 140px; height: parent.height; background: transparent;
+    // ================= LIVE =================
+    if page == 6: VerticalLayout {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        padding: 40px;
+        spacing: 18px;
+        SectionTitle { text: Str.live; }
+        Text {
+            text: Str.live-note;
+            color: Theme.ivory-dim;
+            font-size: 16px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        if root.status != "": Text {
+            text: root.status;
+            color: Theme.ivory-dim;
+            font-size: 16px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            viewport-height: max(self.height, ceil(root.channels.length / 4) * 150px + 24px);
+            for ch[i] in root.channels: Rectangle {
+                x: parent.width - 48px - (mod(i, 4) + 1) * 300px;
+                y: floor(i / 4) * 150px;
+                width: 284px;
+                height: 134px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    alignment: center;
+                    Image {
+                        height: 44px;
+                        source: ch.logo;
+                        image-fit: contain;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: ch.name;
+                        color: Theme.ivory;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: ch.now;
+                        color: Theme.ivory-dim;
+                        font-size: 14px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.play-channel(i); } }
+            }
+        }
+    }
+
+    // ================= SETTINGS =================
+    if page == 7: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            SectionTitle { text: Str.settings; }
+            Text {
+                text: root.account-line;
+                color: Theme.ivory-dim;
+                font-size: 17px;
+                horizontal-alignment: right;
+            }
             Rectangle {
-                x: 10px; y: (parent.height - self.height) / 2;
-                width: 120px; height: 612px; border-radius: 8px;
-                background: Theme.panel; border-width: 1px; border-color: Theme.line;
-                Path {
-                    x: 14px; y: 24px; width: 2px; height: parent.height - 48px;
-                    viewbox-x: 0; viewbox-y: 0; viewbox-width: 2; viewbox-height: 564;
-                    stroke: Theme.line; stroke-width: 2px; fill: transparent;
-                    commands: "M1 0 L1 564";
-                }
+                height: 92px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
                 VerticalLayout {
-                    padding: 12px; spacing: 8px; alignment: center;
-                    Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
-                    for item in [
-                        {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
-                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
-                        {p: 5, k: 1, t: "أفلام", a: root.page == 5},
-                        {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
-                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
-                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
-                        {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                    ]: DestBtn { height: 66px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+                    padding: 20px;
+                    alignment: center;
+                    Text {
+                        text: Str.keys;
+                        color: Theme.ivory;
+                        font-size: 21px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: Str.keys-note;
+                        color: Theme.ivory-dim;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+                TouchArea { clicked => { root.nav(10); } }
+            }
+            Rectangle {
+                height: 92px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-between;
+                    Switch {
+                        checked <=> root.legacy-vo;
+                        toggled => { root.set-legacy-vo(self.checked); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: Str.legacy-vo;
+                            color: Theme.ivory;
+                            font-size: 21px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: Str.legacy-vo-sub;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                        }
+                    }
                 }
             }
-        }
-        // 1 stoop blade bar (top)
-        if Theme.identity == 1: Rectangle {
-            x: 0px; y: 0px; width: parent.width; height: 92px; background: Theme.panel;
-            Path {
-                width: parent.width; height: parent.height;
-                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 92;
-                stroke: Theme.gold; stroke-width: 4px; fill: transparent;
-                commands: "M0 92 L1280 40";
+            Rectangle {
+                height: 80px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                Text {
+                    text: Str.diag;
+                    color: Theme.ivory;
+                    font-size: 21px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    x: 20px;
+                    width: parent.width - 40px;
+                }
+                TouchArea { clicked => { root.nav(9); } }
+            }
+            Text {
+                text: Str.frozen-note;
+                color: Theme.ivory-dim;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
             }
             HorizontalLayout {
-                padding: 12px; spacing: 10px; alignment: center;
-                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 22px; font-weight: 800; vertical-alignment: center; }
-                for item in [
-                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
-                            {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
-                            {p: 5, k: 1, t: "أفلام", a: root.page == 5},
-                            {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
-                            {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
-                            {p: 13, k: 5, t: "مباشر", a: root.page == 13},
-                            {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                ]: DestBtn { width: 132px; height: 64px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
-            }
-        }
-        // 2 hood straps (left, hanging)
-        if Theme.identity == 2: Rectangle {
-            x: 0px; width: 128px; height: parent.height; background: transparent;
-            VerticalLayout {
-                padding: 14px; spacing: 10px; alignment: start;
-                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
-                for item in [
-                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
-                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
-                        {p: 5, k: 1, t: "أفلام", a: root.page == 5},
-                        {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
-                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
-                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
-                        {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                ]: VerticalLayout {
-                    spacing: 0px;
-                    Rectangle { width: 3px; height: 14px; x: 48px; background: Theme.line; }
-                    DestBtn { height: 62px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+                alignment: end;
+                spacing: 16px;
+                GhostButton {
+                    width: 240px;
+                    text: Str.refresh;
+                    clicked => { root.refresh(); }
+                }
+                GhostButton {
+                    width: 240px;
+                    text: Str.logout;
+                    clicked => { root.logout(); }
                 }
             }
         }
-        // 3 inverted sky bar (bottom)
-        if Theme.identity == 3: Rectangle {
-            y: parent.height - 96px; width: parent.width; height: 96px; background: transparent;
-            Rectangle {
-                x: (parent.width - 1020px) / 2; y: 10px; width: 1020px; height: 76px;
-                border-radius: 38px; background: Theme.panel2;
-                border-width: 1px; border-color: Theme.line;
-                HorizontalLayout {
-                    padding: 8px; spacing: 8px; alignment: center;
-                    for item in [
-                        {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
-                            {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
-                            {p: 5, k: 1, t: "أفلام", a: root.page == 5},
-                            {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
-                            {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
-                            {p: 13, k: 5, t: "مباشر", a: root.page == 13},
-                            {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                    ]: DestBtn { width: 132px; height: 60px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+    }
+
+    // ================= KEYS =================
+    if page == 10: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: space-between;
+                GhostButton {
+                    width: 160px;
+                    text: Str.back;
+                    clicked => { root.nav(7); }
+                }
+                SectionTitle { text: Str.keys; }
+            }
+            Text {
+                text: Str.keys-note;
+                color: Theme.ivory-dim;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            Text { text: Str.tmdb-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
+            LineEdit { height: 56px; text <=> root.tmdb-key; font-size: 17px; }
+            Text { text: Str.gemini-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
+            LineEdit { height: 56px; text <=> root.gemini-key; font-size: 17px; }
+            Text { text: Str.simkl-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
+            LineEdit { height: 56px; text <=> root.simkl-key; font-size: 17px; }
+            Text { text: Str.mdblist-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
+            LineEdit { height: 56px; text <=> root.mdblist-key; font-size: 17px; }
+            if root.keys-state != "": Text {
+                text: root.keys-state;
+                color: Theme.ivory-dim;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                GoldButton {
+                    width: 280px;
+                    text: Str.save;
+                    clicked => { root.save-keys(); }
                 }
             }
         }
-        // 4 taut string with knots (left)
-        if Theme.identity == 4: Rectangle {
-            x: 0px; width: 112px; height: parent.height; background: transparent;
-            Rectangle { x: 55px; width: 2px; height: parent.height; background: Theme.line; }
-            VerticalLayout {
-                padding: 12px; spacing: 8px; alignment: center;
-                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
-                for item in [
-                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
-                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
-                        {p: 5, k: 1, t: "أفلام", a: root.page == 5},
-                        {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
-                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
-                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
-                        {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                ]: DestBtn { height: 66px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+    }
+
+    // ================= DIAGNOSTICS =================
+    if page == 9: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: space-between;
+                GhostButton {
+                    width: 160px;
+                    text: Str.back;
+                    clicked => { root.nav(7); }
+                }
+                SectionTitle { text: Str.diag; }
             }
+            if root.exit-text != "": Rectangle {
+                border-radius: 16px;
+                background: #3a1d1acc;
+                border-width: 1px;
+                border-color: Theme.danger;
+                VerticalLayout {
+                    padding: 20px;
+                    Text {
+                        text: root.exit-text;
+                        color: Theme.ivory;
+                        font-size: 17px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Text {
+                text: root.diag-text;
+                color: Theme.ivory;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 16px;
+                GoldButton {
+                    width: 220px;
+                    text: Str.copy;
+                    clicked => { root.copy-diag(); }
+                }
+                GhostButton {
+                    width: 220px;
+                    text: Str.share;
+                    clicked => { root.share-diag(); }
+                }
+            }
+        }
+    }
+
+    // toast
+    if root.toast != "": Rectangle {
+        x: (parent.width - 104px - self.width) / 2;
+        y: parent.height - 92px;
+        width: min(parent.width - 240px, 760px);
+        height: 60px;
+        border-radius: 30px;
+        background: #1b2130ee;
+        border-width: 1px;
+        border-color: Theme.gold;
+        Text {
+            text: root.toast;
+            color: Theme.ivory;
+            font-size: 17px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
 }

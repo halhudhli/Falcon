@@ -1,10 +1,8 @@
 package com.halhudhli.falcon;
 
 import android.app.Activity;
-import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
-import android.media.MediaPlayer;
-import android.net.Uri;
 import android.os.Bundle;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -13,69 +11,60 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.MediaController;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.VideoView;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Locale;
 
 import is.xyz.mpv.BaseMPVView;
 import is.xyz.mpv.MPV;
 import is.xyz.mpv.MPVNode;
 
-/** Thin playback shell. Video plays through libmpv (mpv-android-lib) on a
- *  SurfaceView with vo=mediacodec_embed + hwdec=mediacodec by default:
- *  the vo=gpu + hwdec=mediacodec-copy path leaked sync_file fds and
- *  crashed the app on the owner's HONOR MagicPad 3 (Android 17), so it
- *  survives only behind the boolean intent extra "legacy_vo". If libmpv
- *  fails to start or the stream never produces frames, it falls back
- *  once to the platform VideoView. Audio keeps the platform
- *  MediaPlayer. Rust owns the rest. */
+/**
+ * Thin Java player shell around libmpv (no Kotlin written by us; the mpv
+ * AAR wrapper is a binary dependency only).
+ *
+ * Safe video path on the owner's MagicPad 3 (Android 17): the old
+ * vo=gpu + hwdec=mediacodec-copy path leaked sync_file fds on this tablet
+ * until the process died. Default here is vo=mediacodec_embed with
+ * hwdec=mediacodec on a SurfaceView; the legacy path survives only behind
+ * the "legacy_vo" intent extra (settings rollback switch).
+ *
+ * Extras: url, title, headers ("Key: Value" lines), subtitles (one URL per
+ * line, Arabic first), start (seconds), legacy_vo (boolean).
+ */
 public class PlayerActivity extends Activity {
     private static final String TAG = "FalconPlayer";
-    private static PlayerActivity instance;
-    private VideoView video;
-    private MediaPlayer audio;
-    private TextView status;
+
     private FrameLayout root;
+    private TextView status;
     private FalconMpvView mpvView;
     private volatile boolean mpvAlive;
-    private volatile boolean fellBack;
     private volatile boolean userStopped;
     private volatile boolean userPaused;
-    private boolean wasPlayingBeforePause;
-    private double startSecs;
     private String url = "";
-    private double[][] segments = new double[0][];
     private String title = "Falcon";
     private String headers = "";
     private String subtitles = "";
     private boolean legacyVo;
+    private double startSecs;
 
-    /** SurfaceView backed by libmpv; options set before native init.
-     *  BaseMPVView is a SurfaceView whose holder callbacks call the
-     *  library's attachSurface/detachSurface, which set mpv's "wid"
-     *  option to the surface's ANativeWindow — exactly what
-     *  vo=mediacodec_embed renders into with direct hwdec=mediacodec. */
     public static class FalconMpvView extends BaseMPVView {
         private final boolean legacyVo;
 
-        public FalconMpvView(Context context, AttributeSet attrs, boolean legacyVo) {
+        public FalconMpvView(android.content.Context context, AttributeSet attrs,
+                             boolean legacyVo) {
             super(context, attrs);
             this.legacyVo = legacyVo;
         }
 
         @Override
-        protected void initOptions() {
-            super.initOptions();
+        public void initOptions() {
             MPV mpv = getMpv();
             if (legacyVo) {
-                // Rollback path only ("legacy_vo" intent extra): known
-                // sync_file fd leak on the owner's tablet, see class doc.
                 mpv.setOptionString("hwdec", "mediacodec-copy");
                 mpv.setOptionString("vo", "gpu");
                 mpv.setOptionString("gpu-context", "android");
@@ -85,332 +74,95 @@ public class PlayerActivity extends Activity {
             }
             mpv.setOptionString("tls-verify", "yes");
             mpv.setOptionString("cache", "yes");
-            mpv.setOptionString("demuxer-max-bytes", "64MiB");
+            mpv.setOptionString("cache-secs", "60");
+            mpv.setOptionString("demuxer-max-bytes", "150MiB");
+            mpv.setOptionString("demuxer-max-back-bytes", "50MiB");
+            mpv.setOptionString("network-timeout", "30");
             mpv.setOptionString("sub-auto", "fuzzy");
             mpv.setOptionString("slang", "ar,ara,arabic,en,eng");
             mpv.setOptionString("alang", "ar,ara,arabic,en,eng");
+            mpv.setOptionString("user-agent", "Falcon/2.0 (Android tablet; Rust)");
         }
-    }
 
-    public static boolean hasInstance() {
-        return instance != null && !instance.isFinishing();
-    }
-
-    /** Strip URLs (stream links carry tokens) from mpv log lines. */
-    static String sanitizeLog(String text) {
-        if (text == null) return "";
-        return text.replaceAll("https?://\\S+", "[url]")
-                   .replaceAll("(?i)(authorization|cookie|referer)\\s*[:=]\\s*\\S+", "$1=[redacted]");
-    }
-
-    private java.util.Map<String, String> headerMap() {
-        java.util.Map<String, String> map = new java.util.HashMap<>();
-        if (headers != null) {
-            for (String line : headers.split("\n")) {
-                int colon = line.indexOf(':');
-                if (colon > 0) {
-                    map.put(line.substring(0, colon).trim(),
-                            line.substring(colon + 1).trim());
-                }
-            }
+        @Override
+        public void postInitOptions() {
         }
-        return map;
-    }
 
-    public static void pausePlayback() {
-        if (instance == null) return;
-        instance.userPaused = true;
-        instance.runOnUiThread(() -> {
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setPropertyBoolean("pause", true);
-            }
-            if (instance.video != null && instance.video.isPlaying()) instance.video.pause();
-            if (instance.audio != null && instance.audio.isPlaying()) instance.audio.pause();
-        });
-    }
-
-    public static void resumePlayback() {
-        if (instance == null) return;
-        instance.userPaused = false;
-        instance.runOnUiThread(() -> {
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setPropertyBoolean("pause", false);
-            }
-            if (instance.video != null) instance.video.start();
-            if (instance.audio != null) instance.audio.start();
-        });
-    }
-
-    public static void stopPlayback() {
-        if (instance == null) return;
-        instance.userStopped = true;
-        instance.stopFdMonitor();
-        instance.runOnUiThread(() -> instance.finish());
-    }
-
-    // Open-fd watchdog: the legacy vo=gpu path leaked sync_file fds
-    // until the process died, so log the count every 10s during
-    // playback to prove (or catch) growth on device. Count only —
-    // never fd targets, which could carry stream URLs.
-    private android.os.Handler fdHandler;
-    private Runnable fdRunnable;
-
-    private void startFdMonitor() {
-        if (fdRunnable != null) return;
-        fdHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-        fdRunnable = new Runnable() {
-            @Override
-            public void run() {
-                String[] fds = new File("/proc/self/fd").list();
-                Log.i(TAG, "falcon-fd count=" + (fds == null ? -1 : fds.length));
-                if (fdRunnable == this) fdHandler.postDelayed(this, 10000);
-            }
-        };
-        fdHandler.post(fdRunnable);
-    }
-
-    private void stopFdMonitor() {
-        if (fdHandler != null && fdRunnable != null) {
-            fdHandler.removeCallbacks(fdRunnable);
+        @Override
+        public void observeProperties() {
         }
-        fdRunnable = null;
-        fdHandler = null;
-    }
-
-    private static final double[] SPEEDS = {1.0, 1.25, 1.5, 2.0, 0.75};
-    private int speedIndex = 0;
-    private android.os.Handler sleepHandler;
-    private Runnable sleepRunnable;
-
-    private void toast(String msg) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-    }
-
-    public static void cycleSubtitle() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().command(new String[]{"cycle", "sub"});
-                instance.toast("بُدّلت الترجمة");
-            } else instance.toast("الترجمة متاحة في مشغّل libmpv");
-        });
-    }
-
-    private int subSizeIndex = 1;
-    private int subDelayIndex = 0;
-    private boolean subBackground = false;
-
-    public static void cycleSubtitleSize() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            double[] sizes = {36, 48, 60, 72};
-            instance.subSizeIndex = (instance.subSizeIndex + 1) % sizes.length;
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setPropertyDouble("sub-font-size", sizes[instance.subSizeIndex]);
-                instance.toast("حجم الترجمة " + (int) sizes[instance.subSizeIndex]);
-            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
-        });
-    }
-
-    public static void cycleSubtitleDelay() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            double[] delays = {0, 0.5, 1.0, -0.5, -1.0};
-            instance.subDelayIndex = (instance.subDelayIndex + 1) % delays.length;
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setPropertyDouble("sub-delay", delays[instance.subDelayIndex]);
-                instance.toast("توقيت الترجمة " + delays[instance.subDelayIndex] + " ثانية");
-            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
-        });
-    }
-
-    public static void cycleSubtitleBackground() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            instance.subBackground = !instance.subBackground;
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setOptionString("sub-back-color",
-                        instance.subBackground ? "#AA000000" : "#00000000");
-                instance.toast(instance.subBackground ? "خلفية الترجمة مفعّلة" : "خلفية الترجمة معطّلة");
-            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
-        });
-    }
-
-    public static void cycleAudio() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().command(new String[]{"cycle", "audio"});
-                instance.toast("بُدّل المسار الصوتي");
-            } else instance.toast("المسارات الصوتية متاحة في مشغّل libmpv");
-        });
-    }
-
-    public static void cycleSpeed() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            instance.speedIndex = (instance.speedIndex + 1) % SPEEDS.length;
-            double speed = SPEEDS[instance.speedIndex];
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().setPropertyDouble("speed", speed);
-            }
-            if (instance.audio != null && android.os.Build.VERSION.SDK_INT >= 23) {
-                try { instance.audio.setPlaybackParams(
-                        instance.audio.getPlaybackParams().setSpeed((float) speed)); }
-                catch (Throwable ignored) {}
-            }
-            instance.toast("السرعة " + speed + "×");
-        });
-    }
-
-    public static void skipIntro() { seekBy(85); }
-    public static void seekBack() { seekBy(-10); }
-    public static void seekForward() { seekBy(10); }
-
-    private static void seekBy(int seconds) {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            if (instance.mpvAlive && instance.mpvView != null) {
-                instance.mpvView.getMpv().command(new String[]{
-                        "seek", String.valueOf(seconds), "relative"});
-            } else if (instance.video != null) {
-                instance.video.seekTo(Math.max(0,
-                        instance.video.getCurrentPosition() + seconds * 1000));
-            } else if (instance.audio != null) {
-                try { instance.audio.seekTo(Math.max(0,
-                        instance.audio.getCurrentPosition() + seconds * 1000)); }
-                catch (Throwable ignored) {}
-            }
-            instance.toast(seconds == 85 ? "تُخطيت المقدمة"
-                    : seconds > 0 ? "قُدّم ١٠ ثوانٍ" : "رُجع ١٠ ثوانٍ");
-        });
-    }
-
-    /** Sleep timer: cycles 45 -> 30 -> 15 -> off, pauses playback. */
-    public static void cycleSleepTimer() {
-        if (instance == null) return;
-        instance.runOnUiThread(() -> {
-            if (instance.sleepHandler == null) {
-                instance.sleepHandler = new android.os.Handler(
-                        android.os.Looper.getMainLooper());
-            }
-            if (instance.sleepRunnable != null) {
-                instance.sleepHandler.removeCallbacks(instance.sleepRunnable);
-                instance.sleepRunnable = null;
-                instance.toast("أُلغي مؤقّت النوم");
-                return;
-            }
-            instance.sleepRunnable = () -> {
-                pausePlayback();
-                instance.toast("أُوقف التشغيل بمؤقّت النوم");
-                instance.sleepRunnable = null;
-            };
-            instance.sleepHandler.postDelayed(instance.sleepRunnable, 45 * 60 * 1000L);
-            instance.toast("ضُبط مؤقّت النوم على ٤٥ دقيقة — لمسة أخرى تلغيه");
-        });
-    }
-
-    private Button controlButton(String label, Runnable action) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setTextColor(Color.rgb(244, 236, 216));
-        b.setBackgroundColor(Color.argb(170, 20, 20, 26));
-        b.setOnClickListener(v -> action.run());
-        return b;
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        hideSystemUi();
-
-        url = getIntent().getStringExtra("url");
-        String seg = getIntent().getStringExtra("segments");
-        if (seg != null && !seg.isEmpty()) {
-            java.util.List<double[]> list = new java.util.ArrayList<>();
-            for (String part : seg.split(",")) {
-                String[] ab = part.split("-");
-                try {
-                    if (ab.length == 2) list.add(new double[]{
-                            Double.parseDouble(ab[0]), Double.parseDouble(ab[1])});
-                } catch (NumberFormatException ignored) {}
-            }
-            segments = list.toArray(new double[0][]);
-            Log.i(TAG, "sponsorblock segments=" + segments.length);
-        }
-        title = getIntent().getStringExtra("title");
-        headers = getIntent().getStringExtra("headers");
-        subtitles = getIntent().getStringExtra("subtitles");
-        if (headers == null) headers = "";
-        if (subtitles == null) subtitles = "";
-        boolean audioOnly = getIntent().getBooleanExtra("audio", false);
+        url = orEmpty(getIntent().getStringExtra("url"));
+        title = orEmpty(getIntent().getStringExtra("title"));
+        if (title.isEmpty()) title = "Falcon";
+        headers = orEmpty(getIntent().getStringExtra("headers"));
+        subtitles = orEmpty(getIntent().getStringExtra("subtitles"));
         legacyVo = getIntent().getBooleanExtra("legacy_vo", false);
         startSecs = getIntent().getDoubleExtra("start", 0);
-        if (url == null) url = "";
-        if (title == null) title = "Falcon";
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(10, 10, 13));
-
+        root.setBackgroundColor(Color.rgb(8, 10, 14));
         status = new TextView(this);
         status.setTextColor(Color.rgb(240, 217, 140));
-        status.setTextSize(18);
+        status.setTextSize(19);
         status.setGravity(Gravity.CENTER);
         status.setText("يُفتح البث…\n" + title);
-        root.addView(status, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(status, matchParent());
         setContentView(root);
 
-        Button cast = new Button(this);
-        cast.setText("بث Chromecast");
-        cast.setTextColor(Color.rgb(20, 16, 5));
-        cast.setBackgroundColor(Color.rgb(212, 175, 55));
-        FrameLayout.LayoutParams castParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        castParams.gravity = Gravity.TOP | Gravity.START;
-        castParams.setMargins(36, 36, 36, 36);
-        cast.setLayoutParams(castParams);
-        cast.setOnClickListener(v -> CastClient.pickAndCast(this, url, title));
-        root.addView(cast);
-
-        android.widget.LinearLayout controls = new android.widget.LinearLayout(this);
-        controls.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
-        controls.addView(controlButton("رجوع ١٠", PlayerActivity::seekBack));
-        controls.addView(controlButton("تقديم ١٠", PlayerActivity::seekForward));
-        controls.addView(controlButton("الترجمة", PlayerActivity::cycleSubtitle));
-        controls.addView(controlButton("الصوت", PlayerActivity::cycleAudio));
-        controls.addView(controlButton("السرعة", PlayerActivity::cycleSpeed));
-        controls.addView(controlButton("حجم الترجمة", PlayerActivity::cycleSubtitleSize));
-        controls.addView(controlButton("توقيت الترجمة", PlayerActivity::cycleSubtitleDelay));
-        controls.addView(controlButton("خلفية الترجمة", PlayerActivity::cycleSubtitleBackground));
-        controls.addView(controlButton("مؤقّت النوم", PlayerActivity::cycleSleepTimer));
-        FrameLayout.LayoutParams controlParams = new FrameLayout.LayoutParams(
+        controls.addView(controlButton("إيقاف/تشغيل", v -> togglePause()));
+        controls.addView(controlButton("رجوع ١٠", v -> seek(-10)));
+        controls.addView(controlButton("تقديم ١٠", v -> seek(10)));
+        controls.addView(controlButton("الترجمة", v -> cycleTrack("sid")));
+        controls.addView(controlButton("الصوت", v -> cycleTrack("aid")));
+        controls.addView(controlButton("السرعة", v -> cycleSpeed()));
+        controls.addView(controlButton("حجم الترجمة", v -> cycleSubSize()));
+        controls.addView(controlButton("توقيت الترجمة", v -> cycleSubDelay()));
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
-        controlParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        controlParams.setMargins(24, 24, 24, 36);
-        controls.setLayoutParams(controlParams);
+        cp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        cp.setMargins(24, 24, 24, 36);
+        controls.setLayoutParams(cp);
         root.addView(controls);
 
-        if (audioOnly) {
-            startAudio();
-        } else if (!startMpv()) {
-            startNativeVideo();
+        if (!startMpv()) {
+            status.setText("تعذّر بدء المشغّل.\nيُرجع إلى القائمة لاختيار مصدر آخر.");
         }
         startFdMonitor();
+    }
+
+    private static String orEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    private FrameLayout.LayoutParams matchParent() {
+        return new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+    }
+
+    private Button controlButton(String text, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(Color.rgb(244, 238, 225));
+        b.setBackgroundColor(Color.argb(150, 20, 22, 30));
+        b.setOnClickListener(click);
+        return b;
     }
 
     private boolean startMpv() {
         try {
             mpvView = new FalconMpvView(this, null, legacyVo);
-            root.addView(mpvView, 0, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT));
+            root.addView(mpvView, 0, matchParent());
             File config = new File(getFilesDir(), "mpv");
             File cache = new File(getCacheDir(), "mpv");
             //noinspection ResultOfMethodCallIgnored
@@ -429,76 +181,54 @@ public class PlayerActivity extends Activity {
             MPV mpv = mpvView.getMpv();
             if (ca.exists()) mpv.setOptionString("tls-ca-file", ca.getAbsolutePath());
             mpv.addLogObserver((prefix, level, text) ->
-                    Log.i(TAG, "mpv[" + prefix + "] " + sanitizeLog(text.trim())));
+                    Log.i(TAG, "mpv[" + prefix + "] " + sanitize(text.trim())));
             mpv.addObserver(new MPV.EventObserver() {
-                @Override public void eventProperty(String property) {}
-                @Override public void eventProperty(String property, long value) {}
-                @Override public void eventProperty(String property, boolean value) {}
-                @Override public void eventProperty(String property, String value) {}
-                @Override public void eventProperty(String property, double value) {}
-                @Override public void eventProperty(String property, MPVNode value) {}
+                @Override public void eventProperty(String p) {}
+                @Override public void eventProperty(String p, long v) {}
+                @Override public void eventProperty(String p, boolean v) {}
+                @Override public void eventProperty(String p, String v) {}
+                @Override public void eventProperty(String p, double v) {}
+                @Override public void eventProperty(String p, MPVNode v) {}
                 @Override public void event(int eventId, MPVNode data) {
-                    // MPV_EVENT_END_FILE = 7; reason 3 = error in the node map
                     if (eventId == 7 && data != null && !userStopped && !userPaused
                             && data.toString().contains("error")) {
-                        Log.w(TAG, "mpv end-file error, falling back");
-                        runOnUiThread(() -> fallbackToNative("تعذر التشغيل بـ libmpv — يُجرَّب مشغّل الجهاز"));
+                        Log.w(TAG, "mpv end-file error");
+                        runOnUiThread(() -> status.setVisibility(View.VISIBLE));
+                        runOnUiThread(() -> status.setText(
+                                "تعذّر فتح هذا المصدر.\nيُرجع لاختيار مصدر آخر."));
                     }
                 }
             });
+            // Addon proxyHeaders: one "Key: Value" per line from Rust.
+            // change-list append keeps commas inside values intact.
             if (!headers.isEmpty()) {
-                mpv.setOptionString("http-header-fields", headers.replace("\n", ","));
-                Log.i(TAG, "addon stream headers applied");
+                try {
+                    mpv.command(new String[]{"change-list", "http-header-fields", "clr", ""});
+                } catch (Throwable ignored) {
+                }
+                int applied = 0;
+                for (String line : headers.split("\n")) {
+                    String h = line.trim();
+                    if (h.isEmpty() || h.regionMatches(true, 0, "Range:", 0, 6)) continue;
+                    try {
+                        mpv.command(new String[]{
+                                "change-list", "http-header-fields", "append", h});
+                        applied++;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                Log.i(TAG, "addon stream headers applied=" + applied);
             }
             if (startSecs > 5) {
                 mpv.setOptionString("start", String.valueOf(startSecs));
             }
             mpvAlive = true;
             mpvView.playFile(url);
-            if (!subtitles.isEmpty()) {
-                final String[] subs = subtitles.split("\n");
-                new Thread(() -> {
-                    // Retry until mpv has actually loaded the file
-                    // (path/duration known), then add each subtitle once,
-                    // Arabic first as delivered.
-                    boolean ready = false;
-                    for (int attempt = 0; attempt < 15 && mpvAlive && !isFinishing(); attempt++) {
-                        try {
-                            Double duration = mpvView.getMpv().getPropertyDouble("duration");
-                            Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
-                            if (pos != null || (duration != null && duration > 0)) {
-                                ready = true;
-                                break;
-                            }
-                        } catch (Throwable ignored) {}
-                        try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
-                    }
-                    int added = 0;
-                    for (String sub : subs) {
-                        if (!sub.trim().isEmpty() && mpvAlive && mpvView != null
-                                && !userStopped) {
-                            try {
-                                mpvView.getMpv().command(new String[]{
-                                        "sub-add", sub.trim(), "auto"});
-                                added++;
-                            } catch (Throwable ignored) {}
-                        }
-                    }
-                    Log.i(TAG, "addon subtitles added=" + added + " ready=" + ready);
-                }, "falcon-subs").start();
-            }
+            addSubtitlesAsync();
             Log.i(TAG, legacyVo
                     ? "libmpv started vo=gpu hwdec=mediacodec-copy (legacy_vo)"
                     : "libmpv started vo=mediacodec_embed hwdec=mediacodec");
-            root.setOnClickListener(v -> {
-                if (!mpvAlive || mpvView == null) return;
-                Boolean paused = mpvView.getMpv().getPropertyBoolean("pause");
-                boolean next = paused == null || !paused;
-                userPaused = next;
-                mpvView.getMpv().setPropertyBoolean("pause", next);
-                Toast.makeText(this, next ? "أُوقف مؤقتًا" : "يُشغَّل",
-                        Toast.LENGTH_SHORT).show();
-            });
+            root.setOnClickListener(v -> togglePause());
             watchMpv();
             return true;
         } catch (Throwable t) {
@@ -512,31 +242,53 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    /** Hide the status once frames flow; fall back if nothing plays. */
+    private void addSubtitlesAsync() {
+        if (subtitles.isEmpty()) return;
+        final String[] subs = subtitles.split("\n");
+        new Thread(() -> {
+            boolean ready = false;
+            for (int attempt = 0; attempt < 20 && mpvAlive && !isFinishing(); attempt++) {
+                try {
+                    Double duration = mpvView.getMpv().getPropertyDouble("duration");
+                    Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
+                    if (pos != null || (duration != null && duration > 0)) {
+                        ready = true;
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            int added = 0;
+            for (String sub : subs) {
+                if (!sub.trim().isEmpty() && mpvAlive && mpvView != null && !userStopped) {
+                    try {
+                        mpvView.getMpv().command(new String[]{
+                                "sub-add", sub.trim(), "auto"});
+                        added++;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            Log.i(TAG, "addon subtitles added=" + added + " ready=" + ready);
+        }, "falcon-subs").start();
+    }
+
+    /** Hide the status once frames flow; report honestly if none do. */
     private void watchMpv() {
         new Thread(() -> {
-            long deadline = System.currentTimeMillis() + 25000;
+            long deadline = System.currentTimeMillis() + 30000;
             boolean sawProgress = false;
             while (mpvAlive && !isFinishing() && !userStopped) {
                 if (userPaused) {
-                    deadline = System.currentTimeMillis() + 25000;
-                    try { Thread.sleep(700); } catch (InterruptedException e) { return; }
-                    continue;
+                    deadline = System.currentTimeMillis() + 30000;
                 }
                 try {
                     Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
-                    if (pos != null) {
-                        for (double[] s : segments) {
-                            if (pos >= s[0] && pos < s[1] - 0.5) {
-                                Log.i(TAG, "sponsorblock skip " + s[0] + "->" + s[1]);
-                                mpvView.getMpv().command(new String[]{
-                                        "seek", String.valueOf(s[1]), "absolute"});
-                                runOnUiThread(() -> Toast.makeText(this,
-                                        "تُخطيت رعاية", Toast.LENGTH_SHORT).show());
-                                break;
-                            }
-                        }
-                    }
                     if (pos != null && pos > 0) {
                         if (!sawProgress) {
                             sawProgress = true;
@@ -548,19 +300,15 @@ public class PlayerActivity extends Activity {
                             runOnUiThread(this::finish);
                             return;
                         }
-                    } else if (!sawProgress && !userPaused && !userStopped
+                    } else if (!sawProgress && !userPaused
                             && System.currentTimeMillis() > deadline) {
-                        Log.w(TAG, "libmpv produced no frames in 25s, falling back");
-                        runOnUiThread(() -> fallbackToNative(
-                                "تعذر التشغيل بـ libmpv — يُجرَّب مشغّل الجهاز"));
+                        Log.w(TAG, "libmpv produced no frames in 30s");
+                        runOnUiThread(() -> status.setText(
+                                "المصدر بطيء أو متعذّر.\nيُرجع لاختيار مصدر آخر."));
                         return;
                     }
                 } catch (Throwable t) {
                     Log.e(TAG, "libmpv watch failed", t);
-                    if (!userStopped && !userPaused) {
-                        runOnUiThread(() -> fallbackToNative(
-                                "تعذر التشغيل بـ libmpv — يُجرَّب مشغّل الجهاز"));
-                    }
                     return;
                 }
                 try {
@@ -569,164 +317,121 @@ public class PlayerActivity extends Activity {
                     return;
                 }
             }
-        }, "falcon-mpv-watch").start();
+        }, "falcon-watch").start();
     }
 
-    private void fallbackToNative(String message) {
-        if (fellBack || isFinishing() || userStopped || userPaused) return;
-        fellBack = true;
-        mpvAlive = false;
-        if (mpvView != null) {
-            try {
-                mpvView.destroy();
-            } catch (Throwable ignored) {
-            }
-            root.removeView(mpvView);
-            mpvView = null;
-        }
-        status.setVisibility(View.VISIBLE);
-        status.setText(message);
-        startNativeVideo();
-    }
-
-    private void startNativeVideo() {
-        video = new VideoView(this);
-        root.addView(video, 0, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        MediaController controller = new MediaController(this);
-        controller.setAnchorView(video);
-        video.setMediaController(controller);
-        java.util.Map<String, String> map = headerMap();
-        if (map.isEmpty()) {
-            video.setVideoURI(Uri.parse(url));
-        } else {
-            video.setVideoURI(Uri.parse(url), map);
-        }
-        video.setOnPreparedListener(mp -> {
-            status.setVisibility(View.GONE);
-            mp.setOnInfoListener((m, what, extra) -> {
-                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
-                    status.setVisibility(View.VISIBLE);
-                    status.setText("يُحمَّل…");
-                } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                    status.setVisibility(View.GONE);
+    /**
+     * Passive watchdog: every 10s log open-fd counts (total, sync_file,
+     * dmabuf) and RSS. The legacy vo=gpu path leaked sync_file fds on this
+     * tablet; a flat count over 30-60 minutes is the stage-A gate.
+     */
+    private void startFdMonitor() {
+        new Thread(() -> {
+            while (!isFinishing() && !userStopped) {
+                try {
+                    File[] fds = new File("/proc/self/fd").listFiles();
+                    int total = fds == null ? -1 : fds.length;
+                    int sync = 0;
+                    int dmabuf = 0;
+                    if (fds != null) {
+                        for (File fd : fds) {
+                            try {
+                                String target = android.system.Os.readlink(
+                                        fd.getAbsolutePath());
+                                if (target.contains("sync_file")) sync++;
+                                if (target.contains("dmabuf")) dmabuf++;
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    long rssKb = -1;
+                    try {
+                        java.util.List<String> lines = java.nio.file.Files.readAllLines(
+                                java.nio.file.Paths.get("/proc/self/status"));
+                        for (String line : lines) {
+                            if (line.startsWith("VmRSS:")) {
+                                rssKb = Long.parseLong(
+                                        line.replaceAll("[^0-9]", ""));
+                                break;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    Log.i(TAG, "falcon-fd count=" + total
+                            + " sync_file=" + sync
+                            + " dmabuf=" + dmabuf
+                            + " rss_kb=" + rssKb);
+                } catch (Throwable ignored) {
                 }
-                return true;
-            });
-            if (startSecs > 5) video.seekTo((int) (startSecs * 1000));
-            video.start();
-            controller.show(4000);
-        });
-        video.setOnErrorListener((mp, what, extra) -> {
-            status.setVisibility(View.VISIBLE);
-            status.setText(String.format(Locale.US,
-                    "تعذر تشغيل هذا المصدر (%d/%d)\nقد يكون محظورًا مناطقيًا أو بصيغة لا يدعمها المشغّل — يُجرَّب مصدر آخر",
-                    what, extra));
-            return true;
-        });
-        video.setOnCompletionListener(mp -> finish());
+                try {
+                    Thread.sleep(10000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "falcon-fd-monitor").start();
     }
 
-    private void startAudio() {
-        TextView big = new TextView(this);
-        big.setText(title);
-        big.setTextColor(Color.rgb(244, 236, 216));
-        big.setTextSize(30);
-        big.setGravity(Gravity.CENTER);
-        root.addView(big, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        audio = new MediaPlayer();
-        try {
-            java.util.Map<String, String> map = headerMap();
-            if (map.isEmpty()) {
-                audio.setDataSource(this, Uri.parse(url));
-            } else {
-                audio.setDataSource(this, Uri.parse(url), map);
-            }
-            audio.setOnPreparedListener(mp -> {
-                status.setVisibility(View.GONE);
-                mp.start();
-            });
-            audio.setOnErrorListener((mp, what, extra) -> {
-                status.setVisibility(View.VISIBLE);
-                status.setText("تعذر تشغيل الصوت — قد يكون المصدر محظورًا مناطقيًا أو معطلًا");
-                return true;
-            });
-            audio.prepareAsync();
-        } catch (Exception e) {
-            status.setText("تعذر فتح المصدر الصوتي");
-        }
-        root.setOnClickListener(v -> {
-            if (audio == null) return;
-            if (audio.isPlaying()) {
-                userPaused = true;
-                audio.pause();
-                Toast.makeText(this, "أُوقف مؤقتًا", Toast.LENGTH_SHORT).show();
-            } else {
-                userPaused = false;
-                audio.start();
-                Toast.makeText(this, "يُشغَّل", Toast.LENGTH_SHORT).show();
-            }
-        });
+    private void togglePause() {
+        if (!mpvAlive || mpvView == null) return;
+        Boolean paused = mpvView.getMpv().getPropertyBoolean("pause");
+        boolean next = paused == null || !paused;
+        userPaused = next;
+        mpvView.getMpv().setPropertyBoolean("pause", next);
+        Toast.makeText(this, next ? "أُوقف مؤقتًا" : "يُشغَّل",
+                Toast.LENGTH_SHORT).show();
     }
 
-    private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    private void seek(int secs) {
+        if (!mpvAlive || mpvView == null) return;
+        mpvView.getMpv().command(new String[]{"seek", String.valueOf(secs), "relative"});
+    }
+
+    private void cycleTrack(String prop) {
+        if (!mpvAlive || mpvView == null) return;
+        mpvView.getMpv().command(new String[]{"cycle", prop});
+        Toast.makeText(this, "sid".equals(prop) ? "بُدّلت الترجمة" : "بُدّل الصوت",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void cycleSpeed() {
+        if (!mpvAlive || mpvView == null) return;
+        Double speed = mpvView.getMpv().getPropertyDouble("speed");
+        double next = speed == null ? 1.25 : speed >= 2.0 ? 0.75 : speed + 0.25;
+        mpvView.getMpv().setPropertyDouble("speed", next);
+        Toast.makeText(this, "السرعة " + next + "×", Toast.LENGTH_SHORT).show();
+    }
+
+    private void cycleSubSize() {
+        if (!mpvAlive || mpvView == null) return;
+        Double size = mpvView.getMpv().getPropertyDouble("sub-font-size");
+        double next = size == null ? 64 : size >= 88 ? 40 : size + 12;
+        mpvView.getMpv().setPropertyDouble("sub-font-size", next);
+        Toast.makeText(this, "حجم الترجمة " + (int) next, Toast.LENGTH_SHORT).show();
+    }
+
+    private void cycleSubDelay() {
+        if (!mpvAlive || mpvView == null) return;
+        Double delay = mpvView.getMpv().getPropertyDouble("sub-delay");
+        double next = delay == null ? 0.5 : delay >= 2.0 ? -1.0 : delay + 0.5;
+        mpvView.getMpv().setPropertyDouble("sub-delay", next);
+        Toast.makeText(this, "توقيت الترجمة " + next + " ث", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Strip URLs to host only before anything reaches a log. */
+    private static String sanitize(String text) {
+        return text.replaceAll("https?://[^\\s/]+\\S*", "https://host/…");
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
-        wasPlayingBeforePause = !userPaused && !userStopped && (
-                (mpvAlive && mpvView != null
-                        && !Boolean.TRUE.equals(mpvView.getMpv().getPropertyBoolean("pause")))
-                || (video != null && video.isPlaying())
-                || (audio != null && audio.isPlaying()));
-        if (mpvAlive && mpvView != null) {
-            mpvView.getMpv().setPropertyBoolean("pause", true);
-        }
-        if (video != null && video.isPlaying()) video.pause();
-        if (audio != null && audio.isPlaying()) audio.pause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        hideSystemUi();
-        if (!wasPlayingBeforePause || userPaused || userStopped) return;
-        wasPlayingBeforePause = false;
-        if (mpvAlive && mpvView != null) {
-            mpvView.getMpv().setPropertyBoolean("pause", false);
-        } else if (video != null) {
-            video.start();
-        } else if (audio != null) {
-            try { audio.start(); } catch (Throwable ignored) {}
-        }
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
     }
 
     @Override
     protected void onDestroy() {
-        stopFdMonitor();
-        if (instance == this) instance = null;
+        userStopped = true;
         mpvAlive = false;
-        if (mpvView != null) {
-            try {
-                mpvView.destroy();
-            } catch (Throwable ignored) {
-            }
-            mpvView = null;
-        }
-        if (audio != null) {
-            audio.release();
-            audio = null;
-        }
-        if (video != null) video.stopPlayback();
         super.onDestroy();
     }
 }

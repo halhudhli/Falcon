@@ -1,0 +1,192 @@
+//! App state + persistence. Secrets (Nuvio session, API keys) exist on
+//! disk only as Keystore-encrypted blobs; if encryption is unavailable
+//! they are kept in memory for the session and never written in clear.
+
+use crate::bridge;
+use crate::data::{Channel, Episode, RowData, Source, Title};
+use crate::net::addons::Addon;
+use crate::net::nuvio::Session;
+use crate::sched::Pools;
+use crate::store;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub struct State {
+    pub pools: Pools,
+    pub session: Option<Session>,
+    pub addons: Vec<Addon>,
+    pub failed_addons: Vec<String>,
+    pub rows: Vec<RowData>,
+    pub titles: HashMap<String, Title>,
+    pub current: Option<Title>,
+    pub current_video: String,
+    pub episodes: Vec<Episode>,
+    pub sources: Vec<Source>,
+    pub channels: Vec<Channel>,
+    pub keys: HashMap<String, String>,
+    pub legacy_vo: bool,
+    pub generation: u64,
+    pub diag: Vec<String>,
+    pub exit_text: String,
+}
+
+impl State {
+    pub fn new() -> State {
+        State {
+            pools: Pools::new(),
+            session: None,
+            addons: Vec::new(),
+            failed_addons: Vec::new(),
+            rows: Vec::new(),
+            titles: HashMap::new(),
+            current: None,
+            current_video: String::new(),
+            episodes: Vec::new(),
+            sources: Vec::new(),
+            channels: Vec::new(),
+            keys: HashMap::new(),
+            legacy_vo: false,
+            generation: 0,
+            diag: Vec::new(),
+            exit_text: String::new(),
+        }
+    }
+
+    pub fn log(&mut self, line: impl Into<String>) {
+        let line = line.into();
+        crate::log_stage(&line);
+        self.diag.push(line);
+        if self.diag.len() > 200 {
+            self.diag.drain(0..50);
+        }
+    }
+
+    pub fn index_titles(&mut self) {
+        for row in &self.rows {
+            for t in &row.titles {
+                self.titles
+                    .entry(format!("{}:{}", t.typ, t.id))
+                    .or_insert_with(|| t.clone());
+            }
+        }
+    }
+
+    pub fn persist(&self) {
+        let mut doc = store::settings_read();
+        doc["legacy_vo"] = json!(self.legacy_vo);
+        if let Some(s) = &self.session {
+            let plain = json!({
+                "access_token": s.access_token,
+                "refresh_token": s.refresh_token,
+                "user_id": s.user_id,
+                "email": s.email,
+            })
+            .to_string();
+            if let Some(blob) = bridge::secure_encrypt(&plain) {
+                doc["session_enc"] = json!(blob);
+            }
+        } else {
+            doc["session_enc"] = Value::Null;
+        }
+        if !self.keys.is_empty() {
+            let plain = json!(self.keys).to_string();
+            if let Some(blob) = bridge::secure_encrypt(&plain) {
+                doc["keys_enc"] = json!(blob);
+            }
+        }
+        store::settings_write(&doc);
+    }
+
+    pub fn load_persisted(&mut self) {
+        let doc = store::settings_read();
+        self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
+        if let Some(blob) = doc["session_enc"].as_str() {
+            if let Some(plain) = bridge::secure_decrypt(blob) {
+                if let Ok(v) = serde_json::from_str::<Value>(&plain) {
+                    self.session = Some(Session {
+                        access_token: v["access_token"].as_str().unwrap_or("").to_string(),
+                        refresh_token: v["refresh_token"].as_str().unwrap_or("").to_string(),
+                        user_id: v["user_id"].as_str().unwrap_or("").to_string(),
+                        email: v["email"].as_str().unwrap_or("").to_string(),
+                    });
+                }
+            }
+        }
+        if let Some(blob) = doc["keys_enc"].as_str() {
+            if let Some(plain) = bridge::secure_decrypt(blob) {
+                if let Ok(v) = serde_json::from_str::<Value>(&plain) {
+                    if let Some(obj) = v.as_object() {
+                        for (k, val) in obj {
+                            if let Some(s) = val.as_str() {
+                                self.keys.insert(k.clone(), s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub type Shared = Arc<Mutex<State>>;
+
+pub fn shared() -> Shared {
+    Arc::new(Mutex::new(State::new()))
+}
+
+pub fn lock(st: &Shared) -> std::sync::MutexGuard<'_, State> {
+    st.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Serialize rows for the warm-start cache (no addon URLs, no secrets).
+pub fn rows_to_json(rows: &[RowData]) -> Value {
+    json!(rows
+        .iter()
+        .map(|r| {
+            json!({
+                "title": r.title,
+                "titles": r.titles.iter().map(|t| json!({
+                    "id": t.id, "typ": t.typ, "name": t.name,
+                    "poster": t.poster, "background": t.background,
+                    "year": t.year, "rating": t.rating,
+                    "overview": t.overview, "genres": t.genres,
+                    "addon": t.addon, "progress": t.progress,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>())
+}
+
+pub fn rows_from_json(v: &Value) -> Vec<RowData> {
+    let mut rows = Vec::new();
+    if let Some(list) = v.as_array() {
+        for r in list {
+            let mut titles = Vec::new();
+            if let Some(ts) = r["titles"].as_array() {
+                for t in ts {
+                    titles.push(Title {
+                        id: t["id"].as_str().unwrap_or("").to_string(),
+                        typ: t["typ"].as_str().unwrap_or("movie").to_string(),
+                        name: t["name"].as_str().unwrap_or("").to_string(),
+                        poster: t["poster"].as_str().unwrap_or("").to_string(),
+                        background: t["background"].as_str().unwrap_or("").to_string(),
+                        year: t["year"].as_str().unwrap_or("").to_string(),
+                        rating: t["rating"].as_str().unwrap_or("").to_string(),
+                        overview: t["overview"].as_str().unwrap_or("").to_string(),
+                        genres: crate::net::str_list(&t["genres"]),
+                        addon: t["addon"].as_str().unwrap_or("").to_string(),
+                        progress: t["progress"].as_f64().unwrap_or(0.0) as f32,
+                    });
+                }
+            }
+            if !titles.is_empty() {
+                rows.push(RowData {
+                    title: r["title"].as_str().unwrap_or("").to_string(),
+                    titles,
+                });
+            }
+        }
+    }
+    rows
+}
