@@ -21,6 +21,38 @@ public final class ShareUtil {
         }
     }
 
+    /** Download via system DownloadManager. text = title + "\n" + headers. */
+    public static void download(Context context, String url, String text) {
+        try {
+            String[] lines = text.split("\n", 2);
+            String title = lines.length > 0 ? lines[0] : "Falcon";
+            android.app.DownloadManager dm = (android.app.DownloadManager)
+                    context.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm == null) return;
+            android.app.DownloadManager.Request req =
+                    new android.app.DownloadManager.Request(android.net.Uri.parse(url));
+            req.setTitle(title);
+            req.setNotificationVisibility(
+                    android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(
+                    android.os.Environment.DIRECTORY_DOWNLOADS,
+                    title.replaceAll("[^\\p{L}\\p{N} ._-]", "_") + ".mp4");
+            if (lines.length > 1) {
+                for (String h : lines[1].split("\n")) {
+                    int i = h.indexOf(':');
+                    if (i > 0) req.addRequestHeader(h.substring(0, i).trim(), h.substring(i + 1).trim());
+                }
+            }
+            dm.enqueue(req);
+            android.widget.Toast.makeText(context, "بدأ التنزيل", android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            try {
+                android.widget.Toast.makeText(context, "تعذّر التنزيل", android.widget.Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     public static void share(Context context, String title, String text) {
         try {
             Intent send = new Intent(Intent.ACTION_SEND);

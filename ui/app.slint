@@ -68,6 +68,7 @@ export component AppWindow inherits Window {
     callback play-best();
     callback toggle-library();
     callback mark-watched();
+    callback download-best();
     callback add-playlist(string);
     callback search-channels(string);
     callback add-addon(string);
@@ -515,6 +516,12 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: end;
                     spacing: 16px;
+                    GoldButton {
+                        width: 220px;
+                        height: 72px;
+                        text: "تنزيل";
+                        clicked => { root.download-best(); }
+                    }
                     GoldButton {
                         width: 260px;
                         height: 72px;

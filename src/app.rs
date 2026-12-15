@@ -970,6 +970,30 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_download_best(move || {
+            let (src, name, direct) = {
+                let s = lock(&st);
+                (s.sources.first().cloned(),
+                 s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+                 s.current.as_ref().map(|t| t.direct_url.clone()).unwrap_or_default())
+            };
+            if !direct.is_empty() {
+                bridge::download(&direct, &name, "");
+            } else if let Some(src) = src {
+                if src.url.starts_with("http") {
+                    let headers = src.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
+                    bridge::download(&src.url, &name, &headers);
+                } else {
+                    toast(&weak, "المصدر غير قابل للتنزيل المباشر");
+                }
+            } else {
+                toast(&weak, "لا مصدر بعد — تُنتظر نتائج الإضافات");
+            }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_add_server(move |spec| {
             let spec = spec.trim().to_string();
             if !spec.starts_with("jellyfin://") {

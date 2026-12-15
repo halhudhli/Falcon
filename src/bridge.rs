@@ -154,6 +154,14 @@ mod android {
         );
     }
 
+    pub fn download(url: &str, title: &str, headers: &str) {
+        let _ = call_string(
+            "com/halhudhli/falcon/ShareUtil",
+            "download",
+            Some((url, &format!("{title}\n{headers}"))),
+        );
+    }
+
     pub fn share_text(text: &str) {
         let _ = call_string(
             "com/halhudhli/falcon/ShareUtil",
@@ -230,4 +238,5 @@ mod stub {
     }
     pub fn copy_text(_text: &str) {}
     pub fn share_text(_text: &str) {}
+    pub fn download(_u: &str, _t: &str, _h: &str) {}
 }
