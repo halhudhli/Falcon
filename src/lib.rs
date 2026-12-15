@@ -223,11 +223,14 @@ fn restore(st: &Shared) {
 }
 
 const TOGGLES: &[(&str, &str, &str, bool)] = &[
+    ("key_tmdb", "تشغيل TMDB", "إيقافه يعطّل الكتالوج والبحث والتفاصيل حتى لو المفتاح موجود", true),
+    ("key_gemini", "تشغيل Gemini — مساعد Falcon", "إيقافه يعطّل مساعد Falcon والبحث بالوصف حتى لو المفتاح موجود", true),
+    ("key_simkl", "تشغيل Simkl", "إيقافه يعطّل ربط Simkl ومزامنته حتى لو المعرّف موجود", true),
+    ("key_mdblist", "تشغيل MDBList", "إيقافه يعطّل مزامنة MDBList حتى لو المفتاح موجود", true),
     ("live_health", "فحص صحة القنوات", "يُفحص البث تلقائيًا وتُخفى القنوات المعطلة", true),
     ("epg", "دليل البرامج", "الآن والتالي من دليل XMLTV", true),
     ("sports_live", "النتائج المباشرة", "تحديث نتائج الرياضة تلقائيًا", true),
     ("music_bg", "الموسيقى بالخلفية", "يستمر التشغيل عند تصغير المشغّل", true),
-    ("companion", "الرفيق الذكي", "بحث بالوصف وأسئلة عن المشهد (يحتاج مفتاح Gemini)", false),
     ("taste", "لوحة ذوقي", "توصيات من المشاهدة على الجهاز", true),
     ("kids_lock", "قفل ملف الأطفال", "رمز لخروج ملف الأطفال", true),
     ("subtitles_ar", "ترجمة عربية افتراضية", "تُختار العربية أولًا عند توفرها", true),
@@ -241,7 +244,28 @@ fn toggle_on(s: &State, key: &str) -> bool {
     if let Some(v) = s.toggles.get(key) {
         return *v;
     }
+    // migration: the old "companion" switch becomes the Gemini key switch
+    if key == "key_gemini" {
+        if let Some(v) = s.toggles.get("companion") {
+            return *v;
+        }
+    }
     TOGGLES.iter().find(|t| t.0 == key).map(|t| t.3).unwrap_or(false)
+}
+
+/// A key's feature is on only when its settings switch is on.
+fn key_on(s: &State, name: &str) -> bool {
+    toggle_on(s, &format!("key_{name}"))
+}
+
+/// Effective key value: empty when the switch is off, so the feature
+/// stays disabled even though the stored key remains saved.
+fn effective_key(s: &State, name: &str) -> String {
+    if key_on(s, name) {
+        s.keys.get(name).cloned().unwrap_or_default()
+    } else {
+        String::new()
+    }
 }
 
 fn poster_image(bytes: &[u8]) -> Option<Image> {
@@ -632,7 +656,7 @@ fn fetch_posters(st: &Shared, weak: slint::Weak<AppWindow>) {
 }
 
 fn fetch_tmdb(st: &Shared, weak: slint::Weak<AppWindow>) {
-    let key = st.lock().unwrap_or_else(|e| e.into_inner()).keys.get("tmdb").cloned().unwrap_or_default();
+    let key = effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb");
     if key.is_empty() {
         return;
     }
@@ -784,7 +808,7 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
             t.map(|t| t.kind.to_string()).unwrap_or_default(),
             t.map(|t| t.imdb.clone()).unwrap_or_default(),
             s.episode.max(1),
-            s.keys.get("tmdb").cloned().unwrap_or_default(),
+            effective_key(&s, "tmdb"),
             t.map(|t| t.tmdb_id).unwrap_or(0),
         )
     };
@@ -1147,7 +1171,7 @@ fn run_app() {
     refresh_home(&ui, &st);
     refresh_simple(&ui, &st);
     refresh_selected(&ui, &st);
-    if !st.lock().unwrap_or_else(|e| e.into_inner()).keys.get("tmdb").cloned().unwrap_or_default().is_empty() {
+    if !effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb").is_empty() {
         fetch_tmdb(&st, ui.as_weak());
     }
 
@@ -1373,7 +1397,7 @@ fn run_app() {
         ui.on_search_changed(move |q| {
             let Some(ui) = weak.upgrade() else { return };
             let q = q.to_string();
-            let key = st2.lock().unwrap_or_else(|e| e.into_inner()).keys.get("tmdb").cloned().unwrap_or_default();
+            let key = effective_key(&st2.lock().unwrap_or_else(|e| e.into_inner()), "tmdb");
             if !key.is_empty() && q.trim().len() > 1 {
                 ui.set_busy(true);
                 let st3 = st2.clone();
@@ -1757,17 +1781,17 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "companion-ask" | "companion-search" => {
                 let (key, enabled) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.keys.get("gemini").cloned().unwrap_or_default(), toggle_on(&s, "companion"))
+                    (s.keys.get("gemini").cloned().unwrap_or_default(), key_on(&s, "gemini"))
                 };
                 if key.is_empty() {
-                    ui.set_status("الرفيق يحتاج مفتاح Gemini — يُدخل في الإعدادات فيُفعَّل فورًا".into());
+                    ui.set_status("مساعد Falcon يحتاج مفتاح Gemini — يُدخل في الإعدادات فيُفعَّل فورًا".into());
                     if cmd == "companion-search" {
                         ui.set_page(25);
                     }
                     return;
                 }
                 if !enabled {
-                    ui.set_status("الرفيق متوقف من مفاتيح الإعدادات".into());
+                    ui.set_status("مساعد Falcon متوقف من زر تشغيل Gemini في الإعدادات".into());
                     return;
                 }
                 let q = if cmd == "companion-search" {
@@ -1783,7 +1807,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                         ui.set_busy(false);
                         ui.set_status(match r {
                             Ok(t) => t.into(),
-                            Err(e) => format!("الرفيق: {e}").into(),
+                            Err(e) => format!("مساعد Falcon: {e}").into(),
                         });
                     });
                 });
@@ -1973,14 +1997,18 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ui.set_busy(true);
                 ui.set_status("حُفظت المفاتيح على الجهاز وفُعّلت ميزاتها".into());
                 fetch_tmdb(&st, ui.as_weak());
-                if st.lock().unwrap_or_else(|e| e.into_inner()).keys.get("tmdb").map(|k| k.is_empty()).unwrap_or(true) {
+                if effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb").is_empty() {
                     ui.set_busy(false);
                 }
             }
             "link-simkl" => {
-                let id = st.lock().unwrap_or_else(|e| e.into_inner())
-                    .keys.get("simkl").cloned().unwrap_or_default();
-                if id.is_empty() {
+                let (id, on) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.keys.get("simkl").cloned().unwrap_or_default(), key_on(&s, "simkl"))
+                };
+                if !on {
+                    ui.set_status("Simkl متوقف من زر تشغيله في الإعدادات".into());
+                } else if id.is_empty() {
                     ui.set_status("يُدخل معرّف عميل Simkl ويُحفظ أولًا".into());
                 } else {
                     ui.set_busy(true);
@@ -2011,12 +2039,15 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 }
             }
             "sync-simkl" => {
-                let (id, token) = {
+                let (id, token, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     (s.keys.get("simkl").cloned().unwrap_or_default(),
-                     s.keys.get("simkl_token").cloned().unwrap_or_default())
+                     s.keys.get("simkl_token").cloned().unwrap_or_default(),
+                     key_on(&s, "simkl"))
                 };
-                if id.is_empty() || token.is_empty() {
+                if !on {
+                    ui.set_status("Simkl متوقف من زر تشغيله في الإعدادات".into());
+                } else if id.is_empty() || token.is_empty() {
                     ui.set_status("يُربط Simkl برمز جهاز أولًا ثم تُجرى المزامنة".into());
                 } else {
                     ui.set_busy(true);
@@ -2034,9 +2065,13 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 }
             }
             "sync-mdblist" => {
-                let key = st.lock().unwrap_or_else(|e| e.into_inner())
-                    .keys.get("mdblist").cloned().unwrap_or_default();
-                if key.is_empty() {
+                let (key, on) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.keys.get("mdblist").cloned().unwrap_or_default(), key_on(&s, "mdblist"))
+                };
+                if !on {
+                    ui.set_status("MDBList متوقف من زر تشغيله في الإعدادات".into());
+                } else if key.is_empty() {
                     ui.set_status("يُدخل مفتاح MDBList ويُحفظ أولًا".into());
                 } else {
                     ui.set_busy(true);
