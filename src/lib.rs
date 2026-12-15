@@ -106,6 +106,7 @@ struct State {
     sources: Vec<Source>,
     files: Vec<(String, String, u64)>, // name, path, size
     yt: Vec<(String, String, String)>,
+    ost: Vec<net::OstRow>,
     downloads: Vec<Download>,
     dl_flags: HashMap<usize, Arc<AtomicBool>>,
     library: HashSet<i32>,
@@ -122,6 +123,7 @@ struct State {
     hero: i32,
     episode: u32,
     player_url: String,
+    player_segments: String,
     player_title: String,
     player_audio: bool,
     player_playing: bool,
@@ -226,6 +228,7 @@ const TOGGLES: &[(&str, &str, &str, bool)] = &[
     ("key_gemini", "تشغيل Gemini — مساعد Falcon", "إيقافه يعطّل مساعد Falcon والبحث بالوصف حتى لو المفتاح موجود", true),
     ("key_simkl", "تشغيل Simkl", "إيقافه يعطّل ربط Simkl ومزامنته حتى لو المعرّف موجود", true),
     ("key_mdblist", "تشغيل MDBList", "إيقافه يعطّل مزامنة MDBList حتى لو المفتاح موجود", true),
+    ("key_youtube", "تشغيل يوتيوب", "إيقافه يعطّل بحث يوتيوب ورائجه وتشغيله بلا إعلانات حتى لو المفتاح موجود", true),
     ("live_health", "فحص صحة القنوات", "يُفحص البث تلقائيًا وتُخفى القنوات المعطلة", true),
     ("epg", "دليل البرامج", "الآن والتالي من دليل XMLTV", true),
     ("sports_live", "النتائج المباشرة", "تحديث نتائج الرياضة تلقائيًا", true),
@@ -366,6 +369,9 @@ fn refresh_grid(ui: &AppWindow, st: &Shared, kind: &str, title: &str) {
 fn refresh_selected(ui: &AppWindow, st: &Shared) {
     let s = st.lock().unwrap_or_else(|e| e.into_inner());
     let Some(t) = find_title(&s, s.selected) else { return };
+    ui.set_chapters(model(
+        ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل","الموسيقى"]
+            .iter().map(|c| slint::SharedString::from(*c)).collect::<Vec<_>>()));
     ui.set_sel_title(t.name.clone().into());
     ui.set_sel_meta(format!("{} · {} · ★ {:.1} · {}", t.year, t.genres, t.rating, t.studio).into());
     ui.set_sel_sub(t.story.clone().into());
@@ -481,6 +487,13 @@ fn refresh_simple(ui: &AppWindow, st: &Shared) {
         s.yt.iter()
             .enumerate()
             .map(|(i, (t, ch, _))| line(i as i32, t.clone(), ch.clone(), String::new(), "يوتيوب".into(), true, 0.0))
+            .collect(),
+    ));
+    ui.set_ost_items(model(
+        s.ost.iter().enumerate()
+            .map(|(i, (t, sub, _, audio))| line(i as i32, t.clone(), sub.clone(),
+                if *audio { "صوت".into() } else { "تشغيل".into() },
+                String::new(), true, 0.0))
             .collect(),
     ));
     ui.set_files(model(
@@ -988,8 +1001,10 @@ mod platform {
         }
     }
 
-    pub fn play(url: &str, title: &str, audio: bool) {
-        let (url, title) = (url.to_string(), title.to_string());
+    pub fn play(url: &str, title: &str, audio: bool) { play_segments(url, title, audio, "") }
+
+    pub fn play_segments(url: &str, title: &str, audio: bool, segments: &str) {
+        let (url, title, segments) = (url.to_string(), title.to_string(), segments.to_string());
         with_env(|env, activity| {
             let cls = env.find_class("com/halhudhli/falcon/PlayerActivity");
             let Ok(cls) = cls else { return };
@@ -1000,7 +1015,7 @@ mod platform {
                     jni::objects::JValue::Object(&cls),
                 ])
                 .unwrap();
-            for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
+            for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("segments", segments.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
                 let jk = env.new_string(k).unwrap();
                 let jv = env.new_string(v).unwrap();
                 let _ = env.call_method(&intent, "putExtra",
@@ -1057,6 +1072,7 @@ mod platform {
 #[cfg(not(target_os = "android"))]
 mod platform {
     pub fn play(_url: &str, _title: &str, _audio: bool) {}
+    pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str) {}
     pub fn open_url(_url: &str) {}
     pub fn player_control(_method: &str) {}
     pub fn bug_report() {}
@@ -1066,6 +1082,7 @@ fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: Str
     {
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
         s.player_url = url;
+        s.player_segments = String::new();
         s.player_title = title.clone();
         s.player_audio = audio;
         s.player_playing = false;
@@ -1148,7 +1165,6 @@ fn run_app() {
             ("gemini", env!("FALCON_GEMINI_KEY")),
             ("simkl", env!("FALCON_SIMKL_KEY")),
             ("mdblist", env!("FALCON_MDBLIST_KEY")),
-            ("youtube", env!("FALCON_YOUTUBE_KEY")),
         ] {
             if s.keys.get(slot).map(|k| k.is_empty()).unwrap_or(true) && !baked.is_empty() {
                 s.keys.insert(slot.into(), baked.into());
@@ -1502,9 +1518,91 @@ fn run_app() {
                     }
                 }
                 16 => {
-                    let vid = st2.lock().unwrap_or_else(|e| e.into_inner()).yt.get(id as usize).map(|v| v.2.clone());
-                    if let Some(vid) = vid {
-                        platform::open_url(&format!("https://www.youtube.com/watch?v={vid}"));
+                    let item = st2.lock().unwrap_or_else(|e| e.into_inner()).yt.get(id as usize).cloned();
+                    if let Some((title, channel, vid)) = item {
+                        if !key_on(&st2.lock().unwrap_or_else(|e| e.into_inner()), "youtube") {
+                            toast(&ui, "يوتيوب متوقف من زر تشغيله في الإعدادات");
+                        } else {
+                            ui.set_busy(true);
+                            toast(&ui, "يُستخرج البث بلا إعلانات…");
+                            let st3 = st2.clone();
+                            let weak = ui.as_weak();
+                            std::thread::spawn(move || {
+                                let segs = net::sponsor_segments(&vid);
+                                let seg_str = segs.iter()
+                                    .map(|(a, b)| format!("{a:.1}-{b:.1}"))
+                                    .collect::<Vec<_>>().join(",");
+                                match net::youtube_hls(&vid) {
+                                    Ok(hls) => spawn_ui(weak, move |ui| {
+                                        ui.set_busy(false);
+                                        open_player(&ui, &st3, hls, title,
+                                            format!("يوتيوب بلا إعلانات · {channel}"), false);
+                                        st3.lock().unwrap_or_else(|e| e.into_inner())
+                                            .player_segments = seg_str;
+                                    }),
+                                    Err(e) => spawn_ui(weak, move |ui| {
+                                        ui.set_busy(false);
+                                        ui.set_status(format!("يوتيوب: {e}").into());
+                                    }),
+                                }
+                            });
+                        }
+                    }
+                }
+                31 => {
+                    let row = st2.lock().unwrap_or_else(|e| e.into_inner())
+                        .ost.get(id as usize).cloned();
+                    if let Some((label, sub, url, audio)) = row {
+                        if let Some(q) = url.strip_prefix("ytq:") {
+                            // soundtrack song -> ad-free YouTube playback
+                            let (key, on) = {
+                                let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                                (s.keys.get("youtube").cloned().unwrap_or_default(),
+                                 key_on(&s, "youtube"))
+                            };
+                            if !on {
+                                toast(&ui, "يوتيوب متوقف من زر تشغيله في الإعدادات");
+                            } else if key.is_empty() {
+                                toast(&ui, "تشغيل الساوند تراك يحتاج مفتاح YouTube Data يُضاف داخل التطبيق من الإعدادات");
+                            } else {
+                                ui.set_busy(true);
+                                toast(&ui, "يُبحث ويُستخرج البث بلا إعلانات…");
+                                let q = q.to_string();
+                                let st3 = st2.clone();
+                                let weak = ui.as_weak();
+                                std::thread::spawn(move || {
+                                    let found = net::youtube_search(&key, &q)
+                                        .ok().and_then(|v| v.into_iter().next());
+                                    match found {
+                                        Some((t, ch, vid)) => {
+                                            let segs = net::sponsor_segments(&vid);
+                                            let seg_str = segs.iter()
+                                                .map(|(a, b)| format!("{a:.1}-{b:.1}"))
+                                                .collect::<Vec<_>>().join(",");
+                                            match net::youtube_hls(&vid) {
+                                                Ok(hls) => spawn_ui(weak, move |ui| {
+                                                    ui.set_busy(false);
+                                                    open_player(&ui, &st3, hls, t,
+                                                        format!("ساوند تراك بلا إعلانات · {ch}"), false);
+                                                    st3.lock().unwrap_or_else(|e| e.into_inner())
+                                                        .player_segments = seg_str;
+                                                }),
+                                                Err(e) => spawn_ui(weak, move |ui| {
+                                                    ui.set_busy(false);
+                                                    ui.set_status(format!("يوتيوب: {e}").into());
+                                                }),
+                                            }
+                                        }
+                                        None => spawn_ui(weak, move |ui| {
+                                            ui.set_busy(false);
+                                            ui.set_status("لا نتيجة يوتيوب لهذه الأغنية".into());
+                                        }),
+                                    }
+                                });
+                            }
+                        } else {
+                            open_player(&ui, &st2, url, label, sub, audio);
+                        }
                     }
                 }
                 17 => {
@@ -1675,14 +1773,41 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ));
             }
             "trailer" => {
-                let name = {
+                let (name, key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default()
+                    (find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default(),
+                     s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
                 };
-                platform::open_url(&format!(
-                    "https://www.youtube.com/results?search_query={}+trailer",
-                    name.replace(' ', "+")
-                ));
+                if !on {
+                    ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
+                } else if key.is_empty() {
+                    ui.set_status("المقاطع بلا إعلانات تحتاج مفتاح YouTube Data يُضاف داخل التطبيق من الإعدادات".into());
+                } else {
+                    ui.set_busy(true);
+                    let st2 = st.clone();
+                    let weak2 = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let found = net::youtube_search(&key, &format!("{name} trailer"))
+                            .ok().and_then(|v| v.into_iter().next());
+                        match found {
+                            Some((t, ch, vid)) => match net::youtube_hls(&vid) {
+                                Ok(hls) => spawn_ui(weak2, move |ui| {
+                                    ui.set_busy(false);
+                                    open_player(&ui, &st2, hls, t,
+                                        format!("مقطع بلا إعلانات · {ch}"), false);
+                                }),
+                                Err(e) => spawn_ui(weak2, move |ui| {
+                                    ui.set_busy(false);
+                                    ui.set_status(format!("يوتيوب: {e}").into());
+                                }),
+                            },
+                            None => spawn_ui(weak2, move |ui| {
+                                ui.set_busy(false);
+                                ui.set_status("لا مقطع متاح لهذا العمل".into());
+                            }),
+                        }
+                    });
+                }
             }
             "similar" => {
                 ui.set_page(8);
@@ -1714,6 +1839,49 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 if arg == "1" {
                     ui.set_busy(true);
                     fetch_sources(&st, ui.as_weak());
+                } else if arg == "7" {
+                    // work music: OP/ED for anime, soundtrack otherwise
+                    let (name, year, kind) = {
+                        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                        s.catalogue.iter().find(|x| x.id == s.selected)
+                            .map(|x| (if x.original.is_empty() { x.name.clone() } else { x.original.clone() }, x.year, x.kind))
+                            .unwrap_or_default()
+                    };
+                    ui.set_busy(true);
+                    ui.set_status(if kind == "anime" {
+                        "تُجلب الأوپنينق والإندينق من AnimeThemes…".into()
+                    } else {
+                        "يُجلب الساوند تراك…".into()
+                    });
+                    let st2 = st.clone();
+                    let weak2 = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let r = if kind == "anime" {
+                            net::anime_themes(&name, year)
+                        } else {
+                            net::soundtrack(&name, year)
+                        };
+                        match r {
+                            Ok(rows) => {
+                                st2.lock().unwrap_or_else(|e| e.into_inner()).ost = rows;
+                                let st3 = st2.clone();
+                                spawn_ui(weak2, move |ui| {
+                                    ui.set_busy(false);
+                                    ui.set_status("".into());
+                                    refresh_simple(&ui, &st3);
+                                });
+                            }
+                            Err(e) => spawn_ui(weak2, move |ui| {
+                                ui.set_busy(false);
+                                // no trusted match: hide the music section
+                                ui.set_chapters(model(
+                                    ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل"]
+                                        .iter().map(|c| slint::SharedString::from(*c)).collect::<Vec<_>>()));
+                                ui.set_chapter(0);
+                                ui.set_status(format!("موسيقى العمل: {e}").into());
+                            }),
+                        }
+                    });
                 }
             }
             "refresh-sources" => {
@@ -1721,16 +1889,16 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 fetch_sources(&st, ui.as_weak());
             }
             "play-external" => {
-                let (url, title, audio) = {
+                let (url, title, audio, segments) = {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.player_playing = true;
-                    (s.player_url.clone(), s.player_title.clone(), s.player_audio)
+                    (s.player_url.clone(), s.player_title.clone(), s.player_audio, s.player_segments.clone())
                 };
                 ui.set_player_playing(true);
                 if url.is_empty() {
                     toast(&ui, "لا مصدر محدد بعد");
                 } else {
-                    platform::play(&url, &title, audio);
+                    platform::play_segments(&url, &title, audio, &segments);
                 }
             }
             "player-toggle" => {
@@ -1905,15 +2073,47 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             }
             "yt-search" => {
                 let q = ui.get_search_text().to_string();
-                platform::open_url(&format!(
-                    "https://www.youtube.com/results?search_query={}",
-                    q.replace(' ', "+")
-                ));
+                let (key, on) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
+                };
+                if !on {
+                    ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
+                } else if key.is_empty() {
+                    ui.set_status("بحث يوتيوب يحتاج مفتاح YouTube Data — يُضاف داخل التطبيق من الإعدادات فقط، والتشغيل بلا إعلانات".into());
+                } else if q.trim().is_empty() {
+                    ui.set_status("يُكتب بحث يوتيوب أولًا".into());
+                } else {
+                    ui.set_busy(true);
+                    let st2 = st.clone();
+                    let weak2 = ui.as_weak();
+                    std::thread::spawn(move || match net::youtube_search(&key, &q) {
+                        Ok(v) => {
+                            st2.lock().unwrap_or_else(|e| e.into_inner()).yt = v;
+                            let st3 = st2.clone();
+                            spawn_ui(weak2, move |ui| {
+                                ui.set_busy(false);
+                                refresh_simple(&ui, &st3);
+                            });
+                        }
+                        Err(e) => spawn_ui(weak2, move |ui| {
+                            ui.set_busy(false);
+                            ui.set_status(format!("يوتيوب: {e}").into());
+                        }),
+                    });
+                }
             }
             "yt-trending" => {
-                let key = st.lock().unwrap_or_else(|e| e.into_inner()).keys.get("youtube").cloned().unwrap_or_default();
+                let (key, on) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
+                };
+                if !on {
+                    ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
+                    return;
+                }
                 if key.is_empty() {
-                    ui.set_status("الرائج يحتاج مفتاح YouTube Data — يُدخل في الإعدادات فيُفعَّل فورًا، والبحث يعمل الآن في تطبيق يوتيوب".into());
+                    ui.set_status("الرائج يحتاج مفتاح YouTube Data — يُضاف داخل التطبيق من الإعدادات فقط".into());
                     return;
                 }
                 ui.set_busy(true);
