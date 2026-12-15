@@ -650,7 +650,14 @@ export component AppWindow inherits Window {
                         }
                         if root.chapter == 0: VerticalLayout {
                             spacing: 10px;
-                            Text { text: "خريطة التقييمات وشارات الحشو تظهر بجانب كل حلقة"; color: Theme.muted; font-size: 15px; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for sn in ["١","٢","٣","٤","٥","٦","٧","٨"]: Chip {
+                                    label: "موسم " + sn; width: 110px;
+                                    clicked => { root.action("season:" + (sn == "١" ? "1" : sn == "٢" ? "2" : sn == "٣" ? "3" : sn == "٤" ? "4" : sn == "٥" ? "5" : sn == "٦" ? "6" : sn == "٧" ? "7" : "8")); }
+                                }
+                            }
+                            Text { text: "تُختار الحلقة فتُجلب مصادر موسمها من إضافات Nuvio"; color: Theme.muted; font-size: 15px; }
                             for ep in root.episodes: ListRow { line: ep; clicked => { root.line-clicked(10, ep.id); } }
                             if root.episodes.length == 0: Text { text: "لا حلقات لهذا العمل — عملٌ سينمائي، تُفتح المصادر مباشرة من زر المشاهدة."; color: Theme.muted; font-size: 16px; }
                         }
