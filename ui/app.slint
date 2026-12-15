@@ -442,6 +442,7 @@ export component AppWindow inherits Window {
                         for row in [0, 1, 2, 3]: HorizontalLayout {
                             spacing: 0px; alignment: start;
                             for item[i] in root.grid-items: Rectangle {
+                                horizontal-stretch: 0;
                                 width: i / 7 == row ? 154px : 0px;
                                 height: i / 7 == row ? 210px : 0px;
                                 if i / 7 == row: PosterCard {
