@@ -93,7 +93,7 @@ component PosterCard inherits Rectangle {
         image-fit: cover;
     }
     if !item.has-poster: Text {
-        text: item.title; color: #ffffffcc; font-size: 44px; font-weight: 800;
+        text: item.title; color: #ffffffcc; font-size: 27px; font-weight: 800; wrap: word-wrap;
         horizontal-alignment: center; vertical-alignment: center;
         width: parent.width; height: parent.height - 70px;
     }
@@ -440,9 +440,9 @@ export component AppWindow inherits Window {
                             }
                         }
                         GridLayout {
-                            spacing: 18px;
+                            spacing: 14px; width: 1080px;
                             for item[i] in root.grid-items: PosterCard {
-                                row: i / 5; col: 4 - (i - (i / 5) * 5);
+                                row: i / 7; col: 6 - (i - (i / 7) * 7);
                                 item: item; focused: item.id == root.focused-id;
                                 clicked => {
                                     if (item.id == root.focused-id) { root.open-item(item.id); }
@@ -469,9 +469,9 @@ export component AppWindow inherits Window {
                         }
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
                         GridLayout {
-                            spacing: 18px;
+                            spacing: 14px; width: 1080px;
                             for item[i] in root.search-items: PosterCard {
-                                row: i / 5; col: 4 - (i - (i / 5) * 5);
+                                row: i / 7; col: 6 - (i - (i / 7) * 7);
                                 item: item; focused: item.id == root.focused-id;
                                 clicked => {
                                     if (item.id == root.focused-id) { root.open-item(item.id); }
@@ -491,7 +491,7 @@ export component AppWindow inherits Window {
                             Rectangle { width: parent.width; height: parent.height; background: @linear-gradient(90deg, #00000000 25%, #000000d9 85%); }
                             VerticalLayout {
                                 padding: 34px; spacing: 9px; alignment: end;
-                                Text { text: root.sel-title; color: Theme.ivory; font-size: 44px; font-weight: 800; }
+                                Text { text: root.sel-title; color: Theme.ivory; font-size: 27px; font-weight: 800; wrap: word-wrap; }
                                 Text { text: root.sel-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.sel-sub; color: Theme.ivory; font-size: 16px; wrap: word-wrap; width: 700px; }
                                 HorizontalLayout {
