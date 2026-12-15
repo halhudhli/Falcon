@@ -766,6 +766,31 @@ fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
     if urls.is_empty() { return; }
     let st2 = st.clone();
     std::thread::spawn(move || {
+        // Refresh an expired Nuvio session once, then re-pull addon URLs.
+        let mut urls = urls;
+        let mut session = session;
+        if let Some(sess) = &session {
+            if net::nuvio_addons(sess).is_err() {
+                if let Ok(fresh) = net::nuvio_refresh(sess) {
+                    if let Ok(fresh_urls) = net::nuvio_addons(&fresh) {
+                        urls = fresh_urls;
+                        {
+                            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                            s.addons = urls.clone();
+                            s.nuvio = Some(net::NuvioSession {
+                                backend: fresh.backend.clone(),
+                                publishable_key: fresh.publishable_key.clone(),
+                                access_token: fresh.access_token.clone(),
+                                refresh_token: fresh.refresh_token.clone(),
+                                user_id: fresh.user_id.clone(), email: fresh.email.clone(),
+                            });
+                        }
+                        persist(&st2);
+                        session = Some(fresh);
+                    }
+                }
+            }
+        }
         let (addons, failed) = net::fetch_addons(&urls);
         let (titles, rows, answered) = net::addon_catalogue(&addons);
         let progress = session.as_ref().map(|s| net::nuvio_progress(s)).unwrap_or_default();
