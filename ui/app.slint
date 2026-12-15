@@ -249,6 +249,8 @@ export component AppWindow inherits Window {
     in property <[Line]> matches;
     in property <[Line]> tracks;
     in property <[Line]> yt-items;
+    in property <[Line]> ost-items;
+    in property <[string]> chapters;
     in property <[Line]> files;
     in property <[Line]> downloads;
     in property <[Line]> library;
@@ -540,7 +542,7 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            for ch[i] in ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل"]: Chip {
+                            for ch[i] in root.chapters: Chip {
                                 label: ch; width: 128px; active: root.chapter == i;
                                 clicked => { root.chapter = i; root.action("chapter:" + i); }
                             }
@@ -564,7 +566,7 @@ export component AppWindow inherits Window {
                         }
                         if root.chapter == 4: VerticalLayout {
                             spacing: 12px;
-                            Text { text: "المقاطع والإعلانات تُفتح في يوتيوب"; color: Theme.muted; font-size: 16px; }
+                            Text { text: "المقاطع تُشغَّل بلا إعلانات داخل Falcon"; color: Theme.muted; font-size: 16px; }
                             Btn { label: "فتح المقاطع في يوتيوب"; primary: true; width: 300px; clicked => { root.action("trailer"); } }
                         }
                         if root.chapter == 5: VerticalLayout {
@@ -574,6 +576,12 @@ export component AppWindow inherits Window {
                             Btn { label: "أعمال مشابهة"; width: 300px; clicked => { root.action("similar"); } }
                         }
                         if root.chapter == 6: Text { text: root.sel-meta + "\n" + root.sel-story; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
+                        if root.chapter == 7: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "أوپنينق وإندينق الأنمي من AnimeThemes، وساوند تراك الأعمال يُشغَّل بلا إعلانات"; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
+                            for o in root.ost-items: ListRow { line: o; clicked => { root.line-clicked(31, o.id); } }
+                            if root.ost-items.length == 0: Text { text: root.status == "" ? "تُجلب موسيقى العمل…" : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                        }
                     }
 
                     // ===== sources (standalone) =====
@@ -693,11 +701,11 @@ export component AppWindow inherits Window {
                     if root.page == 16: VerticalLayout {
                         spacing: 12px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        SectionTitle { title: "يوتيوب"; sub: "بحث ومقاطع تُفتح في تطبيق يوتيوب، والرائج عند إدخال مفتاح YouTube في الإعدادات"; }
+                        SectionTitle { title: "يوتيوب"; sub: "بحث ورائج وتشغيل بلا إعلانات داخل Falcon مع تخطي الرعايات، والمفتاح يُضاف داخل التطبيق من الإعدادات"; }
                         Field { label: "بحث يوتيوب"; value <=> root.search-text; placeholder: "إعلان فيلم، مراجعة، ملخص مباراة"; }
                         HorizontalLayout {
                             spacing: 12px;
-                            Btn { label: "فتح البحث في يوتيوب"; primary: true; width: 300px; clicked => { root.action("yt-search"); } }
+                            Btn { label: "بحث يوتيوب"; primary: true; width: 300px; clicked => { root.action("yt-search"); } }
                             Btn { label: "الرائج الآن"; width: 200px; clicked => { root.action("yt-trending"); } }
                         }
                         for v in root.yt-items: ListRow { line: v; clicked => { root.line-clicked(16, v.id); } }
@@ -816,7 +824,7 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "المفاتيح والحسابات"; sub: "لكل مفتاح زر تشغيل وإيقاف، وإدخاله يفعّل ميزته فورًا. TMDB يُضاف هنا داخل التطبيق فقط"; }
-                        for t in root.toggles: ToggleRow { t: t; show: t.key == "key_tmdb" || t.key == "key_gemini" || t.key == "key_simkl" || t.key == "key_mdblist"; flipped(k, v) => { root.toggle-setting(k, v); } }
+                        for t in root.toggles: ToggleRow { t: t; show: t.key == "key_tmdb" || t.key == "key_gemini" || t.key == "key_simkl" || t.key == "key_mdblist" || t.key == "key_youtube"; flipped(k, v) => { root.toggle-setting(k, v); } }
                         Field { label: "مفتاح TMDB — يُضاف هنا داخل التطبيق فقط (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
                         Field { label: "مفتاح Gemini (مساعد Falcon والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
                         Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
@@ -826,7 +834,7 @@ export component AppWindow inherits Window {
                             Btn { label: "مزامنة Simkl"; width: 260px; clicked => { root.action("sync-simkl"); } }
                             Btn { label: "مزامنة MDBList"; width: 280px; clicked => { root.action("sync-mdblist"); } }
                         }
-                        Field { label: "مفتاح YouTube Data"; value <=> root.key-youtube; secret: true; }
+                        Field { label: "مفتاح YouTube Data — يُضاف هنا داخل التطبيق فقط"; value <=> root.key-youtube; secret: true; }
                         Field { label: "رابط دليل البرامج XMLTV"; value <=> root.epg-url; placeholder: "https://…/guide.xml.gz"; }
                         Btn { label: "حفظ المفاتيح وتفعيلها"; primary: true; width: 340px; clicked => { root.action("save-keys"); } }
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
@@ -837,7 +845,7 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "الميزات والأزرار"; sub: "كل ميزة بمفتاح تشغيل وإيقاف يُحفظ على الجهاز"; }
-                        for t in root.toggles: ToggleRow { t: t; show: t.key != "key_tmdb" && t.key != "key_gemini" && t.key != "key_simkl" && t.key != "key_mdblist"; flipped(k, v) => { root.toggle-setting(k, v); } }
+                        for t in root.toggles: ToggleRow { t: t; show: t.key != "key_tmdb" && t.key != "key_gemini" && t.key != "key_simkl" && t.key != "key_mdblist" && t.key != "key_youtube"; flipped(k, v) => { root.toggle-setting(k, v); } }
                     }
 
                     // ===== diagnostics =====
