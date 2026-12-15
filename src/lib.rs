@@ -357,6 +357,7 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         ui.set_hero_why("لا بيانات تجريبية في Falcon: كل ما يظهر هنا مسحوب فعليًا من إضافات الحساب أو TMDB.".into());
         ui.set_hero_has_poster(false);
     }
+    ui.set_has_catalogue(!s.catalogue.is_empty());
     ui.set_sample_note(s.catalogue_source.clone().into());
     let row = |title: &str, items: Vec<Item>| RowData {
         title: title.into(),
