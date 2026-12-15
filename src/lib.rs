@@ -580,6 +580,17 @@ fn days_until(date: &str) -> String {
 
 fn toast(ui: &AppWindow, msg: &str) {
     ui.set_toast(msg.into());
+    // Auto-hide: a toast must never linger (e.g. «حُفظ الرمز» stayed forever).
+    let weak = ui.as_weak();
+    let shown = msg.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(3500));
+        spawn_ui(weak, move |ui| {
+            if ui.get_toast().as_str() == shown {
+                ui.set_toast("".into());
+            }
+        });
+    });
 }
 
 fn spawn_ui<F>(weak: slint::Weak<AppWindow>, f: F)
@@ -967,7 +978,7 @@ mod platform {
                     jni::objects::JValue::Object(&cls),
                 ])
                 .unwrap();
-            for (k, v) in [("url", url.as_str()), ("title", title.as_str())] {
+            for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
                 let jk = env.new_string(k).unwrap();
                 let jv = env.new_string(v).unwrap();
                 let _ = env.call_method(&intent, "putExtra",
