@@ -27,7 +27,7 @@ cd "$APP"
 # Link libc++_shared explicitly so it lands in DT_NEEDED; bundling the .so
 # alone is not enough, the loader never loads an unreferenced library and
 # std::__ndk1 symbols stay missing at dlopen.
-export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-lc++_shared"
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared"
 cargo build --release --target "$TARGET" --lib
 
 mkdir -p "$OUT/classes" "$OUT/dex"
