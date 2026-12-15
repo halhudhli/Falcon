@@ -70,9 +70,11 @@ fn register_arabic_fonts() {
         use slint::fontique_012::fontique;
         let mut collection = slint::fontique_012::shared_collection();
         for bytes in [
-            include_bytes!("../assets/fonts/NotoKufiArabic-Bold.ttf").as_slice(),
-            include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf").as_slice(),
-            include_bytes!("../assets/fonts/NotoSansArabic-Bold.ttf").as_slice(),
+            // Diwan pair: Amiri display + IBM Plex Sans Arabic body (OFL).
+            include_bytes!("../assets/fonts/Amiri-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Amiri-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/IBMPlexSansArabic-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/IBMPlexSansArabic-Bold.ttf").as_slice(),
         ] {
             let blob = fontique::Blob::new(std::sync::Arc::new(bytes.to_vec()));
             let _ = collection.register_fonts(blob, None);
@@ -1049,6 +1051,21 @@ mod platform {
         });
     }
 
+    pub fn cast(url: &str, title: &str) {
+        let (url, title) = (url.to_string(), title.to_string());
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/CastClient") {
+                if let (Ok(jurl), Ok(jtitle)) = (env.new_string(&url), env.new_string(&title)) {
+                    let _ = env.call_static_method(&cls, "pickAndCast",
+                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
+                        &[jni::objects::JValue::Object(activity),
+                          jni::objects::JValue::Object(&jurl),
+                          jni::objects::JValue::Object(&jtitle)]);
+                }
+            }
+        });
+    }
+
     pub fn bug_report() {
         with_env(|env, activity| {
             if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
@@ -1076,6 +1093,7 @@ mod platform {
     pub fn open_url(_url: &str) {}
     pub fn player_control(_method: &str) {}
     pub fn bug_report() {}
+    pub fn cast(_url: &str, _title: &str) {}
 }
 
 fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: String, audio: bool) {
@@ -1895,6 +1913,17 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     toast(&ui, "لا مصدر محدد بعد");
                 } else {
                     platform::play_segments(&url, &title, audio, &segments);
+                }
+            }
+            "cast" => {
+                let (url, title) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.player_url.clone(), s.player_title.clone())
+                };
+                if url.starts_with("http") {
+                    platform::cast(&url, &title);
+                } else {
+                    toast(&ui, "البث إلى Chromecast يحتاج مصدرًا عبر الشبكة");
                 }
             }
             "player-toggle" => {
