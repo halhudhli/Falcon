@@ -140,13 +140,13 @@ jobs:
             adb exec-out screencap -p > shots/07b-identities.png
             adb shell input tap 1140 1200; sleep 3
             adb exec-out screencap -p > shots/07c-identity-sky.png
-            adb shell input tap 1140 1430; sleep 3
+            adb shell input tap 1140 1360; sleep 3
             adb exec-out screencap -p > shots/07d-identity-strings.png
             adb shell input tap 1400 970; sleep 3
             adb exec-out screencap -p > shots/07e-identity-burqa.png
             adb shell input tap 1400 740; sleep 3
             adb exec-out screencap -p > shots/07f-identity-stoop.png
-            adb shell input tap 1140 592; sleep 3
+            adb shell input tap 1140 684; sleep 3
             adb exec-out screencap -p > shots/07g-identity-diwan-back.png
             adb shell input tap 1140 500; sleep 2
             adb exec-out screencap -p > shots/07h-identity-diwan.png
