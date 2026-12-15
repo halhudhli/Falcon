@@ -483,7 +483,7 @@ export component AppWindow inherits Window {
                     // ===== discover / search =====
                     if root.page == 8: VerticalLayout {
                         spacing: 14px;
-                        SectionTitle { title: "الاكتشاف والبحث"; sub: "بحث بالعنوان، أو وصفٌ يُفهم بالرفيق الذكي عند إدخال مفتاحه"; }
+                        SectionTitle { title: "الاكتشاف والبحث"; sub: "بحث بالعنوان، أو وصفٌ يُفهم بمساعد Falcon عند إدخال مفتاحه"; }
                         Field {
                             label: "البحث"; value <=> root.search-text;
                             placeholder: "عنوان، ممثل، أو وصف مثل: فيلم عن صقر في الصحراء";
@@ -491,7 +491,7 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 12px;
                             Btn { label: "بحث"; primary: true; width: 160px; clicked => { root.search-changed(root.search-text); } }
-                            Btn { label: "بحث بالوصف عبر الرفيق"; width: 260px; clicked => { root.action("companion-search"); } }
+                            Btn { label: "بحث بالوصف عبر مساعد Falcon"; width: 260px; clicked => { root.action("companion-search"); } }
                             Btn { label: "مزاج الليلة"; width: 180px; clicked => { root.action("mood"); } }
                         }
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
@@ -614,9 +614,9 @@ export component AppWindow inherits Window {
                             Btn { label: "الحلقة التالية"; width: 190px; clicked => { root.action("next-ep"); } }
                             Btn { label: "تنزيل هذا المصدر"; width: 220px; clicked => { root.action("player-download"); } }
                         }
-                        SectionTitle { title: "الرفيق"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
-                        Field { label: "سؤال الرفيق"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
-                        Btn { label: "إرسال إلى الرفيق"; width: 240px; clicked => { root.action("companion-ask"); } }
+                        SectionTitle { title: "مساعد Falcon"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
+                        Field { label: "سؤال مساعد Falcon"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
+                        Btn { label: "إرسال إلى مساعد Falcon"; width: 240px; clicked => { root.action("companion-ask"); } }
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
                     }
 
@@ -805,9 +805,9 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         SectionTitle { title: "الإعدادات"; sub: "كل ميزة بمفتاح، وتُحفظ المفاتيح والمفاتيح السرية على الجهاز فقط"; }
                         for t in root.toggles: ToggleRow { t: t; flipped(k, v) => { root.toggle-setting(k, v); } }
-                        SectionTitle { title: "المفاتيح والحسابات"; sub: "إدخال المفتاح يفعّل ميزته فورًا"; }
+                        SectionTitle { title: "المفاتيح والحسابات"; sub: "لكل مفتاح زر تشغيل وإيقاف أعلاه، وإدخاله يفعّل ميزته فورًا"; }
                         Field { label: "مفتاح TMDB (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
-                        Field { label: "مفتاح Gemini (الرفيق والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
+                        Field { label: "مفتاح Gemini (مساعد Falcon والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
                         Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
                         Field { label: "مفتاح MDBList"; value <=> root.key-mdblist; secret: true; }
                         HorizontalLayout { spacing: 12px;
