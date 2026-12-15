@@ -9,7 +9,7 @@ description = "Falcon — Arabic RTL tablet media centre, Rust + Slint + libmpv.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-slint = { version = "=1.19.0", default-features = false, features = [
+slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",
     "backend-android-activity-06",
