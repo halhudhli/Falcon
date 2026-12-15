@@ -172,10 +172,10 @@ fn account_line(st: &Shared) -> String {
     let s = lock(st);
     match &s.session {
         Some(sess) => format!(
-            "Zoro · {} إضافة",
+            "{} · {} إضافة",
+            s.profiles.first().cloned().unwrap_or_else(|| sess.email.clone()),
             s.addons.len()
-        )
-        .replace(&sess.email, "Zoro"),
+        ),
         None => "دون حساب".to_string(),
     }
 }
@@ -291,6 +291,8 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             );
                         }
                     }
+                    let profs = nuvio::profiles(&sess);
+                    if !profs.is_empty() { lock(&st2).profiles = profs; }
                     let lib = nuvio::library_pull(&sess);
                     if !lib.is_empty() {
                         let items: Vec<Title> = lib.into_iter().map(|(id, typ, name, poster, background)| Title {

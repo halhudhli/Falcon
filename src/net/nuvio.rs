@@ -212,3 +212,9 @@ pub fn watched_push(s: &Session, id: &str, typ: &str) -> Result<(), String> {
     }]}))?;
     Ok(())
 }
+
+pub fn profiles(s: &Session) -> Vec<String> {
+    let Ok(v) = rpc(s, "sync_pull_profiles", json!({})) else { return Vec::new() };
+    let rows = v.as_array().cloned().unwrap_or_default();
+    rows.iter().filter_map(|r| r["name"].as_str().map(|n| n.to_string())).collect()
+}
