@@ -111,7 +111,10 @@ fn data_dir() -> std::path::PathBuf {
 #[derive(Default)]
 struct State {
     catalogue: Vec<Title>,
-    real_catalogue: bool,
+    catalogue_source: String,
+    home_rows_data: Vec<(String, Vec<i32>)>,
+    addon_infos: Vec<net::AddonInfo>,
+    subtitles: Vec<(String, String, String)>,
     channels: Vec<Channel>,
     country: String,
     sport: String,
@@ -297,7 +300,7 @@ fn to_item(s: &State, t: &Title) -> Item {
         title: t.name.clone().into(),
         sub: format!("{} · {}", t.year, t.genres).into(),
         meta: t.story.clone().into(),
-        badge: if s.real_catalogue { "".into() } else { "تجريبي".into() },
+        badge: t.source.clone().into(),
         hue: Color::from_rgb_u8((t.hue >> 16) as u8, (t.hue >> 8) as u8, t.hue as u8),
         progress: t.progress,
         rating: if t.rating > 0.0 { format!("★ {:.1}", t.rating).into() } else { "".into() },
@@ -339,19 +342,20 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
             if h.rating >= 8.0 { "من أقوى ما في الكتالوج الآن." } else { "اختيار الليلة من عين الصقر." }
         ).into());
         ui.set_hero_hue(Color::from_rgb_u8((h.hue >> 16) as u8, (h.hue >> 8) as u8, h.hue as u8));
-        let p = s.poster_bytes.get(&h.poster).and_then(|b| poster_image(b));
+        let p = s.poster_bytes.get(&h.background).or_else(|| s.poster_bytes.get(&h.poster)).and_then(|b| poster_image(b));
         ui.set_hero_has_poster(p.is_some());
         if let Some(p) = p {
             ui.set_hero_poster(p);
         }
     }
-    ui.set_sample_note(
-        if s.real_catalogue {
-            "كتالوج TMDB بالعربية أولًا".into()
-        } else {
-            "بيانات تجريبية موسومة حتى يُضاف مفتاح TMDB من الإعدادات داخل التطبيق".into()
-        },
-    );
+    if hero.is_none() {
+        ui.set_hero_title("Falcon".into());
+        ui.set_hero_meta("لا كتالوج بعد".into());
+        ui.set_hero_sub("يُسجَّل الدخول إلى Nuvio لتُسحب كتالوجات الإضافات فعليًا، أو يُضاف مفتاح TMDB من الإعدادات داخل التطبيق. المباشر والرياضة ويوتيوب تعمل دون حساب.".into());
+        ui.set_hero_why("لا بيانات تجريبية في Falcon: كل ما يظهر هنا مسحوب فعليًا من إضافات الحساب أو TMDB.".into());
+        ui.set_hero_has_poster(false);
+    }
+    ui.set_sample_note(s.catalogue_source.clone().into());
     let row = |title: &str, items: Vec<Item>| RowData {
         title: title.into(),
         items: model(items),
@@ -364,12 +368,21 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         .collect();
     let mut top: Vec<&Title> = s.catalogue.iter().collect();
     top.sort_by(|a, b| b.rating.partial_cmp(&a.rating).unwrap_or(std::cmp::Ordering::Equal));
-    let rows = vec![
-        row("متابعة المشاهدة", cont),
-        row("الأعلى حدّة عين", top.iter().take(10).map(|t| to_item(&s, t)).collect()),
-        row("أفلام", s.catalogue.iter().filter(|t| t.kind == "movie").map(|t| to_item(&s, t)).collect()),
-        row("مسلسلات", s.catalogue.iter().filter(|t| t.kind == "series").map(|t| to_item(&s, t)).collect()),
-    ];
+    let mut rows = Vec::new();
+    if !cont.is_empty() { rows.push(row("متابعة المشاهدة", cont)); }
+    if !s.home_rows_data.is_empty() {
+        // Real addon catalog rows, in the account's addon order.
+        for (name, ids) in &s.home_rows_data {
+            let items: Vec<Item> = ids.iter()
+                .filter_map(|id| find_title(&s, *id))
+                .map(|t| to_item(&s, t)).collect();
+            if !items.is_empty() { rows.push(row(name, items)); }
+        }
+    } else if !s.catalogue.is_empty() {
+        rows.push(row("الأعلى حدّة عين", top.iter().take(10).map(|t| to_item(&s, t)).collect()));
+        rows.push(row("أفلام", s.catalogue.iter().filter(|t| t.kind == "movie").map(|t| to_item(&s, t)).collect()));
+        rows.push(row("مسلسلات", s.catalogue.iter().filter(|t| t.kind == "series").map(|t| to_item(&s, t)).collect()));
+    }
     ui.set_home_rows(model(rows));
 }
 
@@ -402,7 +415,7 @@ fn refresh_selected(ui: &AppWindow, st: &Shared) {
         .filter(|x| x.id != t.id && x.genres.split('،').any(|g| t.genres.contains(g.trim())))
         .take(10).map(|x| to_item(&s, x)).collect::<Vec<_>>()));
     ui.set_sel_hue(Color::from_rgb_u8((t.hue >> 16) as u8, (t.hue >> 8) as u8, t.hue as u8));
-    let p = s.poster_bytes.get(&t.poster).and_then(|b| poster_image(b));
+    let p = s.poster_bytes.get(&t.background).or_else(|| s.poster_bytes.get(&t.poster)).and_then(|b| poster_image(b));
     ui.set_sel_has_poster(p.is_some());
     if let Some(p) = p {
         ui.set_sel_poster(p);
@@ -413,8 +426,8 @@ fn refresh_selected(ui: &AppWindow, st: &Shared) {
             .iter()
             .map(|e| {
                 line(
-                    e.n as i32,
-                    format!("{} — {}", e.n, e.name),
+                    (e.season.max(1) * 1000 + e.n) as i32,
+                    format!("م{} · {} — {}", e.season.max(1), e.n, e.name),
                     format!("★ {:.1}{}", e.rating, if e.filler { " · حشو" } else { "" }),
                     e.aired.clone(),
                     if e.filler { "حشو".into() } else { format!("★ {:.1}", e.rating) },
@@ -444,8 +457,9 @@ fn refresh_sources(ui: &AppWindow, s: &State) {
             .map(|(i, src)| {
                 line(
                     i as i32,
-                    src.name.clone(),
-                    src.title.clone(),
+                    format!("{}{}", src.name, if src.cached { " ⚡" } else { "" }),
+                    format!("{} · {}{}", src.addon, src.title,
+                        if src.arabic { " · عربي" } else { "" }),
                     src.size.clone(),
                     if src.quality.is_empty() { "Nuvio".into() } else { src.quality.clone() },
                     true,
@@ -593,7 +607,7 @@ fn refresh_simple(ui: &AppWindow, st: &Shared) {
     }
     let max = counts.iter().cloned().fold(1.0f32, f32::max);
     let bars: Vec<f32> = if counts.iter().sum::<f32>() == 0.0 {
-        vec![0.8, 0.6, 0.45, 0.3]
+        vec![0.0, 0.0, 0.0, 0.0]
     } else {
         counts.iter().map(|c| (c / max).max(0.08)).collect()
     };
@@ -605,7 +619,7 @@ fn refresh_simple(ui: &AppWindow, st: &Shared) {
             format!("بُنيت من {} عملًا في القائمة والسجل.", s.library.len() + s.history.len()).into()
         },
     );
-    ui.set_profile_name(if s.profile.is_empty() { "ضيف".into() } else { s.profile.clone().into() });
+    ui.set_profile_name(if s.profile.is_empty() { "Zoro".into() } else { s.profile.clone().into() });
     ui.set_now_track(s.music_title.clone().into());
     ui.set_music_playing(s.music_playing);
     ui.set_diag_text(s.diag.clone().into());
@@ -668,18 +682,22 @@ where
 fn fetch_posters(st: &Shared, weak: slint::Weak<AppWindow>) {
     let paths: Vec<String> = {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
-        s.catalogue.iter().map(|t| t.poster.clone()).filter(|p| !p.is_empty()).collect()
+        let mut v: Vec<String> = s.catalogue.iter()
+            .flat_map(|t| [t.poster.clone(), t.background.clone()])
+            .filter(|p| !p.is_empty()).collect();
+        v.sort(); v.dedup(); v
     };
     if paths.is_empty() {
         return;
     }
     let st2 = st.clone();
     std::thread::spawn(move || {
-        for p in paths.iter().take(60) {
+        for p in paths.iter().take(140) {
             if st2.lock().unwrap_or_else(|e| e.into_inner()).poster_bytes.contains_key(p) {
                 continue;
             }
-            if let Ok(bytes) = net::get_bytes(&format!("https://image.tmdb.org/t/p/w342{p}")) {
+            let url = if p.starts_with("http") { p.clone() } else { format!("https://image.tmdb.org/t/p/w500{p}") };
+            if let Ok(bytes) = net::get_bytes(&url) {
                 st2.lock().unwrap_or_else(|e| e.into_inner()).poster_bytes.insert(p.clone(), bytes);
             }
         }
@@ -701,9 +719,17 @@ fn fetch_tmdb(st: &Shared, weak: slint::Weak<AppWindow>) {
         Ok(cat) => {
             {
                 let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                s.hero = cat.first().map(|t| t.id).unwrap_or(0);
-                s.catalogue = cat;
-                s.real_catalogue = true;
+                for t in cat {
+                    if !s.catalogue.iter().any(|x| x.tmdb_id == t.tmdb_id && x.kind == t.kind) {
+                        s.catalogue.push(t);
+                    }
+                }
+                if s.hero == 0 { s.hero = s.catalogue.first().map(|t| t.id).unwrap_or(0); }
+                if s.catalogue_source.is_empty() {
+                    s.catalogue_source = "كتالوج TMDB بالعربية أولًا".into();
+                } else if !s.catalogue_source.contains("TMDB") {
+                    s.catalogue_source = format!("{} + TMDB", s.catalogue_source);
+                }
             }
             bump(&st2, "tmdb");
             let st3 = st2.clone();
@@ -720,6 +746,66 @@ fn fetch_tmdb(st: &Shared, weak: slint::Weak<AppWindow>) {
             ui.set_busy(false);
             ui.set_status(format!("TMDB: {e}").into());
         }),
+    });
+}
+
+/// The actual pull: manifests -> catalogs -> home rows, plus account
+/// continue-watching. No sample data anywhere; failure is an honest
+/// empty state with the reason.
+fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
+    let (urls, session) = {
+        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+        (s.addons.clone(), s.nuvio.as_ref().map(|n| net::NuvioSession {
+            backend: n.backend.clone(), publishable_key: n.publishable_key.clone(),
+            access_token: n.access_token.clone(), refresh_token: n.refresh_token.clone(),
+            user_id: n.user_id.clone(), email: n.email.clone(),
+        }))
+    };
+    if urls.is_empty() { return; }
+    let st2 = st.clone();
+    std::thread::spawn(move || {
+        let (addons, failed) = net::fetch_addons(&urls);
+        let (titles, rows, answered) = net::addon_catalogue(&addons);
+        let progress = session.as_ref().map(|s| net::nuvio_progress(s)).unwrap_or_default();
+        let n_addons = addons.len();
+        let n_titles = titles.len();
+        {
+            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+            s.addon_infos = addons;
+            for t in titles {
+                if let Some(existing) = s.catalogue.iter_mut().find(|x| x.id == t.id) {
+                    *existing = t;
+                } else {
+                    s.catalogue.push(t);
+                }
+            }
+            s.home_rows_data = rows;
+            for (cid, _typ, _vid, frac, _at) in &progress {
+                if let Some(t) = s.catalogue.iter_mut()
+                    .find(|t| &t.content_id == cid || &t.imdb == cid) {
+                    t.progress = *frac;
+                }
+            }
+            if s.hero == 0 || find_title(&s, s.hero).is_none() {
+                s.hero = s.home_rows_data.first()
+                    .and_then(|(_, ids)| ids.first().copied())
+                    .or_else(|| s.catalogue.first().map(|t| t.id)).unwrap_or(0);
+            }
+            s.catalogue_source = format!(
+                "سحب فعلي من {n_addons} إضافة في حساب Nuvio · {answered} كتالوجًا أجاب · {n_titles} عملًا{}",
+                if failed.is_empty() { String::new() }
+                else { format!(" · تعذّرت {} إضافة", failed.len()) });
+        }
+        bump(&st2, "addons");
+        let st3 = st2.clone();
+        let weak2 = weak.clone();
+        spawn_ui(weak, move |ui| {
+            ui.set_busy(false);
+            refresh_home(&ui, &st3);
+            refresh_simple(&ui, &st3);
+            toast(&ui, &format!("سُحب فعليًا {n_titles} عملًا من {n_addons} إضافة"));
+        });
+        fetch_posters(&st2, weak2);
     });
 }
 
@@ -837,76 +923,72 @@ fn fetch_music(st: &Shared, weak: slint::Weak<AppWindow>, query: Option<String>)
 }
 
 fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
-    let (addons, kind, imdb, ep, season, tmdb_key, tmdb_id) = {
+    let (addons, title, ep, season, tmdb_key) = {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
-        let t = find_title(&s, s.selected);
-        (
-            s.addons.clone(),
-            t.map(|t| t.kind.to_string()).unwrap_or_default(),
-            t.map(|t| t.imdb.clone()).unwrap_or_default(),
-            s.episode.max(1),
-            s.season.max(1),
-            effective_key(&s, "tmdb"),
-            t.map(|t| t.tmdb_id).unwrap_or(0),
-        )
+        (s.addon_infos.clone(),
+         find_title(&s, s.selected).cloned(),
+         s.episode.max(1), s.season.max(1),
+         effective_key(&s, "tmdb"))
     };
     let st2 = st.clone();
     std::thread::spawn(move || {
-        let mut imdb = imdb;
-        if imdb.is_empty() && !tmdb_key.is_empty() && tmdb_id > 0 {
-            let mut tmp = {
-                let s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                find_title(&s, s.selected).cloned()
-            };
-            if let Some(t) = tmp.as_mut() {
-                net::tmdb_details(&tmdb_key, t);
-                imdb = t.imdb.clone();
-                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = s.catalogue.iter_mut().find(|x| x.id == t.id) {
-                    *slot = t.clone();
-                }
-            }
-        }
+        let Some(mut title) = title else { return };
         if addons.is_empty() {
-            let st3 = st2.clone();
             spawn_ui(weak, move |ui| {
                 ui.set_busy(false);
-                ui.set_status(
-                    "لا إضافات في حساب Nuvio بعد — يُسجَّل الدخول من صفحة الدخول، أو تُضاف الإضافات في Nuvio لتظهر هنا. يُعرض مصدر اختبار مفتوح للتجربة.".into(),
-                );
-                let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
-                s.sources = vec![Source {
-                    name: "مصدر اختبار مفتوح".into(),
-                    title: "بث تجريبي عام لفحص المشغّل".into(),
-                    url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8".into(),
-                    quality: "HLS".into(),
-                    size: String::new(),
-                }];
-                refresh_sources(&ui, &s);
+                ui.set_status("لا إضافات مسحوبة بعد — يُسجَّل الدخول إلى Nuvio لتُجلب إضافات الحساب فعليًا.".into());
             });
             return;
         }
-        if imdb.is_empty() {
+        // Real meta first: episodes carry the exact video ids addons serve.
+        net::addon_meta(&addons, &mut title);
+        if title.imdb.is_empty() && !tmdb_key.is_empty() && title.tmdb_id > 0 {
+            net::tmdb_details(&tmdb_key, &mut title);
+            if title.content_id.is_empty() { title.content_id = title.imdb.clone(); }
+        }
+        let typ = if title.kind == "movie" { "movie" } else { "series" };
+        let video_id = if typ == "movie" {
+            if title.content_id.is_empty() { title.imdb.clone() } else { title.content_id.clone() }
+        } else {
+            title.episodes.iter()
+                .find(|e| e.season == season && e.n == ep)
+                .map(|e| e.video_id.clone())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| {
+                    let base = if title.content_id.is_empty() { &title.imdb } else { &title.content_id };
+                    format!("{base}:{season}:{ep}")
+                })
+        };
+        if video_id.is_empty() || video_id.starts_with(':') {
             spawn_ui(weak, move |ui| {
                 ui.set_busy(false);
-                ui.set_status("لا معرّف IMDb لهذا العمل بعد — يُضاف مفتاح TMDB من الإعدادات داخل التطبيق ليُجلب تلقائيًا.".into());
+                ui.set_status("لا معرّف محتوى لهذا العمل — يُضاف مفتاح TMDB من الإعدادات أو يُفتح من كتالوج إضافة.".into());
             });
             return;
         }
-        let sources = net::addon_streams(&addons, &kind, &imdb, season, ep);
-        let n = sources.len();
-        st2.lock().unwrap_or_else(|e| e.into_inner()).sources = sources;
+        let sources = net::addon_streams(&addons, typ, &video_id);
+        let subs = net::addon_subtitles(&addons, typ, &video_id);
+        let (n, n_subs, n_addons) = (sources.len(), subs.len(), addons.len());
+        {
+            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(slot) = s.catalogue.iter_mut().find(|x| x.id == title.id) {
+                let progress = slot.progress;
+                *slot = title.clone();
+                slot.progress = progress;
+            }
+            s.sources = sources;
+            s.subtitles = subs;
+        }
         bump(&st2, "sources");
         let st3 = st2.clone();
         spawn_ui(weak, move |ui| {
             ui.set_busy(false);
             ui.set_status(if n == 0 {
-                "لم ترجع إضافات Nuvio مصادر لهذا العمل.".into()
+                format!("سُئلت {n_addons} إضافة ولم ترجع مصادر لهذا العمل — قد يحتاج مصدرًا مدفوعًا أو لم يصدر بعد.")
             } else {
-                format!("جُلب {n} مصدرًا من إضافات Nuvio").into()
-            });
-            let s = st3.lock().unwrap_or_else(|e| e.into_inner());
-            refresh_sources(&ui, &s);
+                format!("جُلب {n} مصدرًا و{n_subs} ترجمة فعليًا من إضافات Nuvio")
+            }.into());
+            refresh_selected(&ui, &st3);
         });
     });
 }
@@ -1244,7 +1326,7 @@ fn scan_files(st: &Shared) -> usize {
     n
 }
 
-const PROFILES: &[&str] = &["المالك", "العائلة", "ضيف", "الأطفال"];
+const PROFILES: &[&str] = &["Zoro"];
 
 fn run_app() {
     log_stage("run_app: creating window");
@@ -1258,10 +1340,11 @@ fn run_app() {
     log_stage("window created");
     register_arabic_fonts();
     let st: Shared = Arc::new(Mutex::new(State {
-        catalogue: data::sample_catalogue(),
+        catalogue: Vec::new(),
+        catalogue_source: "لا كتالوج بعد — يُسجَّل الدخول إلى Nuvio أو يُضاف مفتاح TMDB".into(),
         country: "السعودية".into(),
-        hero: 2,
-        selected: 2,
+        hero: 0,
+        selected: 0,
         episode: 1,
         season: 1,
         started: Some(Instant::now()),
@@ -1299,6 +1382,9 @@ fn run_app() {
     refresh_selected(&ui, &st);
     if !effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb").is_empty() {
         fetch_tmdb(&st, ui.as_weak());
+    }
+    if !st.lock().unwrap_or_else(|e| e.into_inner()).addons.is_empty() {
+        fetch_addon_catalogue(&st, ui.as_weak());
     }
 
     // splash -> login (or profiles if a Nuvio session is stored)
@@ -1386,7 +1472,7 @@ fn run_app() {
                     s.diag = format!(
                         "المنصة: Rust + Slint (Femtovg) + مشغّل أندرويد الأصلي\nالهدف: ١٢٠ إطارًا فأكثر، حركة تحويل وشفافية فقط، صفوف افتراضية\nزمن الجلسة: {up} ثانية\nالكتالوج: {} عملًا ({})\nالقنوات: {} · الإضافات: {} · التنزيلات: {}\nعدادات الشبكة: {}\nالمفاتيح: أطوال فقط — TMDB {} · Gemini {} · Simkl {} · MDBList {} · YouTube {}",
                         s.catalogue.len(),
-                        if s.real_catalogue { "TMDB حقيقي" } else { "تجريبي موسوم" },
+                        s.catalogue_source.clone(),
                         s.channels.len(),
                         s.addons.len(),
                         s.downloads.len(),
@@ -1432,6 +1518,31 @@ fn run_app() {
             ui.set_chapter(0);
             refresh_selected(&ui, &st2);
             ui.set_page(9);
+            // Real meta (episodes/cast/artwork) from the serving addon.
+            let st3 = st2.clone();
+            let weak2 = ui.as_weak();
+            std::thread::spawn(move || {
+                let (addons, title) = {
+                    let s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.addon_infos.clone(), find_title(&s, id).cloned())
+                };
+                if let Some(mut t) = title {
+                    if net::addon_meta(&addons, &mut t) {
+                        {
+                            let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(slot) = s.catalogue.iter_mut().find(|x| x.id == id) {
+                                let progress = slot.progress;
+                                *slot = t;
+                                slot.progress = progress;
+                            }
+                        }
+                        let st4 = st3.clone();
+                        let weak3 = weak2.clone();
+                        spawn_ui(weak2, move |ui| refresh_selected(&ui, &st4));
+                        fetch_posters(&st3, weak3);
+                    }
+                }
+            });
         });
     }
 
@@ -1468,7 +1579,7 @@ fn run_app() {
             }
             ui.set_pin_dots("● ".repeat(s.pin_buffer.len()).into());
             if s.pin_buffer.len() == 4 {
-                let name = PROFILES[s.pin_profile.min(3)].to_string();
+                let name = PROFILES[s.pin_profile.min(PROFILES.len() - 1)].to_string();
                 let hash = format!("{:x}", s.pin_buffer.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3)));
                 match s.pins.get(&name) {
                     None => {
@@ -1513,68 +1624,70 @@ fn run_app() {
             }
             if key.as_str() == "key_tmdb" && !value {
                 let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                s.catalogue = data::sample_catalogue();
-                s.real_catalogue = false;
+                s.catalogue.retain(|t| t.source != "TMDB");
                 drop(s);
                 refresh_home(&ui, &st2);
-                ui.set_status("أُوقف TMDB — يُعرض الكتالوج التجريبي الموسوم".into());
+                ui.set_status("أُوقف TMDB — يبقى سحب إضافات Nuvio الفعلي وحده".into());
             }
         });
     }
 
-    // search
+    // search: addon catalogs first (actual pull), TMDB merges in
     {
         let weak = ui.as_weak();
         let st2 = st.clone();
         ui.on_search_changed(move |q| {
             let Some(ui) = weak.upgrade() else { return };
             let q = q.to_string();
-            let key = effective_key(&st2.lock().unwrap_or_else(|e| e.into_inner()), "tmdb");
-            if !key.is_empty() && q.trim().len() > 1 {
-                ui.set_busy(true);
-                let st3 = st2.clone();
-                let weak2 = ui.as_weak();
-                std::thread::spawn(move || match net::tmdb_search(&key, &q) {
-                    Ok(found) => {
-                        {
-                            let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
-                            for t in &found {
-                                if !s.catalogue.iter().any(|x| x.tmdb_id == t.tmdb_id && x.kind == t.kind) {
-                                    s.catalogue.push(t.clone());
-                                }
-                            }
-                        }
-                        let st4 = st3.clone();
-                        spawn_ui(weak2, move |ui| {
-                            ui.set_busy(false);
-                            let s = st4.lock().unwrap_or_else(|e| e.into_inner());
-                            ui.set_search_items(model(found.iter().map(|t| to_item(&s, t)).collect()));
-                            ui.set_status(format!("{} نتيجة من TMDB", found.len()).into());
-                        });
-                    }
-                    Err(e) => spawn_ui(weak2, move |ui| {
-                        ui.set_busy(false);
-                        ui.set_status(format!("TMDB: {e}").into());
-                    }),
-                });
+            if q.trim().len() < 2 {
+                let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                ui.set_search_items(model(s.catalogue.iter().take(30)
+                    .map(|t| to_item(&s, t)).collect()));
+                ui.set_status(s.catalogue_source.clone().into());
                 return;
             }
-            let s = st2.lock().unwrap_or_else(|e| e.into_inner());
-            let ql = q.to_lowercase();
-            let found: Vec<Item> = s
-                .catalogue
-                .iter()
-                .filter(|t| {
-                    ql.is_empty()
-                        || t.name.to_lowercase().contains(&ql)
-                        || t.genres.contains(&q)
-                        || t.cast.iter().any(|(n, _)| n.contains(&q))
-                })
-                .map(|t| to_item(&s, t))
-                .collect();
-            ui.set_status(format!("{} نتيجة في الكتالوج الحالي{}", found.len(),
-                if key.is_empty() { " — يُضاف مفتاح TMDB من الإعدادات داخل التطبيق للبحث العالمي" } else { "" }).into());
-            ui.set_search_items(model(found));
+            ui.set_busy(true);
+            let st3 = st2.clone();
+            let weak2 = ui.as_weak();
+            std::thread::spawn(move || {
+                let (addons, key) = {
+                    let s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.addon_infos.clone(), effective_key(&s, "tmdb"))
+                };
+                let mut found = net::addon_search(&addons, &q);
+                let n_addon = found.len();
+                if !key.is_empty() {
+                    if let Ok(tmdb) = net::tmdb_search(&key, &q) {
+                        for t in tmdb {
+                            if !found.iter().any(|x| x.tmdb_id == t.tmdb_id && x.kind == t.kind) {
+                                found.push(t);
+                            }
+                        }
+                    }
+                }
+                {
+                    let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                    for t in &found {
+                        if !s.catalogue.iter().any(|x| x.id == t.id) {
+                            s.catalogue.push(t.clone());
+                        }
+                    }
+                }
+                bump(&st3, "search");
+                let st4 = st3.clone();
+                let weak3 = weak2.clone();
+                spawn_ui(weak2, move |ui| {
+                    ui.set_busy(false);
+                    let s = st4.lock().unwrap_or_else(|e| e.into_inner());
+                    ui.set_search_items(model(found.iter().map(|t| to_item(&s, t)).collect()));
+                    ui.set_status(if found.is_empty() {
+                        "لا نتائج — تُجرَّب كلمة أخرى، أو يُتحقق من دخول Nuvio ومفتاح TMDB".into()
+                    } else {
+                        format!("{} نتيجة ({} من إضافات Nuvio)", found.len(), n_addon).into()
+                    });
+                });
+                fetch_posters(&st3, weak3);
+            });
         });
     }
 
@@ -1586,7 +1699,11 @@ fn run_app() {
             let Some(ui) = weak.upgrade() else { return };
             match page {
                 10 => {
-                    st2.lock().unwrap_or_else(|e| e.into_inner()).episode = id as u32;
+                    {
+                        let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                        s.season = ((id as u32) / 1000).max(1);
+                        s.episode = ((id as u32) % 1000).max(1);
+                    }
                     ui.set_chapter(1);
                     ui.set_busy(true);
                     fetch_sources(&st2, ui.as_weak());
@@ -1802,19 +1919,23 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 log_stage(&format!("identity active: {id}"));
                 toast(&ui, &format!("طُبّقت هوية «{name}» على كل الصفحات وحُفظت"));
             }
-            "demo" => {
-                ui.set_status("وضع تجريبي — البيانات موسومة، وتُربط الحسابات من الإعدادات".into());
-                ui.set_page(2);
+            "guest" => {
+                // No demo data: guest sees live TV, sports and YouTube for
+                // real, and an honest empty catalogue until login/TMDB.
+                st.lock().unwrap_or_else(|e| e.into_inner()).profile = "Zoro".into();
+                refresh_home(&ui, &st);
+                ui.set_status("دون حساب: المباشر والرياضة ويوتيوب فعلية، والكتالوج ينتظر دخول Nuvio أو مفتاح TMDB".into());
+                ui.set_page(4);
             }
             "login" => {
                 let email = ui.get_login_email().to_string();
                 let pass = ui.get_login_pass().to_string();
                 if email.trim().is_empty() || pass.is_empty() {
-                    ui.set_status("يُدخل البريد وكلمة المرور، أو تُستخدم المتابعة التجريبية".into());
+                    ui.set_status("يُدخل البريد وكلمة المرور، أو تُستخدم المتابعة دون حساب للمباشر ويوتيوب".into());
                     return;
                 }
                 ui.set_busy(true);
-                ui.set_status("يُكتشف خادم Nuvio ويُسجَّل الدخول…".into());
+                ui.set_status("يُسجَّل الدخول إلى Nuvio وتُسحب الإضافات…".into());
                 let st2 = st.clone();
                 let weak2 = ui.as_weak();
                 std::thread::spawn(move || match net::nuvio_login(email.trim(), &pass) {
@@ -1828,11 +1949,14 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                         }
                         persist(&st2);
                         bump(&st2, "nuvio");
+                        let st4 = st2.clone();
+                        let weak3 = weak2.clone();
                         spawn_ui(weak2, move |ui| {
-                            ui.set_busy(false);
-                            ui.set_status(format!("سُجّل الدخول إلى Nuvio وجُلبت {n} إضافة للمصادر").into());
+                            ui.set_busy(true);
+                            ui.set_status(format!("سُجّل الدخول — تُسحب كتالوجات {n} إضافة فعليًا…").into());
                             ui.set_page(2);
                         });
+                        fetch_addon_catalogue(&st4, weak3);
                     }
                     Err(e) => spawn_ui(weak2, move |ui| {
                         ui.set_busy(false);
@@ -1845,6 +1969,12 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.nuvio = None;
                     s.addons.clear();
+                    s.addon_infos.clear();
+                    s.home_rows_data.clear();
+                    s.catalogue.retain(|t| t.source == "TMDB");
+                    s.catalogue_source = if s.catalogue.is_empty() {
+                        "لا كتالوج بعد — يُسجَّل الدخول إلى Nuvio أو يُضاف مفتاح TMDB".into()
+                    } else { "كتالوج TMDB بالعربية أولًا".into() };
                 }
                 persist(&st);
                 ui.set_page(1);
@@ -1852,6 +1982,11 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             }
             "hero-open" | "hero-play" | "hero-list" => {
                 let id = st.lock().unwrap_or_else(|e| e.into_inner()).hero;
+                if id == 0 {
+                    ui.set_page(1);
+                    toast(&ui, "يُسجَّل الدخول إلى Nuvio أولًا لتُسحب الإضافات فعليًا");
+                    return;
+                }
                 st.lock().unwrap_or_else(|e| e.into_inner()).selected = id;
                 if cmd == "hero-list" {
                     toggle_library(&ui, &st, id);
