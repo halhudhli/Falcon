@@ -138,17 +138,17 @@ jobs:
             # identities tour: settings banner -> picker -> apply all five
             adb shell input tap 1140 412; sleep 3
             adb exec-out screencap -p > shots/07b-identities.png
-            adb shell input tap 1140 748; sleep 2
+            adb shell input tap 1140 740; sleep 2
             adb exec-out screencap -p > shots/07c-identity-stoop.png
-            adb shell input tap 1140 1164; sleep 2
+            adb shell input tap 1140 1062; sleep 2
             adb exec-out screencap -p > shots/07d-identity-burqa.png
-            adb shell input tap 1140 980; sleep 2
+            adb shell input tap 1140 1200; sleep 2
             adb exec-out screencap -p > shots/07e-identity-sky.png
-            adb shell input tap 1140 1212; sleep 2
+            adb shell input tap 1140 1430; sleep 2
             adb exec-out screencap -p > shots/07f-identity-strings.png
-            adb shell input tap 1140 1444; sleep 2
+            adb shell input tap 1140 500; sleep 2
             adb exec-out screencap -p > shots/07g-identity-strings-applied.png
-            adb shell input tap 1140 516; sleep 2
+            adb shell input tap 1140 500; sleep 2
             adb exec-out screencap -p > shots/07h-identity-diwan.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; exit 1)
             adb logcat -d > shots/logcat.txt

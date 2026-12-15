@@ -1392,7 +1392,7 @@ export component AppWindow inherits Window {
         }
         // 2 hood straps (left, hanging)
         if Theme.identity == 2: Rectangle {
-            width: 128px; height: parent.height; background: transparent;
+            x: 0px; width: 128px; height: parent.height; background: transparent;
             VerticalLayout {
                 padding: 14px; spacing: 10px; alignment: start;
                 Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
@@ -1434,7 +1434,7 @@ export component AppWindow inherits Window {
         }
         // 4 taut string with knots (left)
         if Theme.identity == 4: Rectangle {
-            width: 112px; height: parent.height; background: transparent;
+            x: 0px; width: 112px; height: parent.height; background: transparent;
             Rectangle { x: 55px; width: 2px; height: parent.height; background: Theme.line; }
             VerticalLayout {
                 padding: 12px; spacing: 8px; alignment: center;
