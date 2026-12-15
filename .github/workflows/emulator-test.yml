@@ -65,11 +65,6 @@ jobs:
           PY
 
       - name: Build Falcon x86_64 (emulator) and arm64 (tablet)
-        env:
-          FALCON_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
-          FALCON_GEMINI_KEY: ${{ secrets.LUXO_GEMINI_KEY }}
-          FALCON_TRAKT_KEY: ${{ secrets.TRAKT_CLIENT_ID }}
-          FALCON_YOUTUBE_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           chmod +x scripts/build-apk.sh
           scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
@@ -112,6 +107,15 @@ jobs:
             adb exec-out screencap -p > shots/07-settings.png
             adb shell input swipe 1400 700 500 700 300; sleep 2
             adb exec-out screencap -p > shots/08-swipe.png
+            adb root || true
+            sleep 3
+            adb shell am start -n com.halhudhli.falcon/com.halhudhli.falcon.PlayerActivity --es url "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" --es title "mpv-test" --es engine mpv
+            sleep 20
+            adb exec-out screencap -p > shots/09-player.png
+            adb logcat -d > shots/logcat.txt
+            grep -E "FalconPlayer|libmpv" shots/logcat.txt | tail -20 || true
+            grep -q "libmpv playing" shots/logcat.txt || (echo "LIBMPV DID NOT PLAY TEST STREAM"; exit 1)
+            adb shell input keyevent 4; sleep 2
             adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED DURING NAVIGATION"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat.txt
             if grep -E "FATAL EXCEPTION|Process: com.halhudhli.falcon" shots/logcat.txt; then echo "CRASH FOUND IN LOGCAT"; exit 1; fi
@@ -128,23 +132,3 @@ jobs:
             Falcon-emu.apk
             Falcon-arm64.apk
           if-no-files-found: warn
-
-  release:
-    needs: build-and-emulator-test
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: falcon-emulator-evidence
-      - name: Publish Falcon release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v1.0.${{ github.run_number }}" Falcon-arm64.apk \
-            --repo "${{ github.repository }}" \
-            --title "Falcon 1.0.${{ github.run_number }}" \
-            --notes "Falcon tablet arm64, emulator-verified with screenshots and clean logcat. Quality before speed." \
-            || gh release upload "v1.0.${{ github.run_number }}" Falcon-arm64.apk --repo "${{ github.repository }}" --clobber
