@@ -1,6 +1,23 @@
 mod data;
 mod net;
 
+/// Shim for std::__ndk1::__hash_memory: a bundled C++ dependency references
+/// it, but NDK r28 libc++ does not export it, so dlopen failed before
+/// android_main (the original no-launch root cause). FNV-1a is a correct
+/// hash for unordered containers; exact libc++ values are not observable.
+#[cfg(target_os = "android")]
+#[export_name = "_ZNSt6__ndk113__hash_memoryEPKvm"]
+pub extern "C" fn falcon_hash_memory(ptr: *const u8, len: usize) -> usize {
+    let mut h: usize = 0xcbf29ce484222325usize;
+    if !ptr.is_null() {
+        for i in 0..len {
+            h ^= unsafe { *ptr.add(i) } as usize;
+            h = h.wrapping_mul(0x100000001b3usize);
+        }
+    }
+    h
+}
+
 use data::{Channel, Download, Match, Source, Title, Track};
 use serde_json::{json, Value};
 use slint::{Color, Image, ModelRc, SharedPixelBuffer, Timer, TimerMode, VecModel};
