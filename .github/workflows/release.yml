@@ -55,9 +55,15 @@ jobs:
           FALCON_GEMINI_KEY: ${{ secrets.FALCON_GEMINI_KEY || secrets.LUXO_GEMINI_KEY }}
           FALCON_SIMKL_KEY: ${{ secrets.SIMKL_CLIENT_ID }}
           FALCON_MDBLIST_KEY: ${{ secrets.FALCON_MDBLIST_KEY || secrets.MDBLIST_API_KEY }}
+          FALCON_SIGNING_KEYSTORE_B64: ${{ secrets.FALCON_SIGNING_KEYSTORE_B64 }}
+          FALCON_SIGNING_PASSWORD: ${{ secrets.FALCON_SIGNING_PASSWORD }}
         run: |
           for v in FALCON_GEMINI_KEY FALCON_SIMKL_KEY FALCON_MDBLIST_KEY; do if [ -n "${!v}" ]; then echo "$v secret present"; else echo "$v secret missing"; fi; done
           chmod +x scripts/build-apk.sh
+          TAG="${{ inputs.tag }}"; VER="${TAG#v}"
+          IFS=. read -r MA MI PA <<< "$VER"
+          export FALCON_VERSION_NAME="$VER" FALCON_VERSION_CODE=$((MA*10000+MI*100+PA))
+          echo "version $FALCON_VERSION_NAME code $FALCON_VERSION_CODE"
           scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
       - name: Publish release asset
         env:
