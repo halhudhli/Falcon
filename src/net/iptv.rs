@@ -10,6 +10,7 @@ pub fn parse_m3u(text: &str) -> Vec<Channel> {
     let mut name = String::new();
     let mut logo = String::new();
     let mut group = String::new();
+    let mut epg_id = String::new();
     let mut headers: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
         let line = line.trim();
@@ -22,6 +23,7 @@ pub fn parse_m3u(text: &str) -> Vec<Channel> {
                 .to_string();
             logo = attr(rest, "tvg-logo");
             group = attr(rest, "group-title");
+            epg_id = attr(rest, "tvg-id");
             headers.clear();
         } else if let Some(rest) = line.strip_prefix("#EXTVLCOPT:") {
             if let Some((k, v)) = rest.split_once('=') {
@@ -34,6 +36,8 @@ pub fn parse_m3u(text: &str) -> Vec<Channel> {
             }
         } else if line.starts_with("http") && !name.is_empty() {
             out.push(Channel {
+                epg_id: std::mem::take(&mut epg_id),
+                now: String::new(),
                 name: std::mem::take(&mut name),
                 logo: std::mem::take(&mut logo),
                 url: line.to_string(),
@@ -86,6 +90,8 @@ pub fn xtream_live(spec: &str) -> Result<Vec<Channel>, String> {
             .or_else(|| row["stream_id"].as_str().map(|s| s.to_string())).unwrap_or_default();
         if id.is_empty() { continue; }
         out.push(Channel {
+            epg_id: row["epg_channel_id"].as_str().unwrap_or("").to_string(),
+            now: String::new(),
             name: row["name"].as_str().unwrap_or("").to_string(),
             logo: row["stream_icon"].as_str().unwrap_or("").to_string(),
             url: format!("{base}/live/{user}/{pass}/{id}.m3u8"),
@@ -95,7 +101,54 @@ pub fn xtream_live(spec: &str) -> Result<Vec<Channel>, String> {
         if out.len() >= 600 { break; }
     }
     if out.is_empty() { return Err("لا قنوات Xtream".to_string()); }
+    let epg = xmltv_now(&format!("{base}/xmltv.php?username={user}&password={pass}"));
+    if !epg.is_empty() {
+        for ch in &mut out {
+            if let Some(t) = epg.get(&ch.epg_id) { ch.now = t.clone(); }
+        }
+    }
     Ok(out)
+}
+
+/// XMLTV now/next titles keyed by channel id. Times are UTC
+/// "YYYYMMDDHHMMSS +0000"; compared against current UTC.
+pub fn xmltv_now(url: &str) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(text) = get_text(url) else { return out };
+    let now = chrono_utc_now();
+    for chunk in text.split("<programme ").skip(1) {
+        let Some(end) = chunk.find("</programme>") else { continue };
+        let prog = &chunk[..end];
+        let start = attr(prog, "start");
+        let stop = attr(prog, "stop");
+        let channel = attr(prog, "channel");
+        if channel.is_empty() || start.len() < 14 || stop.len() < 14 { continue; }
+        if start[..14].to_string() <= now && now < stop[..14].to_string() {
+            if let Some(t) = prog.split("<title").nth(1).and_then(|r| r.split('>').nth(1)).and_then(|r| r.split('<').next()) {
+                out.entry(channel).or_insert_with(|| t.trim().to_string());
+            }
+        }
+        if out.len() >= 2000 { break; }
+    }
+    out
+}
+
+fn chrono_utc_now() -> String {
+    // days-from-epoch civil conversion, no chrono dependency
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    let (h, mi, sec) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}{m:02}{d:02}{h:02}{mi:02}{sec:02}")
 }
 
 pub fn playlist_url(url: &str) -> Result<Vec<Channel>, String> {

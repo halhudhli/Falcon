@@ -600,7 +600,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
             for ch in &channels {
                 model.push(UiChannel {
                     name: ch.name.clone().into(),
-                    now: ch.group.clone().into(),
+                    now: if ch.now.is_empty() { ch.group.clone() } else { format!("الآن: {}", ch.now) }.into(),
                     logo: Image::default(),
                 });
             }
@@ -640,7 +640,7 @@ fn render_channels(st: &Shared, weak: &Weak<AppWindow>, query: &str) {
         let model: Rc<VecModel<UiChannel>> = Rc::new(VecModel::default());
         for &i in &visible {
             let ch = &channels[i];
-            model.push(UiChannel { name: ch.name.clone().into(), now: ch.group.clone().into(), logo: Image::default() });
+            model.push(UiChannel { name: ch.name.clone().into(), now: if ch.now.is_empty() { ch.group.clone() } else { format!("الآن: {}", ch.now) }.into(), logo: Image::default() });
         }
         ui.set_channels(ModelRc::from(model.clone()));
         CHANNELS_MODEL.with(|m| *m.borrow_mut() = Some(model));

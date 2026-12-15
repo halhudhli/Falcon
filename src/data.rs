@@ -66,6 +66,8 @@ pub struct Source {
 #[derive(Clone, Debug, Default)]
 pub struct Channel {
     pub name: String,
+    pub epg_id: String,
+    pub now: String,
     pub logo: String,
     pub url: String,
     pub group: String,
