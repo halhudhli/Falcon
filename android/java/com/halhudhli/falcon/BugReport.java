@@ -66,7 +66,7 @@ public final class BugReport {
             send.setType(uri != null ? "image/png" : "text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, "Falcon bug report");
             send.putExtra(Intent.EXTRA_TEXT,
-                    Falcon on " + Build.MANUFACTURER + " " + Build.MODEL
+                    "Falcon on " + Build.MANUFACTURER + " " + Build.MODEL
                             + ", Android " + Build.VERSION.RELEASE);
             if (uri != null) {
                 send.putExtra(Intent.EXTRA_STREAM, uri);
