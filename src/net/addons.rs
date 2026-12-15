@@ -241,6 +241,9 @@ pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
                 let season = vid["season"].as_i64().unwrap_or(0);
                 let episode = vid["episode"].as_i64().unwrap_or(0);
                 let name = vid["title"].as_str().or_else(|| vid["name"].as_str()).unwrap_or("");
+                let released = vid["released"].as_str().unwrap_or("").chars().take(10).collect::<String>();
+                let name = if released.is_empty() { name.to_string() } else { format!("{name} · {released}") };
+                let name = name.as_str();
                 let label = if season > 0 {
                     format!("الموسم {season} · الحلقة {episode}")
                 } else {
