@@ -24,6 +24,10 @@ export "AR_$(echo "$TARGET" | tr '-' '_')=$LLVM/llvm-ar"
 export "CFLAGS_$(echo "$TARGET" | tr '-' '_')=--sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 
 cd "$APP"
+# Link libc++_shared explicitly so it lands in DT_NEEDED; bundling the .so
+# alone is not enough, the loader never loads an unreferenced library and
+# std::__ndk1 symbols stay missing at dlopen.
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-lc++_shared"
 cargo build --release --target "$TARGET" --lib
 
 mkdir -p "$OUT/classes" "$OUT/dex"
