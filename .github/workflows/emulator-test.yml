@@ -64,7 +64,9 @@ jobs:
           scripts/fetch-fonts.sh
 
       - name: Rust unit tests (parsers, ranking, cache, scheduler)
-        run: cargo test --lib
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev
+          cargo test --lib
 
       - name: Live addon protocol gate (public addons)
         run: python3 scripts/test-addon-protocol.py
