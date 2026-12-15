@@ -332,7 +332,7 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         if s.real_catalogue {
             "كتالوج TMDB بالعربية أولًا".into()
         } else {
-            "بيانات تجريبية موسومة حتى يُدخل مفتاح TMDB أو يُربط الحساب".into()
+            "بيانات تجريبية موسومة حتى يُضاف مفتاح TMDB من الإعدادات داخل التطبيق".into()
         },
     );
     let row = |title: &str, items: Vec<Item>| RowData {
@@ -851,7 +851,7 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
         if imdb.is_empty() {
             spawn_ui(weak, move |ui| {
                 ui.set_busy(false);
-                ui.set_status("لا معرّف IMDb لهذا العمل بعد — يُدخل مفتاح TMDB ليُجلب تلقائيًا.".into());
+                ui.set_status("لا معرّف IMDb لهذا العمل بعد — يُضاف مفتاح TMDB من الإعدادات داخل التطبيق ليُجلب تلقائيًا.".into());
             });
             return;
         }
@@ -1147,7 +1147,6 @@ fn run_app() {
         // Build-time keys (CI secrets) fill only empty slots; manual entry wins.
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
         for (slot, baked) in [
-            ("tmdb", env!("FALCON_TMDB_KEY")),
             ("gemini", env!("FALCON_GEMINI_KEY")),
             ("simkl", env!("FALCON_SIMKL_KEY")),
             ("mdblist", env!("FALCON_MDBLIST_KEY")),
@@ -1441,7 +1440,7 @@ fn run_app() {
                 .map(|t| to_item(&s, t))
                 .collect();
             ui.set_status(format!("{} نتيجة في الكتالوج الحالي{}", found.len(),
-                if key.is_empty() { " — يُدخل مفتاح TMDB للبحث العالمي" } else { "" }).into());
+                if key.is_empty() { " — يُضاف مفتاح TMDB من الإعدادات داخل التطبيق للبحث العالمي" } else { "" }).into());
             ui.set_search_items(model(found));
         });
     }
@@ -1550,7 +1549,7 @@ fn run_app() {
                     };
                     if let Some((name, role)) = actor {
                         ui.set_actor_name(name.into());
-                        ui.set_actor_sub(format!("بدور {role} — تُعرض الأعمال من الكتالوج الحالي، وتُوسَّع بمفتاح TMDB.").into());
+                        ui.set_actor_sub(format!("بدور {role} — تُعرض الأعمال من الكتالوج الحالي، وتُوسَّع بمفتاح TMDB المضاف من الإعدادات.").into());
                         ui.set_page(22);
                     }
                 }
