@@ -372,6 +372,7 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
         if let Some(ui) = weak2.upgrade() {
             ui.set_t_name(t2.name.clone().into());
             ui.set_t_in_library(lock(&st_img).library.iter().any(|x| x.id == t2.id && x.typ == t2.typ));
+            ui.set_t_watched(lock(&st_img).watched.contains(&format!("{}:{}", t2.typ, t2.id)));
             ui.set_t_meta(t2.meta_line().into());
             ui.set_t_overview(t2.overview.clone().into());
             ui.set_episodes(ModelRc::from(Rc::new(VecModel::<UiEpisode>::default())));
@@ -942,6 +943,29 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_mark_watched(move || {
+            let (title, sess) = {
+                let mut s = lock(&st);
+                let Some(t) = s.current.clone() else { return };
+                s.watched.insert(format!("{}:{}", t.typ, t.id));
+                s.log("marked watched");
+                (t, s.session.clone())
+            };
+            if let Some(ui) = weak.upgrade() { ui.set_t_watched(true); }
+            if let Some(sess) = sess {
+                let pool = lock(&st).pools.net.clone();
+                let st2 = st.clone();
+                pool.submit(move || {
+                    if let Err(e) = nuvio::watched_push(&sess, &title.id, &title.typ) {
+                        lock(&st2).log(format!("watched sync failed: {e}"));
+                    }
+                });
+            }
+        });
+    }
     {
         let st = st.clone();
         let weak = weak.clone();

@@ -205,3 +205,10 @@ fn chrono_now_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
+
+pub fn watched_push(s: &Session, id: &str, typ: &str) -> Result<(), String> {
+    rpc(s, "sync_push_watched_items", json!({"p_profile_id": 1, "p_items": [{
+        "content_id": id, "content_type": typ,
+    }]}))?;
+    Ok(())
+}

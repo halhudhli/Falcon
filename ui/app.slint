@@ -39,6 +39,7 @@ export component AppWindow inherits Window {
 
     in property <string> t-name: "";
     in property <bool> t-in-library: false;
+    in property <bool> t-watched: false;
     in property <string> t-meta: "";
     in property <string> t-overview: "";
     in property <image> t-backdrop;
@@ -64,6 +65,7 @@ export component AppWindow inherits Window {
     callback search(string);
     callback play-best();
     callback toggle-library();
+    callback mark-watched();
     callback add-playlist(string);
     callback search-channels(string);
     callback play-source(int);
@@ -509,6 +511,12 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: end;
                     spacing: 16px;
+                    GoldButton {
+                        width: 260px;
+                        height: 72px;
+                        text: root.t-watched ? Str.watched : Str.mark-watched;
+                        clicked => { root.mark-watched(); }
+                    }
                     GoldButton {
                         width: 300px;
                         height: 72px;
