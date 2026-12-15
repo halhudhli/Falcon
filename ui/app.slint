@@ -24,6 +24,7 @@ export component AppWindow inherits Window {
     in-out property <string> pass-text: "";
     in-out property <string> playlist-url: "";
     in-out property <string> channel-query: "";
+    in-out property <string> addon-url: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -68,6 +69,7 @@ export component AppWindow inherits Window {
     callback mark-watched();
     callback add-playlist(string);
     callback search-channels(string);
+    callback add-addon(string);
     callback play-source(int);
     callback open-episode(string);
     callback play-channel(int);
@@ -778,6 +780,22 @@ export component AppWindow inherits Window {
                 TouchArea { clicked => { root.nav(9); } }
             }
             SectionTitle { text: "الإضافات"; }
+            HorizontalLayout {
+                spacing: 14px;
+                GoldButton {
+                    width: 240px;
+                    height: 60px;
+                    text: "إضافة يدوية";
+                    clicked => { root.add-addon(root.addon-url); }
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 60px;
+                    placeholder-text: "رابط manifest إضافة Stremio…";
+                    text <=> root.addon-url;
+                    accepted => { root.add-addon(root.addon-url); }
+                }
+            }
             for a in root.addon-rows: Rectangle {
                 height: 72px;
                 border-radius: 14px;

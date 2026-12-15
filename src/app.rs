@@ -202,7 +202,11 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
         let mut note = String::new();
         if let Some(mut sess) = session {
             match nuvio::addon_urls(&sess) {
-                Ok(urls) => {
+                Ok(mut urls) => {
+                    for u in lock(&st2).keys.get("manual_addons").cloned().unwrap_or_default().lines() {
+                        let u = u.trim().to_string();
+                        if u.starts_with("http") && !urls.contains(&u) { urls.push(u); }
+                    }
                     let fetched = parallel_map(urls, 6, |u| addons::fetch_manifest(&u));
                     let mut ok = Vec::new();
                     let mut failed = Vec::new();
@@ -943,6 +947,29 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_add_addon(move |url| {
+            let mut url = url.trim().to_string();
+            if url.starts_with("stremio://") { url = format!("https://{}", &url[10..]); }
+            if !url.starts_with("http") {
+                toast(&weak, "يُلصق رابط إضافة يبدأ بـ http");
+                return;
+            }
+            if !url.contains("manifest.json") { url = format!("{}/manifest.json", url.trim_end_matches('/')); }
+            {
+                let mut s = lock(&st);
+                let existing = s.keys.get("manual_addons").cloned().unwrap_or_default();
+                if !existing.lines().any(|l| l.trim() == url) {
+                    s.keys.insert("manual_addons".to_string(), format!("{existing}\n{url}"));
+                    s.persist();
+                }
+                s.log("manual addon saved");
+            }
+            refresh_account(&st, &weak);
+        });
+    }
     {
         let st = st.clone();
         let weak = weak.clone();
