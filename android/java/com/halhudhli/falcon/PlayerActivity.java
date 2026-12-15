@@ -18,6 +18,8 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.Locale;
 
 import is.xyz.mpv.BaseMPVView;
@@ -135,8 +137,19 @@ public class PlayerActivity extends Activity {
             config.mkdirs();
             //noinspection ResultOfMethodCallIgnored
             cache.mkdirs();
+            File ca = new File(config, "cacert.pem");
+            try (InputStream in = getAssets().open("cacert.pem");
+                 FileOutputStream out = new FileOutputStream(ca)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (Throwable ignored) {
+            }
             mpvView.initialize(config.getAbsolutePath(), cache.getAbsolutePath());
             MPV mpv = mpvView.getMpv();
+            if (ca.exists()) mpv.setOptionString("tls-ca-file", ca.getAbsolutePath());
+            mpv.addLogObserver((prefix, level, text) ->
+                    Log.i(TAG, "mpv[" + prefix + "] " + text.trim()));
             mpv.addObserver(new MPV.EventObserver() {
                 @Override public void eventProperty(String property) {}
                 @Override public void eventProperty(String property, long value) {}
