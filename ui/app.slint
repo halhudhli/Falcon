@@ -371,7 +371,7 @@ export component AppWindow inherits Window {
     in property <bool> offline: false;
     in property <string> profile-name: "";
     in property <string> pin-dots: "";
-    in property <string> sample-note: "بيانات تجريبية موسومة حتى يُربط الحساب أو المفتاح";
+    in property <string> sample-note: "لا كتالوج بعد — يُسجَّل الدخول إلى Nuvio أو يُضاف مفتاح TMDB";
 
     in property <[RowData]> home-rows;
     in property <[Item]> grid-items;
@@ -479,7 +479,7 @@ export component AppWindow inherits Window {
                 Field { label: "البريد الإلكتروني"; value <=> root.login-email; placeholder: "name@example.com"; }
                 Field { label: "كلمة المرور"; value <=> root.login-pass; secret: true; }
                 Btn { label: root.busy ? "يُسجَّل الدخول…" : "تسجيل الدخول"; primary: true; clicked => { root.action("login"); } }
-                Btn { label: "المتابعة بالوضع التجريبي"; clicked => { root.action("demo"); } }
+                Btn { label: "المتابعة دون حساب — مباشر ورياضة ويوتيوب"; clicked => { root.action("guest"); } }
                 if root.status != "": Text { text: root.status; color: Theme.bad; font-size: 15px; wrap: word-wrap; }
             }
             Rectangle {
@@ -509,7 +509,7 @@ export component AppWindow inherits Window {
                         alignment: center; spacing: 14px;
                         HorizontalLayout { alignment: center; FalconEye { size: 72px; } }
                         Text { text: name; color: Theme.ivory; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
-                        Text { text: i == 3 ? "ملف أطفال" : "محمي برمز"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
+                        Text { text: "ملف Nuvio الأساسي · محمي برمز"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
                     }
                     TouchArea { clicked => { root.profile-pick(i); } }
                 }
@@ -697,11 +697,14 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if root.home-rows.length == 0: HorizontalLayout {
-                            spacing: 14px;
-                            for i in [0,1,2,3,4,5,6]: Rectangle {
-                                width: 136px; height: 204px; border-radius: Theme.radius;
-                                background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                        if root.home-rows.length == 0: Rectangle {
+                            border-radius: Theme.radius; background: Theme.panel;
+                            border-width: 1px; border-color: Theme.line;
+                            VerticalLayout {
+                                padding: 28px; spacing: 10px;
+                                Text { text: root.busy ? "يُسحب فعليًا من إضافات Nuvio…" : "لا كتالوج مسحوب بعد"; color: Theme.ivory; font-size: 24px; font-weight: 800; }
+                                Text { text: "يُسجَّل الدخول إلى Nuvio لتظهر كتالوجات إضافات الحساب هنا، أو يُضاف مفتاح TMDB من الإعدادات. لا بيانات تجريبية في Falcon."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                                Btn { label: "تسجيل الدخول إلى Nuvio"; primary: true; width: 320px; clicked => { root.nav(1); } }
                             }
                         }
                         for row in root.home-rows: VerticalLayout {
