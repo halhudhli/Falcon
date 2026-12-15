@@ -91,6 +91,7 @@ component NavIcon inherits Rectangle {
     if root.kind == 15: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 M12 3 L12 6 M12 18 L12 21 M3 12 L6 12 M18 12 L21 12 M5 5 L7 7 M17 17 L19 19 M19 5 L17 7 M7 17 L5 19"; }
     if root.kind == 16: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 12 L8 12 L10 6 L14 18 L16 12 L20 12"; }
     if root.kind == 17: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M12 10 A2 2 0 1 0 12 14 A2 2 0 1 0 12 10 M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3"; }
+    if root.kind == 18: Path { width: 20px; height: 20px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24; stroke: root.tint; stroke-width: 1.8px; fill: transparent; commands: "M4 4 L10 4 L10 10 L4 10 Z M14 4 L20 4 L20 10 L14 10 Z M4 14 L10 14 L10 20 L4 20 Z M14 14 L20 14 L20 20 L14 20 Z"; }
 }
 
 component FeatherBar inherits Rectangle {
@@ -225,6 +226,7 @@ export component AppWindow inherits Window {
     preferred-width: 1280px; preferred-height: 800px;
 
     in-out property <int> page: 0;
+    property <bool> more-active: page == 28 || page == 5 || page == 6 || page == 7 || page == 14 || page == 15 || page == 16 || page == 17 || page == 18 || page == 20 || page == 24 || page == 21 || page == 25 || page == 26 || page == 27;
     in-out property <int> chapter: 0;
     in-out property <int> focused-id: -1;
     in property <string> status: "";
@@ -843,6 +845,30 @@ export component AppWindow inherits Window {
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
                     }
 
+                    // ===== more (secondary destinations) =====
+                    if root.page == 28: VerticalLayout {
+                        spacing: 16px;
+                        SectionTitle { title: "المزيد"; sub: "كل الوجهات الأخرى في مكان واحد"; }
+                        for row in [
+                            [{p: 5, k: 1, t: "أفلام"}, {p: 6, k: 2, t: "مسلسلات"}, {p: 7, k: 3, t: "أنمي"}, {p: 14, k: 6, t: "رياضة"}],
+                            [{p: 15, k: 7, t: "موسيقى"}, {p: 16, k: 8, t: "يوتيوب"}, {p: 17, k: 9, t: "ملفاتي"}, {p: 18, k: 10, t: "تنزيلات"}],
+                            [{p: 20, k: 12, t: "القادم"}, {p: 24, k: 13, t: "العائلة"}, {p: 21, k: 14, t: "ملفي"}, {p: 25, k: 15, t: "إعدادات"}],
+                            [{p: 26, k: 16, t: "تشخيص"}, {p: 27, k: 17, t: "حول"}],
+                        ]: HorizontalLayout {
+                            spacing: 14px; alignment: start;
+                            for item in row: Rectangle {
+                                width: 210px; height: 104px; border-radius: 18px;
+                                background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                                VerticalLayout {
+                                    alignment: center; spacing: 8px;
+                                    HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: Theme.gold2; } }
+                                    Text { text: item.t; color: Theme.ivory; font-size: 18px; font-weight: 700; horizontal-alignment: center; }
+                                }
+                                TouchArea { clicked => { root.nav(item.p); } }
+                            }
+                        }
+                    }
+
                     // ===== about =====
                     if root.page == 27: VerticalLayout {
                         spacing: 14px;
@@ -868,34 +894,35 @@ export component AppWindow inherits Window {
             }
         }
 
-        // nav rail (right)
+        // floating nav capsule (right): five destinations only,
+        // the active one expands and shows its name
         Rectangle {
-            width: 132px; background: #0e0e12;
-            Rectangle { x: 0; width: 1px; height: parent.height; background: Theme.line; }
-            VerticalLayout {
-                padding: 10px; spacing: 3px; alignment: start;
-                Text { text: "Falcon"; color: Theme.gold; font-size: 20px; font-weight: 800; horizontal-alignment: center; }
-                for item in [
-                    {p: 4, k: 0, t: "الرئيسية"}, {p: 5, k: 1, t: "أفلام"},
-                    {p: 6, k: 2, t: "مسلسلات"}, {p: 7, k: 3, t: "أنمي"},
-                    {p: 8, k: 4, t: "اكتشاف"}, {p: 13, k: 5, t: "مباشر"},
-                    {p: 14, k: 6, t: "رياضة"}, {p: 15, k: 7, t: "موسيقى"},
-                    {p: 16, k: 8, t: "يوتيوب"}, {p: 17, k: 9, t: "ملفاتي"},
-                    {p: 18, k: 10, t: "تنزيلات"}, {p: 19, k: 11, t: "مكتبتي"},
-                    {p: 20, k: 12, t: "القادم"}, {p: 24, k: 13, t: "العائلة"},
-                    {p: 21, k: 14, t: "ملفي"}, {p: 25, k: 15, t: "إعدادات"},
-                    {p: 26, k: 16, t: "تشخيص"}, {p: 27, k: 17, t: "حول"},
-                ]: Rectangle {
-                    height: 38px; border-radius: 19px;
-                    background: root.page == item.p ? Theme.gold : transparent;
-                    border-width: root.page == item.p ? 1px : 0px;
-                    border-color: Theme.gold;
-                    HorizontalLayout {
-                        alignment: center; spacing: 6px;
-                        NavIcon { kind: item.k; tint: root.page == item.p ? #141005 : Theme.gold2; }
-                        Text { text: item.t; color: root.page == item.p ? #141005 : Theme.ivory; font-size: 14px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
+            width: 104px; background: transparent;
+            Rectangle {
+                x: 10px; y: (parent.height - self.height) / 2;
+                width: 84px; height: 430px; border-radius: 42px;
+                background: #101016e6; border-width: 1px; border-color: Theme.line;
+                VerticalLayout {
+                    padding: 12px; spacing: 8px; alignment: center;
+                    Text { text: "Falcon"; color: Theme.gold; font-size: 13px; font-weight: 800; horizontal-alignment: center; }
+                    for item in [
+                        {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
+                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
+                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
+                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
+                        {p: 28, k: 18, t: "المزيد", a: root.more-active},
+                    ]: Rectangle {
+                        height: item.a ? 72px : 52px; border-radius: 26px;
+                        background: item.a ? Theme.gold : transparent;
+                        animate height { duration: 200ms; easing: ease-out; }
+                        animate background { duration: 160ms; }
+                        VerticalLayout {
+                            alignment: center; spacing: 3px;
+                            HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: item.a ? #141005 : Theme.gold2; } }
+                            if item.a: Text { text: item.t; color: #141005; font-size: 13px; font-weight: 800; horizontal-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.nav(item.p); } }
                     }
-                    TouchArea { clicked => { root.nav(item.p); } }
                 }
             }
         }
