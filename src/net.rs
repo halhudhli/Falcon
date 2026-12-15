@@ -456,6 +456,25 @@ pub fn youtube_trending(key: &str) -> Result<Vec<(String, String, String)>, Stri
     Ok(out)
 }
 
+// ---------------- Trakt / Simkl device linking ----------------
+pub fn trakt_device_code(client_id: &str) -> Result<(String, String), String> {
+    let mut r = agent().post("https://auth.trakt.tv/oauth/device/code")
+        .send_json(json!({"client_id": client_id})).map_err(|e| e.to_string())?;
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    Ok((v["user_code"].as_str().unwrap_or("").into(),
+        v["verification_url"].as_str().unwrap_or("https://trakt.tv/activate").into()))
+}
+
+pub fn simkl_device_code(client_id: &str) -> Result<(String, String), String> {
+    let mut r = agent().post("https://api.simkl.com/oauth2/device")
+        .send_json(json!({"client_id": client_id, "scope": "media:read media:write"}))
+        .map_err(|e| e.to_string())?;
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    Ok((v["user_code"].as_str().unwrap_or("").into(),
+        v["verification_uri_complete"].as_str()
+            .or_else(|| v["verification_uri"].as_str()).unwrap_or("https://simkl.com/pin").into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
