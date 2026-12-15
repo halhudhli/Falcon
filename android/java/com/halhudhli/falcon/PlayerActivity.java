@@ -44,6 +44,8 @@ public class PlayerActivity extends Activity {
     private String url = "";
     private double[][] segments = new double[0][];
     private String title = "Falcon";
+    private String headers = "";
+    private String subtitles = "";
 
     /** SurfaceView backed by libmpv; options set before native init. */
     public static class FalconMpvView extends BaseMPVView {
@@ -258,6 +260,10 @@ public class PlayerActivity extends Activity {
             Log.i(TAG, "sponsorblock segments=" + segments.length);
         }
         title = getIntent().getStringExtra("title");
+        headers = getIntent().getStringExtra("headers");
+        subtitles = getIntent().getStringExtra("subtitles");
+        if (headers == null) headers = "";
+        if (subtitles == null) subtitles = "";
         boolean audioOnly = getIntent().getBooleanExtra("audio", false);
         if (url == null) url = "";
         if (title == null) title = "Falcon";
@@ -356,8 +362,24 @@ public class PlayerActivity extends Activity {
                     }
                 }
             });
+            if (!headers.isEmpty()) {
+                mpv.setOptionString("http-header-fields", headers.replace("\n", ","));
+                Log.i(TAG, "addon stream headers applied");
+            }
             mpvAlive = true;
             mpvView.playFile(url);
+            if (!subtitles.isEmpty()) {
+                final String[] subs = subtitles.split("\n");
+                new Thread(() -> {
+                    try { Thread.sleep(2500); } catch (InterruptedException ignored) {}
+                    for (String sub : subs) {
+                        if (!sub.trim().isEmpty() && mpvAlive && mpvView != null) {
+                            mpvView.getMpv().command(new String[]{"sub-add", sub.trim(), "auto"});
+                        }
+                    }
+                    Log.i(TAG, "addon subtitles added=" + subs.length);
+                }, "falcon-subs").start();
+            }
             Log.i(TAG, "libmpv started hwdec=mediacodec-copy");
             root.setOnClickListener(v -> {
                 if (!mpvAlive || mpvView == null) return;
