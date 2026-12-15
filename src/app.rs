@@ -638,7 +638,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     let weak3 = weak2.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak3.upgrade() {
-                            ui.set_password(SharedString::default());
+                            ui.set_pass_text(SharedString::default());
                             ui.set_page(1);
                         }
                     });
