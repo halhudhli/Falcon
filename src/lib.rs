@@ -1796,7 +1796,20 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 let q = if cmd == "companion-search" {
                     format!("اقترح أعمالًا تناسب هذا الوصف، بالعربية وباختصار: {}", ui.get_search_text())
                 } else {
-                    format!("أجب بالعربية الفصحى وباختصار دون حرق للأحداث: {}", ui.get_companion_text())
+                    // On the title/player pages the assistant knows the current
+                    // work and answers in its context, like Mawj's companion.
+                    let ctx = {
+                        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                        find_title(&s, s.selected).map(|t| {
+                            format!("العمل الحالي: {} ({})، الأنواع: {}، التقييم: {:.1}. القصة: {}", t.name, t.year, t.genres, t.rating, t.story)
+                        }).unwrap_or_default()
+                    };
+                    let page = ui.get_page();
+                    if (page == 9 || page == 12) && !ctx.is_empty() {
+                        format!("أنت مساعد Falcon. {ctx}\nأجب عن سؤال المستخدم عن هذا العمل تحديدًا، بالعربية الفصحى وباختصار ودون حرق للأحداث: {}", ui.get_companion_text())
+                    } else {
+                        format!("أجب بالعربية الفصحى وباختصار دون حرق للأحداث: {}", ui.get_companion_text())
+                    }
                 };
                 ui.set_busy(true);
                 let weak2 = ui.as_weak();
