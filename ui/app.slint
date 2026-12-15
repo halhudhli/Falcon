@@ -14,18 +14,29 @@ export struct Line {
 export struct Toggle { key: string, title: string, sub: string, on: bool }
 
 global Theme {
-    // Al-Majtham wa al-Diwan: warm ledger ink, ivory paper text, gold signature.
-    out property <color> bg: #0d0c0a;
-    out property <color> panel: #171410;
-    out property <color> panel2: #221c15;
-    out property <color> gold: #d4af37;
-    out property <color> gold2: #e9cf7a;
-    out property <color> ivory: #f4eee1;
-    out property <color> muted: #b3a893;
-    out property <color> line: #3a3226;
+    // Five kept identities, chosen in Settings and persisted:
+    // 0 Al-Majtham wa al-Diwan, 1 Al-Inqidad (the stoop), 2 Al-Burqa (the hood),
+    // 3 Sama Maqluba (inverted sky), 4 Khuyut Mashduda (taut strings).
+    in-out property <int> identity: 0;
+    out property <color> bg: identity == 0 ? #0d0c0a : identity == 1 ? #090d13 : identity == 2 ? #160f0a : identity == 3 ? #dcebe8 : #0a0f22;
+    out property <color> panel: identity == 0 ? #171410 : identity == 1 ? #111927 : identity == 2 ? #241811 : identity == 3 ? #f4f1e6 : #121a38;
+    out property <color> panel2: identity == 0 ? #221c15 : identity == 1 ? #1a2638 : identity == 2 ? #332216 : identity == 3 ? #ffffff : #1b2852;
+    out property <color> gold: identity == 0 ? #d4af37 : identity == 1 ? #ff5a36 : identity == 2 ? #c98a4b : identity == 3 ? #0e6b6e : #37d0c4;
+    out property <color> gold2: identity == 0 ? #e9cf7a : identity == 1 ? #ffb03a : identity == 2 ? #e8c48a : identity == 3 ? #b4552d : #f2c14e;
+    out property <color> ivory: identity == 3 ? #14252b : identity == 1 ? #eef4ff : identity == 2 ? #f3e6d3 : identity == 4 ? #edf2ff : #f4eee1;
+    out property <color> muted: identity == 0 ? #b3a893 : identity == 1 ? #9db0c6 : identity == 2 ? #bfa58c : identity == 3 ? #5d7377 : #a8b6dd;
+    out property <color> line: identity == 0 ? #3a3226 : identity == 1 ? #2b3d55 : identity == 2 ? #4a3421 : identity == 3 ? #b9cdc9 : #2c3d78;
+    out property <color> on-accent: identity == 3 ? #ffffff : identity == 1 ? #1a0d08 : #141005;
     out property <color> ok: #46a758;
     out property <color> bad: #e5484d;
     out property <color> live: #e5484d;
+    out property <length> radius: identity == 0 ? 4px : identity == 1 ? 0px : identity == 2 ? 20px : identity == 3 ? 26px : 2px;
+    out property <string> display: identity == 0 ? "Amiri" : identity == 1 ? "Noto Kufi Arabic" : identity == 2 ? "El Messiri" : identity == 3 ? "Readex Pro" : "Cairo";
+    out property <string> body: identity == 0 ? "IBM Plex Sans Arabic" : identity == 1 ? "Tajawal" : identity == 2 ? "Almarai" : identity == 3 ? "Rubik" : "Almarai";
+    // motion material per identity (Emil restraint, UI Moments physics):
+    // diwan ledger calm, stoop fast dive, burqa viscous, sky float, strings taut snap
+    out property <duration> press-ms: identity == 1 ? 70ms : identity == 2 ? 160ms : identity == 3 ? 180ms : identity == 4 ? 80ms : 90ms;
+    out property <duration> focus-ms: identity == 1 ? 130ms : identity == 2 ? 240ms : identity == 3 ? 260ms : identity == 4 ? 150ms : 180ms;
 }
 
 // Falcon eye: abstract geometric mark, focus/rating identity. No emoji.
@@ -46,7 +57,7 @@ component FalconEye inherits Rectangle {
     Rectangle {
         width: parent.width * 0.12; height: parent.width * 0.12;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2; background: #141005;
+        border-radius: self.width / 2; background: Theme.on-accent;
     }
 }
 
@@ -56,22 +67,27 @@ component Btn inherits Rectangle {
     in property <bool> small: false;
     callback clicked;
     height: small ? 44px : 52px;
-    border-radius: 4px; clip: true;
+    border-radius: Theme.radius; clip: true;
     transform-scale: ta.pressed ? 0.97 : 1.0;
-    animate transform-scale { duration: 90ms; easing: ease-out; }
+    animate transform-scale { duration: Theme.press-ms; easing: ease-out; }
     background: primary ? (ta.pressed ? Theme.gold2 : Theme.gold) : (ta.pressed ? Theme.line : Theme.panel);
     border-width: 1px; border-color: primary ? Theme.gold : Theme.line;
     animate background { duration: 140ms; }
     Text {
-        text: label; color: primary ? #141005 : Theme.ivory;
+        text: label; color: primary ? Theme.on-accent : Theme.ivory;
         font-size: small ? 15px : 17px; font-weight: 700;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    // beak cut: diagonal notch on the forward (left in RTL) corner
-    Path {
-        x: 0px; y: 0px; width: 18px; height: 18px;
+    // identity ornament: beak cut / dive blade / hood eye / sky sun / string knot
+    if Theme.identity == 0 || Theme.identity == 1: Path {
+        x: 0px; y: 0px; width: Theme.identity == 1 ? 30px : 18px; height: Theme.identity == 1 ? 30px : 18px;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
         fill: Theme.bg; commands: "M0 0 L18 0 L0 18 Z";
+    }
+    if Theme.identity == 2 || Theme.identity == 3 || Theme.identity == 4: Rectangle {
+        x: 10px; y: (parent.height - 10px) / 2; width: 10px; height: 10px;
+        border-radius: Theme.identity == 4 ? 2px : 5px;
+        background: primary ? Theme.on-accent : Theme.gold;
     }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
@@ -80,13 +96,13 @@ component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
     callback clicked;
-    height: 40px; border-radius: 6px;
+    height: 40px; border-radius: Theme.radius;
     transform-scale: ta.pressed ? 0.97 : 1.0;
-    animate transform-scale { duration: 90ms; easing: ease-out; }
+    animate transform-scale { duration: Theme.press-ms; easing: ease-out; }
     background: active ? Theme.gold : (ta.pressed ? Theme.panel2 : Theme.panel);
     border-width: 1px; border-color: active ? Theme.gold : Theme.line;
     Text {
-        text: label; color: active ? #141005 : Theme.ivory; font-size: 15px;
+        text: label; color: active ? Theme.on-accent : Theme.ivory; font-size: 15px;
         horizontal-alignment: center; vertical-alignment: center;
     }
     ta := TouchArea { clicked => { root.clicked(); } }
@@ -95,7 +111,7 @@ component Chip inherits Rectangle {
 component Badge inherits Rectangle {
     in property <string> label;
     in property <color> tint: Theme.gold;
-    height: 24px; border-radius: 6px; background: #00000088;
+    height: 24px; border-radius: Theme.radius; background: #00000088;
     border-width: 1px; border-color: tint;
     Text {
         text: label; color: tint; font-size: 12px; font-weight: 700;
@@ -142,9 +158,9 @@ component PosterCard inherits Rectangle {
     in property <Item> item;
     in property <bool> focused: false;
     callback clicked;
-    width: 136px; height: 204px; border-radius: 4px; clip: true;
+    width: 136px; height: 204px; border-radius: Theme.radius; clip: true;
     transform-scale: focused ? 1.05 : (ta.pressed ? 0.97 : 1.0);
-    animate transform-scale { duration: 180ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    animate transform-scale { duration: Theme.focus-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     background: item.hue;
     border-width: focused ? 3px : 1px;
     border-color: focused ? Theme.gold : Theme.line;
@@ -172,13 +188,26 @@ component PosterCard inherits Rectangle {
     if item.progress > 0: FeatherBar {
         x: 10px; y: parent.height - 10px; width: parent.width - 20px; value: item.progress;
     }
-    // feather tip: gold diagonal cut at the top-forward corner
-    Path {
-        x: 0px; y: 0px; width: 26px; height: 26px;
+    // identity corner: feather tip / dive blade / hood slit / sky disc / knot
+    if Theme.identity == 0 || Theme.identity == 1: Path {
+        x: 0px; y: 0px; width: Theme.identity == 1 ? 44px : 26px; height: Theme.identity == 1 ? 44px : 26px;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 26; viewbox-height: 26;
         fill: focused ? Theme.gold : Theme.bg;
         commands: "M0 0 L26 0 L0 26 Z";
         animate fill { duration: 140ms; }
+    }
+    if Theme.identity == 2: Rectangle {
+        x: 14px; y: 14px; width: 52px; height: 12px; border-radius: 6px;
+        background: focused ? Theme.gold : #00000088;
+    }
+    if Theme.identity == 3: Rectangle {
+        x: 12px; y: 12px; width: 22px; height: 22px; border-radius: 11px;
+        background: focused ? Theme.gold2 : Theme.gold;
+    }
+    if Theme.identity == 4: Rectangle {
+        x: 12px; y: 0px; width: 3px; height: parent.height;
+        background: focused ? Theme.gold2 : Theme.gold;
+        Rectangle { x: -4px; y: 26px; width: 11px; height: 11px; border-radius: 3px; background: Theme.gold2; }
     }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
@@ -187,9 +216,14 @@ component SectionTitle inherits HorizontalLayout {
     in property <string> title;
     in property <string> sub: "";
     spacing: 12px; padding-top: 20px; padding-bottom: 10px;
-    Rectangle { width: 10px; height: 10px; y: 14px; background: Theme.gold; }
+    Rectangle {
+        width: Theme.identity == 2 ? 44px : Theme.identity == 4 ? 4px : 12px;
+        height: Theme.identity == 4 ? 44px : 12px; y: 14px;
+        border-radius: Theme.identity == 3 ? 6px : Theme.identity == 2 ? 6px : 0px;
+        background: Theme.gold;
+    }
     VerticalLayout {
-        Text { text: title; color: Theme.ivory; font-size: 30px; font-weight: 700; font-family: "Amiri"; }
+        Text { text: title; color: Theme.ivory; font-size: 30px; font-weight: 700; font-family: Theme.display; }
         if sub != "": Text { text: sub; color: Theme.muted; font-size: 14px; }
         Rectangle { height: 1px; background: Theme.line; }
     }
@@ -198,7 +232,7 @@ component SectionTitle inherits HorizontalLayout {
 component ListRow inherits Rectangle {
     in property <Line> line;
     callback clicked;
-    height: 72px; border-radius: 4px; clip: true;
+    height: 72px; border-radius: Theme.radius; clip: true;
     transform-scale: ta.pressed ? 0.995 : 1.0;
     animate transform-scale { duration: 110ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     background: ta.pressed ? Theme.panel2 : Theme.panel;
@@ -229,7 +263,7 @@ component Field inherits VerticalLayout {
     spacing: 6px;
     Text { text: label; color: Theme.muted; font-size: 14px; }
     Rectangle {
-        height: 50px; border-radius: 4px; background: Theme.panel;
+        height: 50px; border-radius: Theme.radius; background: Theme.panel;
         border-width: 1px; border-color: edit.has-focus ? Theme.gold : Theme.line;
         edit := LineEdit {
             x: 8px; width: parent.width - 16px; height: parent.height;
@@ -245,7 +279,7 @@ component ToggleRow inherits Rectangle {
     in property <bool> show: true;
     visible: show;
     callback flipped(string, bool);
-    height: show ? 68px : 0px; border-radius: 4px; background: Theme.panel;
+    height: show ? 68px : 0px; border-radius: Theme.radius; background: Theme.panel;
     border-width: 1px; border-color: Theme.line;
     HorizontalLayout {
         padding: 14px; spacing: 14px;
@@ -260,7 +294,7 @@ component ToggleRow inherits Rectangle {
             animate background { duration: 160ms; }
             Rectangle {
                 width: 26px; height: 26px; border-radius: 3px; y: 3px;
-                x: t.on ? 3px : 27px; background: t.on ? #141005 : Theme.ivory;
+                x: t.on ? 3px : 27px; background: t.on ? Theme.on-accent : Theme.ivory;
                 animate x { duration: 180ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
             }
         }
@@ -268,14 +302,43 @@ component ToggleRow inherits Rectangle {
     TouchArea { clicked => { root.flipped(t.key, !t.on); } }
 }
 
+component DestBtn inherits Rectangle {
+    in property <int> kind;
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> horizontal: false;
+    callback clicked;
+    border-radius: Theme.radius; clip: true;
+    transform-scale: active ? 1.0 : 0.98;
+    animate transform-scale { duration: Theme.focus-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    background: active ? Theme.gold : transparent;
+    animate background { duration: 160ms; }
+    if active && (Theme.identity == 0 || Theme.identity == 1): Path {
+        x: 0px; y: 0px; width: 16px; height: 16px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        fill: Theme.bg; commands: "M0 0 L16 0 L0 16 Z";
+    }
+    if Theme.identity == 4: Rectangle {
+        x: (parent.width - 11px) / 2; y: 4px; width: 11px; height: 11px;
+        border-radius: 3px; background: active ? Theme.on-accent : Theme.gold2;
+    }
+    VerticalLayout {
+        alignment: center; spacing: 3px;
+        HorizontalLayout { alignment: center; NavIcon { kind: root.kind; tint: root.active ? Theme.on-accent : Theme.gold2; } }
+        Text { text: root.label; color: root.active ? Theme.on-accent : Theme.ivory; font-size: 14px; font-weight: root.active ? 800 : 600; horizontal-alignment: center; }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
 export component AppWindow inherits Window {
     title: "Falcon";
     background: Theme.bg;
-    default-font-family: "IBM Plex Sans Arabic";
+    default-font-family: Theme.body;
     preferred-width: 1280px; preferred-height: 800px;
 
     in-out property <int> page: 0;
-    property <bool> settings-active: page == 25 || page == 26 || page == 27 || page == 15 || page == 16 || page == 17 || page == 18 || page == 21 || page == 29 || page == 30;
+    in-out property <int> identity <=> Theme.identity;
+    property <bool> settings-active: page == 28 || page == 25 || page == 26 || page == 27 || page == 15 || page == 16 || page == 17 || page == 18 || page == 21 || page == 29 || page == 30;
     in-out property <int> chapter: 0;
     in-out property <int> focused-id: -1;
     in property <string> status: "";
@@ -370,7 +433,7 @@ export component AppWindow inherits Window {
         VerticalLayout {
             alignment: center; spacing: 18px;
             HorizontalLayout { alignment: center; FalconEye { size: 110px; } }
-            Text { text: "Falcon"; color: Theme.gold; font-family: "Amiri"; font-size: 76px; font-weight: 800; horizontal-alignment: center; }
+            Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 76px; font-weight: 800; horizontal-alignment: center; }
             Text { text: "يُرى كل شيء من علٍ، ويُنقضّ على ما يستحق المشاهدة"; color: Theme.muted; font-size: 20px; horizontal-alignment: center; }
             FeatherBar { value: 0.7; width: 320px; x: (parent.width - 320px) / 2; }
         }
@@ -384,7 +447,7 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 alignment: center; spacing: 14px; width: 520px;
                 HorizontalLayout { spacing: 16px; FalconEye { size: 64px; } Text { text: "Falcon"; color: Theme.gold; font-size: 54px; font-weight: 800; vertical-alignment: center; } }
-                Text { text: "تسجيل الدخول إلى Nuvio"; color: Theme.ivory; font-family: "Amiri"; font-size: 38px; font-weight: 800; }
+                Text { text: "تسجيل الدخول إلى Nuvio"; color: Theme.ivory; font-family: Theme.display; font-size: 38px; font-weight: 800; }
                 Text { text: "تُجلب الإضافات والمزامنة من حساب Nuvio مباشرة. لا تُحفظ كلمة المرور، ويُحفظ رمز الجلسة على الجهاز فقط."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
                 Field { label: "البريد الإلكتروني"; value <=> root.login-email; placeholder: "name@example.com"; }
                 Field { label: "كلمة المرور"; value <=> root.login-pass; secret: true; }
@@ -409,7 +472,7 @@ export component AppWindow inherits Window {
         background: Theme.bg;
         VerticalLayout {
             alignment: center; spacing: 28px; padding: 56px;
-            Text { text: "اختيار الملف الشخصي"; color: Theme.ivory; font-family: "Amiri"; font-size: 44px; font-weight: 800; horizontal-alignment: center; }
+            Text { text: "اختيار الملف الشخصي"; color: Theme.ivory; font-family: Theme.display; font-size: 44px; font-weight: 800; horizontal-alignment: center; }
             HorizontalLayout {
                 alignment: center; spacing: 28px;
                 for name[i] in root.profiles: Rectangle {
@@ -438,7 +501,7 @@ export component AppWindow inherits Window {
             for row in [["1","2","3"],["4","5","6"],["7","8","9"],["⌫","0","إلغاء"]]: HorizontalLayout {
                 alignment: center; spacing: 16px;
                 for d in row: Rectangle {
-                    width: 96px; height: 72px; border-radius: 4px;
+                    width: 96px; height: 72px; border-radius: Theme.radius;
                     background: Theme.panel; border-width: 1px; border-color: Theme.line;
                     Text { text: d; color: Theme.ivory; font-size: 26px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { clicked => { root.pin-digit(d); } }
@@ -448,11 +511,38 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ---------- main shell ----------
-    if page >= 4: HorizontalLayout {
-        // content (left in RTL visual order, rail pinned right)
+    // ---------- main shell: content inset follows the identity's navigation ----------
+    if page >= 4: Rectangle {
+        background: Theme.bg;
+        // identity backdrop geometry behind every page
+        if Theme.identity == 1: Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
+            stroke: Theme.line; stroke-width: 2px; fill: transparent;
+            commands: "M0 800 L1280 180 M0 620 L1280 60";
+        }
+        if Theme.identity == 2: Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
+            stroke: Theme.line; stroke-width: 3px; fill: transparent;
+            commands: "M240 0 L240 150 M520 0 L520 110 M800 0 L800 150 M1080 0 L1080 110";
+        }
+        if Theme.identity == 3: Rectangle {
+            y: parent.height * 0.62; height: parent.height * 0.38; width: parent.width;
+            background: #f4f1e680;
+        }
+        if Theme.identity == 4: Path {
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 800;
+            stroke: Theme.line; stroke-width: 2px; fill: transparent;
+            commands: "M340 0 L340 800 M620 0 L620 800 M900 0 L900 800 M1180 0 L1180 800";
+        }
         Rectangle {
-            background: Theme.bg;
+            x: Theme.identity == 2 ? 128px : Theme.identity == 4 ? 112px : 0px;
+            y: Theme.identity == 1 ? 92px : 0px;
+            width: parent.width - (Theme.identity == 0 ? 140px : Theme.identity == 2 ? 128px : Theme.identity == 4 ? 112px : 0px);
+            height: parent.height - (Theme.identity == 1 ? 92px : Theme.identity == 3 ? 96px : 0px);
+            background: transparent;
             if root.offline: Rectangle {
                 y: 0; height: 40px; width: parent.width; background: #3a2410; z: 5;
                 Text { text: "انقطع الاتصال — تُعرض البيانات المحفوظة، وتُستأنف المزامنة عند عودة الشبكة"; color: Theme.gold2; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
@@ -467,27 +557,65 @@ export component AppWindow inherits Window {
                     if root.page == 4: VerticalLayout {
                         spacing: 8px;
                         Rectangle {
-                            height: 452px; border-radius: 6px; clip: true;
+                            height: 452px; border-radius: Theme.radius; clip: true;
                             background: root.hero-hue;
                             border-width: 1px; border-color: Theme.line;
                             if root.hero-has-poster: Image { source: root.hero-poster; width: parent.width; height: parent.height; image-fit: cover; }
-                            // split wing: solid ledger panel cut diagonally over the artwork
-                            Path {
+                            // hero geometry per identity
+                            if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
                                 viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
                                 fill: #0d0c0ae8;
                                 commands: "M1200 0 L560 0 L760 452 L1200 452 Z";
                             }
-                            Path {
+                            if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
                                 viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
                                 stroke: Theme.gold; stroke-width: 3px; fill: transparent;
                                 commands: "M560 0 L760 452";
                             }
+                            if Theme.identity == 1: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                fill: #090d13d9;
+                                commands: "M0 452 L1200 158 L1200 452 Z";
+                            }
+                            if Theme.identity == 1: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                stroke: Theme.gold; stroke-width: 5px; fill: transparent;
+                                commands: "M0 452 L1200 158 M0 325 L1200 54";
+                            }
+                            if Theme.identity == 2: Rectangle {
+                                y: parent.height * 0.30; height: parent.height * 0.70; width: parent.width;
+                                background: #160f0ae6; border-radius: 36px;
+                            }
+                            if Theme.identity == 2: Rectangle {
+                                x: parent.width * 0.08; y: parent.height * 0.22;
+                                width: parent.width * 0.84; height: 14px; border-radius: 7px;
+                                background: Theme.gold;
+                            }
+                            if Theme.identity == 3: Rectangle {
+                                y: parent.height * 0.42; height: parent.height * 0.58; width: parent.width;
+                                background: #f4f1e6f2; border-radius: 40px;
+                            }
+                            if Theme.identity == 3: Rectangle {
+                                x: parent.width * 0.06; y: 26px; width: 64px; height: 64px;
+                                border-radius: 32px; background: Theme.gold2;
+                            }
+                            if Theme.identity == 4: Rectangle {
+                                width: parent.width; height: parent.height; background: #0a0f22cc;
+                            }
+                            if Theme.identity == 4: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                stroke: Theme.gold; stroke-width: 2px; fill: transparent;
+                                commands: "M180 0 L180 452 M420 0 L420 452 M660 0 L660 452 M900 0 L900 452";
+                            }
                             VerticalLayout {
                                 padding: 36px; spacing: 10px; alignment: end;
                                 Badge { label: "عين الصقر"; width: 110px; }
-                                Text { text: root.hero-title; color: Theme.ivory; font-family: "Amiri"; font-size: 56px; font-weight: 800; }
+                                Text { text: root.hero-title; color: Theme.ivory; font-family: Theme.display; font-size: 56px; font-weight: 800; }
                                 Text { text: root.hero-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.hero-sub; color: Theme.ivory; font-size: 17px; wrap: word-wrap; width: 640px; }
                                 HorizontalLayout {
@@ -532,7 +660,7 @@ export component AppWindow inherits Window {
                         if root.home-rows.length == 0: HorizontalLayout {
                             spacing: 14px;
                             for i in [0,1,2,3,4,5,6]: Rectangle {
-                                width: 136px; height: 204px; border-radius: 4px;
+                                width: 136px; height: 204px; border-radius: Theme.radius;
                                 background: Theme.panel; border-width: 1px; border-color: Theme.line;
                             }
                         }
@@ -612,24 +740,63 @@ export component AppWindow inherits Window {
                     if root.page == 9: VerticalLayout {
                         spacing: 14px;
                         Rectangle {
-                            height: 340px; border-radius: 6px; clip: true;
+                            height: 340px; border-radius: Theme.radius; clip: true;
                             background: root.sel-hue; border-width: 1px; border-color: Theme.line;
                             if root.sel-has-poster: Image { source: root.sel-poster; width: parent.width; height: parent.height; image-fit: cover; }
-                            Path {
+                            // hero geometry per identity
+                            if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
                                 viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
                                 fill: #0d0c0ae8;
-                                commands: "M1200 0 L600 0 L780 340 L1200 340 Z";
+                                commands: "M1200 0 L560 0 L760 340 L1200 340 Z";
                             }
-                            Path {
+                            if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
                                 viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
                                 stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-                                commands: "M600 0 L780 340";
+                                commands: "M560 0 L760 340";
+                            }
+                            if Theme.identity == 1: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                fill: #090d13d9;
+                                commands: "M0 340 L1200 118 L1200 340 Z";
+                            }
+                            if Theme.identity == 1: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                stroke: Theme.gold; stroke-width: 5px; fill: transparent;
+                                commands: "M0 340 L1200 118 M0 244 L1200 40";
+                            }
+                            if Theme.identity == 2: Rectangle {
+                                y: parent.height * 0.30; height: parent.height * 0.70; width: parent.width;
+                                background: #160f0ae6; border-radius: 36px;
+                            }
+                            if Theme.identity == 2: Rectangle {
+                                x: parent.width * 0.08; y: parent.height * 0.22;
+                                width: parent.width * 0.84; height: 14px; border-radius: 7px;
+                                background: Theme.gold;
+                            }
+                            if Theme.identity == 3: Rectangle {
+                                y: parent.height * 0.42; height: parent.height * 0.58; width: parent.width;
+                                background: #f4f1e6f2; border-radius: 40px;
+                            }
+                            if Theme.identity == 3: Rectangle {
+                                x: parent.width * 0.06; y: 26px; width: 64px; height: 64px;
+                                border-radius: 32px; background: Theme.gold2;
+                            }
+                            if Theme.identity == 4: Rectangle {
+                                width: parent.width; height: parent.height; background: #0a0f22cc;
+                            }
+                            if Theme.identity == 4: Path {
+                                width: parent.width; height: parent.height;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                stroke: Theme.gold; stroke-width: 2px; fill: transparent;
+                                commands: "M180 0 L180 340 M420 0 L420 340 M660 0 L660 340 M900 0 L900 340";
                             }
                             VerticalLayout {
                                 padding: 34px; spacing: 9px; alignment: end;
-                                Text { text: root.sel-title; color: Theme.ivory; font-family: "Amiri"; font-size: 40px; font-weight: 800; wrap: word-wrap; }
+                                Text { text: root.sel-title; color: Theme.ivory; font-family: Theme.display; font-size: 40px; font-weight: 800; wrap: word-wrap; }
                                 Text { text: root.sel-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.sel-sub; color: Theme.ivory; font-size: 16px; wrap: word-wrap; width: 700px; }
                                 HorizontalLayout {
@@ -711,7 +878,7 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 alignment: center; spacing: 16px;
                                 HorizontalLayout { alignment: center; FalconEye { size: 92px; } }
-                                Text { text: root.player-title; color: Theme.ivory; font-family: "Amiri"; font-size: 40px; font-weight: 800; horizontal-alignment: center; }
+                                Text { text: root.player-title; color: Theme.ivory; font-family: Theme.display; font-size: 40px; font-weight: 800; horizontal-alignment: center; }
                                 Text { text: root.player-sub; color: Theme.muted; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
                                 Btn {
                                     label: "▶ التشغيل على الشاشة الكاملة"; primary: true; width: 380px;
@@ -909,6 +1076,22 @@ export component AppWindow inherits Window {
                     if root.page == 25: VerticalLayout {
                         spacing: 16px;
                         SectionTitle { title: "الإعدادات"; sub: "كل قسم متقارب في صفحته المستقلة"; }
+                        Rectangle {
+                            height: 96px; border-radius: Theme.radius;
+                            background: ta-id.pressed ? Theme.panel2 : Theme.panel;
+                            border-width: 2px; border-color: Theme.gold;
+                            HorizontalLayout {
+                                padding: 20px; spacing: 18px;
+                                FalconEye { size: 56px; }
+                                VerticalLayout {
+                                    alignment: center; spacing: 4px;
+                                    Text { text: "الهويات — كلها محفوظة"; color: Theme.ivory; font-family: Theme.display; font-size: 24px; font-weight: 800; }
+                                    Text { text: "المِجثم والديوان · الانقضاض · البرقع · سماء مقلوبة · خيوط مشدودة"; color: Theme.muted; font-size: 15px; }
+                                }
+                                Text { text: "التبديل فوري ويُحفظ"; color: Theme.gold2; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                            }
+                            ta-id := TouchArea { clicked => { root.nav(28); } }
+                        }
                         for row in [
                             [{p: 29, k: 15, t: "المفاتيح والحسابات", d: "TMDB وGemini وSimkl وMDBList"}, {p: 30, k: 18, t: "الميزات والأزرار", d: "تشغيل وإيقاف كل ميزة"}, {p: 21, k: 14, t: "ملفي وذوقي", d: "العضوية ولوحة الذوق"}],
                             [{p: 15, k: 7, t: "الموسيقى", d: "رائج ومعاينة وتشغيل بالخلفية"}, {p: 16, k: 8, t: "يوتيوب", d: "Stream Tube بلا إعلانات"}, {p: 17, k: 9, t: "ملفاتي", d: "مكتبة الجهاز المحلية"}],
@@ -927,6 +1110,43 @@ export component AppWindow inherits Window {
                                 ta := TouchArea { clicked => { root.nav(item.p); } }
                             }
                         }
+                    }
+
+
+                    // ===== identities: all five kept, instant switch =====
+                    if root.page == 28: VerticalLayout {
+                        spacing: 12px;
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        SectionTitle { title: "الهويات"; sub: "كل الهويات محفوظة؛ تُبدَّل فورًا على كل الصفحات ويُحفظ الاختيار على الجهاز"; }
+                        for idn in [
+                            {i: 0, t: "المِجثم والديوان", d: "حبر دفتري وذهب، تنقّل مِجثم يمينًا وبطاقات ريش، خطا الأميري وIBM Plex", c: #d4af37, bgc: #171410},
+                            {i: 1, t: "الانقضاض", d: "شفرات هابطة وشريط علوي حاد، حركة انقضاض سريعة، خطا الكوفي وTajawal", c: #ff5a36, bgc: #111927},
+                            {i: 2, t: "البرقع", d: "جلد وشقّ عين وسبوق متدلية يسارًا، حركة لزجة هادئة، خطا المسيري وAlmarai", c: #c98a4b, bgc: #241811},
+                            {i: 3, t: "سماء مقلوبة", d: "نهار معكوس وشريط سفلي عائم وبطاقات دائرية، خطا Readex وRubik", c: #0e6b6e, bgc: #f4f1e6},
+                            {i: 4, t: "خيوط مشدودة", d: "خيط عمودي بعُقد يسارًا وخطوط مشدودة، حركة نابض حادة، خطا Cairo وAlmarai", c: #37d0c4, bgc: #121a38},
+                        ]: Rectangle {
+                            height: 104px; border-radius: Theme.radius; clip: true;
+                            background: idn.bgc;
+                            border-width: Theme.identity == idn.i ? 3px : 1px;
+                            border-color: Theme.identity == idn.i ? idn.c : Theme.line;
+                            Rectangle { x: parent.width - 14px; width: 14px; height: parent.height; background: idn.c; }
+                            HorizontalLayout {
+                                padding: 20px; spacing: 18px;
+                                Rectangle {
+                                    width: 92px; height: 64px; border-radius: Theme.radius;
+                                    background: idn.c;
+                                    Text { text: idn.i == 0 ? "ديوان" : idn.i == 1 ? "انقضاض" : idn.i == 2 ? "برقع" : idn.i == 3 ? "سماء" : "خيوط"; color: #ffffff; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    alignment: center; spacing: 5px;
+                                    Text { text: idn.t; color: idn.i == 3 ? #14252b : Theme.ivory; font-size: 24px; font-weight: 800; }
+                                    Text { text: idn.d; color: idn.i == 3 ? #5d7377 : Theme.muted; font-size: 15px; wrap: word-wrap; }
+                                }
+                                Text { text: Theme.identity == idn.i ? "المعروضة الآن ✓" : "اختيار"; color: idn.c; font-size: 16px; font-weight: 800; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { root.action("identity:" + idn.i); } }
+                        }
+                        if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; }
                     }
 
                     // ===== settings: keys & accounts (independent page) =====
@@ -1011,7 +1231,7 @@ export component AppWindow inherits Window {
             if root.assistant-visible: Rectangle {
                 x: 28px; y: parent.height - 76px; width: 196px; height: 52px; z: 7;
                 border-radius: 4px; background: Theme.gold;
-                Text { text: "مساعد Falcon"; color: #141005; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "مساعد Falcon"; color: Theme.on-accent; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.assistant-open = !root.assistant-open; } }
             }
             if root.toast != "": Rectangle {
@@ -1028,15 +1248,14 @@ export component AppWindow inherits Window {
             }
         }
 
-        // floating nav capsule (right): seven destinations only,
-        // the active one expands and shows its name
-        Rectangle {
-            width: 140px; background: transparent;
+        // navigation geometry per identity; seven destinations in every one
+        // 0 perch rail (right)
+        if Theme.identity == 0: Rectangle {
+            x: parent.width - 140px; width: 140px; height: parent.height; background: transparent;
             Rectangle {
                 x: 10px; y: (parent.height - self.height) / 2;
                 width: 120px; height: 612px; border-radius: 8px;
-                background: #101016e6; border-width: 1px; border-color: Theme.line;
-                // perch: dashed line the destinations sit on
+                background: Theme.panel; border-width: 1px; border-color: Theme.line;
                 Path {
                     x: 14px; y: 24px; width: 2px; height: parent.height - 48px;
                     viewbox-x: 0; viewbox-y: 0; viewbox-width: 2; viewbox-height: 564;
@@ -1045,7 +1264,7 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     padding: 12px; spacing: 8px; alignment: center;
-                    Text { text: "Falcon"; color: Theme.gold; font-family: "Amiri"; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
+                    Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
                     for item in [
                         {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
                         {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
@@ -1054,25 +1273,91 @@ export component AppWindow inherits Window {
                         {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
                         {p: 13, k: 5, t: "مباشر", a: root.page == 13},
                         {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
-                    ]: Rectangle {
-                        height: 66px; border-radius: 4px; clip: true;
-                        transform-scale: item.a ? 1.0 : 0.98;
-                        animate transform-scale { duration: 180ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-                        background: item.a ? Theme.gold : transparent;
-                        animate background { duration: 160ms; }
-                        if item.a: Path {
-                            x: 0px; y: 0px; width: 16px; height: 16px;
-                            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
-                            fill: Theme.bg; commands: "M0 0 L16 0 L0 16 Z";
-                        }
-                        VerticalLayout {
-                            alignment: center; spacing: 3px;
-                            HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: item.a ? #141005 : Theme.gold2; } }
-                            Text { text: item.t; color: item.a ? #141005 : Theme.ivory; font-size: 14px; font-weight: item.a ? 800 : 600; horizontal-alignment: center; }
-                        }
-                        TouchArea { clicked => { root.nav(item.p); } }
-                    }
+                    ]: DestBtn { height: 66px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
                 }
+            }
+        }
+        // 1 stoop blade bar (top)
+        if Theme.identity == 1: Rectangle {
+            width: parent.width; height: 92px; background: Theme.panel;
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1280; viewbox-height: 92;
+                stroke: Theme.gold; stroke-width: 4px; fill: transparent;
+                commands: "M0 92 L1280 40";
+            }
+            HorizontalLayout {
+                padding: 12px; spacing: 10px; alignment: center;
+                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                for item in [
+                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
+                            {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
+                            {p: 5, k: 1, t: "أفلام", a: root.page == 5},
+                            {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
+                            {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
+                            {p: 13, k: 5, t: "مباشر", a: root.page == 13},
+                            {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
+                ]: DestBtn { width: 132px; height: 64px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+            }
+        }
+        // 2 hood straps (left, hanging)
+        if Theme.identity == 2: Rectangle {
+            width: 128px; height: parent.height; background: transparent;
+            VerticalLayout {
+                padding: 14px; spacing: 10px; alignment: start;
+                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 17px; font-weight: 700; horizontal-alignment: center; }
+                for item in [
+                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
+                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
+                        {p: 5, k: 1, t: "أفلام", a: root.page == 5},
+                        {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
+                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
+                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
+                        {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
+                ]: VerticalLayout {
+                    spacing: 0px;
+                    Rectangle { width: 3px; height: 14px; x: 48px; background: Theme.line; }
+                    DestBtn { height: 62px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+                }
+            }
+        }
+        // 3 inverted sky bar (bottom)
+        if Theme.identity == 3: Rectangle {
+            y: parent.height - 96px; width: parent.width; height: 96px; background: transparent;
+            Rectangle {
+                x: (parent.width - 1020px) / 2; y: 10px; width: 1020px; height: 76px;
+                border-radius: 38px; background: Theme.panel2;
+                border-width: 1px; border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 8px; spacing: 8px; alignment: center;
+                    for item in [
+                        {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
+                            {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
+                            {p: 5, k: 1, t: "أفلام", a: root.page == 5},
+                            {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
+                            {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
+                            {p: 13, k: 5, t: "مباشر", a: root.page == 13},
+                            {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
+                    ]: DestBtn { width: 132px; height: 60px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
+                }
+            }
+        }
+        // 4 taut string with knots (left)
+        if Theme.identity == 4: Rectangle {
+            width: 112px; height: parent.height; background: transparent;
+            Rectangle { x: 55px; width: 2px; height: parent.height; background: Theme.line; }
+            VerticalLayout {
+                padding: 12px; spacing: 8px; alignment: center;
+                Text { text: "Falcon"; color: Theme.gold; font-family: Theme.display; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                for item in [
+                    {p: 4, k: 0, t: "الرئيسية", a: root.page == 4},
+                        {p: 8, k: 4, t: "اكتشاف", a: root.page == 8},
+                        {p: 5, k: 1, t: "أفلام", a: root.page == 5},
+                        {p: 6, k: 2, t: "مسلسلات", a: root.page == 6},
+                        {p: 19, k: 11, t: "مكتبتي", a: root.page == 19},
+                        {p: 13, k: 5, t: "مباشر", a: root.page == 13},
+                        {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
+                ]: DestBtn { height: 66px; kind: item.k; label: item.t; active: item.a; clicked => { root.nav(item.p); } }
             }
         }
     }

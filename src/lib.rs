@@ -75,6 +75,17 @@ fn register_arabic_fonts() {
             include_bytes!("../assets/fonts/Amiri-Bold.ttf").as_slice(),
             include_bytes!("../assets/fonts/IBMPlexSansArabic-Regular.ttf").as_slice(),
             include_bytes!("../assets/fonts/IBMPlexSansArabic-Bold.ttf").as_slice(),
+            // Stoop: Noto Kufi Arabic + Tajawal; Burqa: El Messiri + Almarai;
+            // Inverted sky: Readex Pro + Rubik; Taut strings: Cairo + Almarai (OFL).
+            include_bytes!("../assets/fonts/NotoKufiArabic.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Tajawal-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Tajawal-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/ElMessiri.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Almarai-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Almarai-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/ReadexPro.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Rubik.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Cairo.ttf").as_slice(),
         ] {
             let blob = fontique::Blob::new(std::sync::Arc::new(bytes.to_vec()));
             let _ = collection.register_fonts(blob, None);
@@ -137,6 +148,7 @@ struct State {
     music_playing: bool,
     poster_bytes: HashMap<String, Vec<u8>>,
     diag: String,
+    identity: i32,
     counters: HashMap<String, u64>,
     started: Option<Instant>,
 }
@@ -157,6 +169,7 @@ fn persist(st: &Shared) {
         "library": s.library.iter().collect::<Vec<_>>(),
         "history": s.history,
         "profile": s.profile,
+        "identity": s.identity,
         "nuvio": s.nuvio.as_ref().map(|n| json!({
             "backend": n.backend, "key": n.publishable_key,
             "access": n.access_token, "refresh": n.refresh_token,
@@ -197,6 +210,7 @@ fn restore(st: &Shared) {
         s.history = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
     }
     s.profile = v["profile"].as_str().unwrap_or("").into();
+    s.identity = v["identity"].as_i64().unwrap_or(0).clamp(0, 4) as i32;
     if v["nuvio"].is_object() {
         let n = &v["nuvio"];
         s.nuvio = Some(net::NuvioSession {
@@ -1254,6 +1268,8 @@ fn run_app() {
     }
     {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
+        ui.set_identity(s.identity);
+        log_stage(&format!("identity active: {}", s.identity));
         ui.set_profiles(model(PROFILES.iter().map(|p| slint::SharedString::from(*p)).collect::<Vec<_>>()));
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
         // Injected keys are never shown in fields; blank means injected/manual none.
@@ -1761,6 +1777,16 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             None => (a.clone(), String::new()),
         };
         match cmd.as_str() {
+            "identity" => {
+                let id: i32 = arg.parse().unwrap_or(0);
+                let id = id.clamp(0, 4);
+                st.lock().unwrap_or_else(|e| e.into_inner()).identity = id;
+                persist(&st);
+                ui.set_identity(id);
+                let name = ["المِجثم والديوان", "الانقضاض", "البرقع", "سماء مقلوبة", "خيوط مشدودة"][id as usize];
+                log_stage(&format!("identity active: {id}"));
+                toast(&ui, &format!("طُبّقت هوية «{name}» على كل الصفحات وحُفظت"));
+            }
             "demo" => {
                 ui.set_status("وضع تجريبي — البيانات موسومة، وتُربط الحسابات من الإعدادات".into());
                 ui.set_page(2);
