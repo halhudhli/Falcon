@@ -129,7 +129,6 @@ struct State {
     music_title: String,
     music_url: String,
     music_playing: bool,
-    family_pick: i32,
     poster_bytes: HashMap<String, Vec<u8>>,
     diag: String,
     counters: HashMap<String, u64>,
@@ -352,7 +351,6 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         row("الأعلى حدّة عين", top.iter().take(10).map(|t| to_item(&s, t)).collect()),
         row("أفلام", s.catalogue.iter().filter(|t| t.kind == "movie").map(|t| to_item(&s, t)).collect()),
         row("مسلسلات", s.catalogue.iter().filter(|t| t.kind == "series").map(|t| to_item(&s, t)).collect()),
-        row("أنمي", s.catalogue.iter().filter(|t| t.kind == "anime").map(|t| to_item(&s, t)).collect()),
     ];
     ui.set_home_rows(model(rows));
 }
@@ -1225,13 +1223,15 @@ fn run_app() {
                 4 => refresh_home(&ui, &st2),
                 5 => refresh_grid(&ui, &st2, "movie", "الأفلام"),
                 6 => refresh_grid(&ui, &st2, "series", "المسلسلات"),
-                7 => refresh_grid(&ui, &st2, "anime", "الأنمي"),
                 13 => {
                     if st2.lock().unwrap_or_else(|e| e.into_inner()).channels.is_empty() {
                         ui.set_busy(true);
                         fetch_channels(&st2, ui.as_weak(), "السعودية");
                     } else {
                         refresh_channels(&ui, &st2);
+                    }
+                    if st2.lock().unwrap_or_else(|e| e.into_inner()).matches.is_empty() {
+                        fetch_sports(&st2, ui.as_weak(), "كرة القدم");
                     }
                 }
                 14 => {
@@ -1948,39 +1948,6 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ));
                 ui.set_page(8);
                 ui.set_status(format!("إنتاجات {name}").into());
-            }
-            "spin" => {
-                let pick = {
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    let idx = (std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos() as usize)
-                        .unwrap_or(0))
-                        % s.catalogue.len().max(1);
-                    let (id, name) = (s.catalogue[idx].id, s.catalogue[idx].name.clone());
-                    s.family_pick = id;
-                    name
-                };
-                ui.set_family_pick(format!("🎬 {pick}").into());
-            }
-            "spin-open" => {
-                let id = st.lock().unwrap_or_else(|e| e.into_inner()).family_pick;
-                if id > 0 {
-                    st.lock().unwrap_or_else(|e| e.into_inner()).selected = id;
-                    ui.set_chapter(0);
-                    refresh_selected(&ui, &st);
-                    ui.set_page(9);
-                } else {
-                    toast(&ui, "تُدار العجلة أولًا");
-                }
-            }
-            "kids" => {
-                st.lock().unwrap_or_else(|e| e.into_inner()).profile = "الأطفال".into();
-                persist(&st);
-                refresh_simple(&ui, &st);
-                ui.set_page(7);
-                refresh_grid(&ui, &st, "anime", "الأنمي — ملف الأطفال");
-                toast(&ui, "فُتح ملف الأطفال بمحتوى عائلي");
             }
             "save-keys" => {
                 {
