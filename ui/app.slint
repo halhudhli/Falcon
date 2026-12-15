@@ -442,9 +442,9 @@ export component AppWindow inherits Window {
                         for row in [0, 1, 2, 3]: Rectangle {
                             height: 224px;
                             for item[i] in root.grid-items: PosterCard {
-                                x: (6 - (i - (i / 7) * 7)) * 154px;
+                                x: (6 - (i - row * 7)) * 154px;
                                 y: 0px;
-                                visible: i / 7 == row;
+                                visible: i >= row * 7 && i < row * 7 + 7;
                                 item: item; focused: item.id == root.focused-id;
                                 clicked => {
                                     if (item.id == root.focused-id) { root.open-item(item.id); }
