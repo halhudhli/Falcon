@@ -439,14 +439,17 @@ export component AppWindow inherits Window {
                                 clicked => { root.action("genre:" + g); }
                             }
                         }
-                        GridLayout {
-                            spacing: 14px; width: 1080px;
-                            for item[i] in root.grid-items: PosterCard {
-                                row: i / 7; col: 6 - (i - (i / 7) * 7);
-                                item: item; focused: item.id == root.focused-id;
-                                clicked => {
-                                    if (item.id == root.focused-id) { root.open-item(item.id); }
-                                    else { root.focus-item(item.id); }
+                        for row in [0, 1, 2, 3]: HorizontalLayout {
+                            spacing: 14px; alignment: end;
+                            for item[i] in root.grid-items: Rectangle {
+                                width: i / 7 == row ? 140px : 0px;
+                                height: i / 7 == row ? 210px : 0px;
+                                if i / 7 == row: PosterCard {
+                                    item: item; focused: item.id == root.focused-id;
+                                    clicked => {
+                                        if (item.id == root.focused-id) { root.open-item(item.id); }
+                                        else { root.focus-item(item.id); }
+                                    }
                                 }
                             }
                         }
