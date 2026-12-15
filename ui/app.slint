@@ -21,6 +21,7 @@ export component AppWindow inherits Window {
     in property <string> account-line: "";
     in-out property <string> email: "";
     in-out property <string> password: "";
+    in-out property <bool> secret: true;
     in-out property <string> query: "";
 
     in property <[Row]> rows;
@@ -151,7 +152,7 @@ export component AppWindow inherits Window {
                     width: 520px;
                     height: 56px;
                     placeholder-text: Str.password;
-                    input-type: true ? password : text;
+                    input-type: root.secret ? password : text;
                     text <=> root.password;
                     font-size: 18px;
                     accepted => { root.login(root.email, root.password); }
