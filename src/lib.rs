@@ -228,7 +228,7 @@ const TOGGLES: &[(&str, &str, &str, bool)] = &[
     ("key_gemini", "تشغيل Gemini — مساعد Falcon", "إيقافه يعطّل مساعد Falcon والبحث بالوصف حتى لو المفتاح موجود", true),
     ("key_simkl", "تشغيل Simkl", "إيقافه يعطّل ربط Simkl ومزامنته حتى لو المعرّف موجود", true),
     ("key_mdblist", "تشغيل MDBList", "إيقافه يعطّل مزامنة MDBList حتى لو المفتاح موجود", true),
-    ("key_youtube", "تشغيل يوتيوب", "إيقافه يعطّل بحث يوتيوب ورائجه وتشغيله بلا إعلانات حتى لو المفتاح موجود", true),
+    ("key_youtube", "تشغيل يوتيوب", "بحث ورائج وتشغيل بلا إعلانات وبلا مفتاح؛ إيقافه يعطّل يوتيوب كله", true),
     ("live_health", "فحص صحة القنوات", "يُفحص البث تلقائيًا وتُخفى القنوات المعطلة", true),
     ("epg", "دليل البرامج", "الآن والتالي من دليل XMLTV", true),
     ("sports_live", "النتائج المباشرة", "تحديث نتائج الرياضة تلقائيًا", true),
@@ -1555,15 +1555,13 @@ fn run_app() {
                     if let Some((label, sub, url, audio)) = row {
                         if let Some(q) = url.strip_prefix("ytq:") {
                             // soundtrack song -> ad-free YouTube playback
-                            let (key, on) = {
+                            let (_key, on) = {
                                 let s = st2.lock().unwrap_or_else(|e| e.into_inner());
                                 (s.keys.get("youtube").cloned().unwrap_or_default(),
                                  key_on(&s, "youtube"))
                             };
                             if !on {
                                 toast(&ui, "يوتيوب متوقف من زر تشغيله في الإعدادات");
-                            } else if key.is_empty() {
-                                toast(&ui, "تشغيل الساوند تراك يحتاج مفتاح YouTube Data يُضاف داخل التطبيق من الإعدادات");
                             } else {
                                 ui.set_busy(true);
                                 toast(&ui, "يُبحث ويُستخرج البث بلا إعلانات…");
@@ -1571,7 +1569,7 @@ fn run_app() {
                                 let st3 = st2.clone();
                                 let weak = ui.as_weak();
                                 std::thread::spawn(move || {
-                                    let found = net::youtube_search(&key, &q)
+                                    let found = net::youtube_search(&q)
                                         .ok().and_then(|v| v.into_iter().next());
                                     match found {
                                         Some((t, ch, vid)) => {
@@ -1773,21 +1771,19 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ));
             }
             "trailer" => {
-                let (name, key, on) = {
+                let (name, _key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     (find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default(),
                      s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
                 };
                 if !on {
                     ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
-                } else if key.is_empty() {
-                    ui.set_status("المقاطع بلا إعلانات تحتاج مفتاح YouTube Data يُضاف داخل التطبيق من الإعدادات".into());
                 } else {
                     ui.set_busy(true);
                     let st2 = st.clone();
                     let weak2 = ui.as_weak();
                     std::thread::spawn(move || {
-                        let found = net::youtube_search(&key, &format!("{name} trailer"))
+                        let found = net::youtube_search(&format!("{name} trailer"))
                             .ok().and_then(|v| v.into_iter().next());
                         match found {
                             Some((t, ch, vid)) => match net::youtube_hls(&vid) {
@@ -2073,21 +2069,19 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             }
             "yt-search" => {
                 let q = ui.get_search_text().to_string();
-                let (key, on) = {
+                let (_key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     (s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
                 };
                 if !on {
                     ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
-                } else if key.is_empty() {
-                    ui.set_status("بحث يوتيوب يحتاج مفتاح YouTube Data — يُضاف داخل التطبيق من الإعدادات فقط، والتشغيل بلا إعلانات".into());
                 } else if q.trim().is_empty() {
                     ui.set_status("يُكتب بحث يوتيوب أولًا".into());
                 } else {
                     ui.set_busy(true);
                     let st2 = st.clone();
                     let weak2 = ui.as_weak();
-                    std::thread::spawn(move || match net::youtube_search(&key, &q) {
+                    std::thread::spawn(move || match net::youtube_search(&q) {
                         Ok(v) => {
                             st2.lock().unwrap_or_else(|e| e.into_inner()).yt = v;
                             let st3 = st2.clone();
@@ -2104,7 +2098,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 }
             }
             "yt-trending" => {
-                let (key, on) = {
+                let (_key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     (s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
                 };
@@ -2112,14 +2106,10 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     ui.set_status("يوتيوب متوقف من زر تشغيله في الإعدادات".into());
                     return;
                 }
-                if key.is_empty() {
-                    ui.set_status("الرائج يحتاج مفتاح YouTube Data — يُضاف داخل التطبيق من الإعدادات فقط".into());
-                    return;
-                }
                 ui.set_busy(true);
                 let st2 = st.clone();
                 let weak2 = ui.as_weak();
-                std::thread::spawn(move || match net::youtube_trending(&key) {
+                std::thread::spawn(move || match net::youtube_trending() {
                     Ok(v) => {
                         st2.lock().unwrap_or_else(|e| e.into_inner()).yt = v;
                         let st3 = st2.clone();
