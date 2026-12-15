@@ -771,7 +771,13 @@ fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
         let mut session = session;
         if let Some(sess) = &session {
             if net::nuvio_addons(sess).is_err() {
-                if let Ok(fresh) = net::nuvio_refresh(sess) {
+                if let Ok((access, refresh)) = net::nuvio_refresh(sess) {
+                    let fresh = net::NuvioSession {
+                        backend: sess.backend.clone(),
+                        publishable_key: sess.publishable_key.clone(),
+                        access_token: access, refresh_token: refresh,
+                        user_id: sess.user_id.clone(), email: sess.email.clone(),
+                    };
                     if let Ok(fresh_urls) = net::nuvio_addons(&fresh) {
                         urls = fresh_urls;
                         {
