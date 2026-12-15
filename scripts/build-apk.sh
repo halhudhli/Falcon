@@ -64,7 +64,8 @@ javac -source 17 -target 17 \
   -I "$PLATFORM/android.jar" \
   --manifest android/AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 35 \
-  --version-code 2 --version-name 1.0.1 \
+  --version-code "${FALCON_VERSION_CODE:-10039}" \
+  --version-name "${FALCON_VERSION_NAME:-1.0.39}" \
   "$OUT/res.zip"
 
 mkdir -p "$OUT/stage/lib/$ABI"
@@ -82,15 +83,33 @@ cp "$OUT/dex/"*.dex "$OUT/stage/"
 (cd "$OUT/stage" && zip -q -0 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex)
 "$BT/zipalign" -f -p 4 "$OUT/falcon-unsigned.apk" "$OUT/falcon-aligned.apk"
 
-# CI signing: ephemeral debug-grade key generated per run (never committed).
-KS="$OUT/ci.keystore"
-if [ ! -f "$KS" ]; then
-  keytool -genkeypair -keystore "$KS" -alias falcon-ci -keyalg RSA -keysize 2048 \
-    -validity 3650 -storepass falcon-ci -keypass falcon-ci \
-    -dname "CN=Falcon CI, O=halhudhli, C=SA" >/dev/null
+# Stable signing: keystore + password come from Falcon Actions secrets
+# (FALCON_SIGNING_KEYSTORE_B64 / FALCON_SIGNING_PASSWORD), same key every
+# build so updates install over previous versions. An ephemeral per-run
+# key caused "app not installed" signature conflicts on the tablet.
+# Fail closed in CI if the secrets are missing; local builds may opt in
+# to an ephemeral key with FALCON_ALLOW_EPHEMERAL_SIGNING=1.
+KS="$OUT/signing.keystore"
+if [ -n "${FALCON_SIGNING_KEYSTORE_B64:-}" ] && [ -n "${FALCON_SIGNING_PASSWORD:-}" ]; then
+  printf '%s' "$FALCON_SIGNING_KEYSTORE_B64" | base64 -d > "$KS"
+  KS_PASS="$FALCON_SIGNING_PASSWORD"; KS_ALIAS=falcon
+  echo "signing with stable Falcon key from secrets"
+elif [ "${FALCON_ALLOW_EPHEMERAL_SIGNING:-}" = "1" ]; then
+  echo "WARNING: ephemeral signing key, this APK will not update over others" >&2
+  KS_PASS=falcon-ci; KS_ALIAS=falcon-ci
+  if [ ! -f "$KS" ]; then
+    keytool -genkeypair -keystore "$KS" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 \
+      -validity 3650 -storepass "$KS_PASS" -keypass "$KS_PASS" \
+      -dname "CN=Falcon CI, O=halhudhli, C=SA" >/dev/null
+  fi
+else
+  echo "FALCON_SIGNING_KEYSTORE_B64/FALCON_SIGNING_PASSWORD missing; refusing ephemeral signing" >&2
+  exit 1
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:falcon-ci --key-pass pass:falcon-ci \
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KS_ALIAS" \
+  --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --out "$OUT_APK" "$OUT/falcon-aligned.apk"
+rm -f "$KS"
 "$BT/apksigner" verify --verbose "$OUT_APK"
 "$BT/aapt2" dump badging "$OUT_APK" | head -8
 ls -lh "$OUT_APK"; echo "APK_OK $ABI"
