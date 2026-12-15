@@ -30,11 +30,34 @@ cd "$APP"
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared"
 cargo build --release --target "$TARGET" --lib
 
+# libmpv via mpv-android-lib (Maven Central, pinned + checksum-verified):
+# native libs for this ABI, Kotlin wrapper classes, cacert + subfont assets.
+MPV_VER=0.1.1
+MPV_DIR="$OUT/mpv"; mkdir -p "$MPV_DIR"
+MPV_AAR="$MPV_DIR/mpv-android-lib-android-$MPV_VER.aar"
+if [ ! -f "$MPV_AAR" ]; then
+  curl -fsSL -o "$MPV_AAR" \
+    "https://repo1.maven.org/maven2/io/github/aryan447/mpv-android-lib-android/$MPV_VER/mpv-android-lib-android-$MPV_VER.aar"
+fi
+echo "6c3d3791cab0af9d58f94a26423a0407576ef22c0618e28dbbc99bd5b6932898  $MPV_AAR" | sha256sum -c - >/dev/null
+for dep in \
+  "org/jetbrains/kotlin/kotlin-stdlib/2.3.0/kotlin-stdlib-2.3.0.jar" \
+  "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar" \
+  "org/jetbrains/kotlinx/atomicfu-jvm/0.27.0/atomicfu-jvm-0.27.0.jar"; do
+  f="$MPV_DIR/$(basename "$dep")"
+  [ -f "$f" ] || curl -fsSL -o "$f" "https://repo1.maven.org/maven2/$dep"
+done
+(cd "$MPV_DIR" && unzip -o -q "$MPV_AAR" classes.jar "jni/$ABI/*" "assets/*")
+
 mkdir -p "$OUT/classes" "$OUT/dex"
-javac -source 17 -target 17 -cp "$PLATFORM/android.jar" \
+javac -source 17 -target 17 \
+  -cp "$PLATFORM/android.jar:$MPV_DIR/classes.jar:$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
   -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java \
   android/java/com/halhudhli/falcon/BugReport.java
-"$BT/d8" --release --min-api 26 --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+"$BT/d8" --release --min-api 26 --output "$OUT/dex" \
+  $(find "$OUT/classes" -name '*.class') \
+  "$MPV_DIR/classes.jar" "$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
+  "$MPV_DIR/kotlinx-coroutines-core-jvm-1.10.2.jar" "$MPV_DIR/atomicfu-jvm-0.27.0.jar"
 
 "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/falcon-unsigned.apk" \
@@ -51,8 +74,12 @@ cp "target/$TARGET/release/libfalcon.so" "$OUT/stage/lib/$ABI/"
 # dies at dlopen before android_main (root cause of the v1 no-launch).
 cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TARGET/libc++_shared.so" \
   "$OUT/stage/lib/$ABI/"
-cp "$OUT/dex/classes.dex" "$OUT/stage/"
-(cd "$OUT/stage" && zip -q -0 -r "$OUT/falcon-unsigned.apk" lib classes.dex)
+# libmpv + FFmpeg + JNI wrapper for this ABI (libc++_shared already staged).
+cp "$MPV_DIR/jni/$ABI/"*.so "$OUT/stage/lib/$ABI/"
+mkdir -p "$OUT/stage/assets"
+cp "$MPV_DIR/assets/cacert.pem" "$MPV_DIR/assets/subfont.ttf" "$OUT/stage/assets/"
+cp "$OUT/dex/"*.dex "$OUT/stage/"
+(cd "$OUT/stage" && zip -q -0 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex)
 "$BT/zipalign" -f -p 4 "$OUT/falcon-unsigned.apk" "$OUT/falcon-aligned.apk"
 
 # CI signing: ephemeral debug-grade key generated per run (never committed).
