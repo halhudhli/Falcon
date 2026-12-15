@@ -28,6 +28,7 @@ export component AppWindow inherits Window {
     in-out property <string> server-spec: "";
     in-out property <string> assistant-q: "";
     in property <string> assistant-a: "";
+    in property <string> t-cast: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -544,6 +545,13 @@ export component AppWindow inherits Window {
                         enabled: !root.busy;
                         clicked => { root.play-best(); }
                     }
+                }
+                if root.t-cast != "": Text {
+                    text: root.t-cast;
+                    color: Theme.ivory-dim;
+                    font-size: 17px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
                 }
                 SectionTitle { text: "مساعد Falcon"; }
                 HorizontalLayout {

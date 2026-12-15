@@ -430,6 +430,14 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
                 ui.set_t_name(title.name.clone().into());
                 ui.set_t_meta(title.meta_line().into());
                 ui.set_t_overview(title.overview.clone().into());
+                let mut cast_line = String::new();
+                if !title.director.is_empty() {
+                    cast_line.push_str(&format!("الإخراج: {}\n", title.director.iter().take(3).cloned().collect::<Vec<_>>().join("، ")));
+                }
+                if !title.cast.is_empty() {
+                    cast_line.push_str(&format!("التمثيل: {}", title.cast.iter().take(8).cloned().collect::<Vec<_>>().join("، ")));
+                }
+                ui.set_t_cast(cast_line.into());
                 let model: Rc<VecModel<UiEpisode>> = Rc::new(VecModel::default());
                 for e in &episodes {
                     model.push(UiEpisode {

@@ -14,6 +14,8 @@ pub struct Title {
     pub addon: String,
     pub progress: f32,
     pub direct_url: String,
+    pub cast: Vec<String>,
+    pub director: Vec<String>,
 }
 
 impl Title {

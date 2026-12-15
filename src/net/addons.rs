@@ -152,6 +152,8 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
         addon: addon_name.to_string(),
         progress: 0.0,
         direct_url: String::new(),
+        cast: str_list(&m["cast"]),
+        director: str_list(&m["director"]),
     })
 }
 
@@ -224,6 +226,12 @@ pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
             }
             if title.genres.is_empty() {
                 title.genres = full.genres;
+            }
+            if title.cast.is_empty() {
+                title.cast = full.cast;
+            }
+            if title.director.is_empty() {
+                title.director = full.director;
             }
         }
         let mut episodes = Vec::new();
