@@ -77,7 +77,9 @@ jobs:
             adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity
             sleep 12
             adb exec-out screencap -p > shots/01-launch.png
-            adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
+           adb logcat -d > shots/logcat.txt
+                      grep -E "FATAL|UnsatisfiedLink|dlopen|panic|falcon" shots/logcat.txt | tail -60 || true
+                      adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
             adb shell input tap 1200 700; sleep 3
             adb exec-out screencap -p > shots/02-tap1.png
             adb shell input tap 300 700; sleep 3
