@@ -25,6 +25,7 @@ with cacert.pem and subfont.ttf assets. Kotlin stdlib / coroutines / atomicfu
 (Apache-2.0) for its wrapper. The platform VideoView remains as fallback.
 
 - **Stream-Tube-Desktop** — https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop
-  (MIT, Copyright (c) 2026 Avaneesh Inamdar): ad-free YouTube method adapted
-  functionally — visionOS/iOS Innertube HLS manifest played in libmpv, plus
+  (MIT, Copyright (c) 2026 Avaneesh Inamdar): full ad-free YouTube experience adapted
+  functionally inside Falcon — keyless Innertube search and trending,
+  visionOS/iOS Innertube HLS manifest played in libmpv, plus
   SponsorBlock skip segments (data: sponsor.ajay.app, CC BY-NC-SA 4.0).
