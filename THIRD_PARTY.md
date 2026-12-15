@@ -4,7 +4,7 @@ Falcon is GPL-3.0-only. Its feature set was designed by studying two
 GPL-3.0 projects and reimplementing their behaviour in Rust (no code copied):
 
 - **Mawj** — https://github.com/halhudhli/mawj (GPL-3.0): Nuvio account
-  integration, catalogue, profiles, taste board, companion, live TV.
+  integration, catalogue, profiles, taste board, Falcon assistant, live TV.
 - **Stream Goat** — https://github.com/sherazi5110/stream-goat (GPL-3.0):
   iptv-org live TV with health checks, sports scores, music, local files.
   Its CloudStream/Stremio addon systems are deliberately not used; sources
@@ -12,7 +12,7 @@ GPL-3.0 projects and reimplementing their behaviour in Rust (no code copied):
 
 Runtime data/services (accessed live, not bundled):
 iptv-org (channel lists), ESPN public scoreboard, Deezer (chart/search and
-30s previews), Nuvio (owner account), TMDB / Gemini / YouTube Data / Trakt
+30s previews), Nuvio (owner account), TMDB / Gemini / Simkl / MDBList / YouTube Data
 (owner-entered keys), XMLTV guide (owner-entered URL).
 
 Bundled: Slint (GPL-3.0 / royalty-free / commercial tri-license), ureq,
