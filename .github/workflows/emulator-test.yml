@@ -65,6 +65,11 @@ jobs:
           PY
 
       - name: Build Falcon x86_64 (emulator) and arm64 (tablet)
+        env:
+          FALCON_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
+          FALCON_GEMINI_KEY: ${{ secrets.LUXO_GEMINI_KEY }}
+          FALCON_TRAKT_KEY: ${{ secrets.TRAKT_CLIENT_ID }}
+          FALCON_YOUTUBE_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           chmod +x scripts/build-apk.sh
           scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
@@ -123,3 +128,23 @@ jobs:
             Falcon-emu.apk
             Falcon-arm64.apk
           if-no-files-found: warn
+
+  release:
+    needs: build-and-emulator-test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: falcon-emulator-evidence
+      - name: Publish Falcon release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" Falcon-arm64.apk \
+            --repo "${{ github.repository }}" \
+            --title "Falcon 1.0.${{ github.run_number }}" \
+            --notes "Falcon tablet arm64, emulator-verified with screenshots and clean logcat. Quality before speed." \
+            || gh release upload "v1.0.${{ github.run_number }}" Falcon-arm64.apk --repo "${{ github.repository }}" --clobber
