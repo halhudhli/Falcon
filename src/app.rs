@@ -565,6 +565,13 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
     let weak2 = weak.clone();
     pool.submit(move || {
         let mut channels = Vec::new();
+        let playlist = lock(&st2).keys.get("playlist_url").cloned().unwrap_or_default();
+        if playlist.starts_with("http") {
+            match iptv::playlist_url(&playlist) {
+                Ok(list) => channels.extend(list),
+                Err(e) => lock(&st2).log(format!("playlist failed: {e}")),
+            }
+        }
         for code in ["sa", "ae", "eg", "kw", "qa"] {
             if let Ok(list) = iptv::iptv_org_country(code) {
                 channels.extend(list);
@@ -573,7 +580,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
                 break;
             }
         }
-        channels.truncate(240);
+        channels.truncate(600);
         {
             let mut s = lock(&st2);
             s.log(format!("live channels: {}", channels.len()));
@@ -884,6 +891,25 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_add_playlist(move |url| {
+            let url = url.trim().to_string();
+            if !url.starts_with("http") {
+                set_status(&weak, "يُلصق رابط قائمة يبدأ بـ http", false);
+                return;
+            }
+            {
+                let mut s = lock(&st);
+                s.keys.insert("playlist_url".to_string(), url);
+                s.channels.clear();
+                s.persist();
+                s.log("playlist saved");
+            }
+            load_live(&st, &weak);
+        });
+    }
     {
         let st = st.clone();
         let weak = weak.clone();

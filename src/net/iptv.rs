@@ -59,6 +59,15 @@ fn attr(text: &str, key: &str) -> String {
     String::new()
 }
 
+pub fn playlist_url(url: &str) -> Result<Vec<Channel>, String> {
+    let text = get_text(url)?;
+    let channels = parse_m3u(&text);
+    if channels.is_empty() {
+        return Err("لا قنوات في القائمة".to_string());
+    }
+    Ok(channels)
+}
+
 pub fn iptv_org_country(code: &str) -> Result<Vec<Channel>, String> {
     let text = get_text(&format!(
         "https://iptv-org.github.io/iptv/countries/{code}.m3u"

@@ -21,6 +21,7 @@ export component AppWindow inherits Window {
     in property <string> account-line: "";
     in-out property <string> email: "";
     in-out property <string> pass-text: "";
+    in-out property <string> playlist-url: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -61,6 +62,7 @@ export component AppWindow inherits Window {
     callback search(string);
     callback play-best();
     callback toggle-library();
+    callback add-playlist(string);
     callback play-source(int);
     callback open-episode(string);
     callback play-channel(int);
@@ -588,6 +590,22 @@ export component AppWindow inherits Window {
         padding: 40px;
         spacing: 18px;
         SectionTitle { text: Str.live; }
+        HorizontalLayout {
+            spacing: 14px;
+            GoldButton {
+                width: 240px;
+                height: 60px;
+                text: Str.playlist-add;
+                clicked => { root.add-playlist(root.playlist-url); }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                height: 60px;
+                placeholder-text: Str.playlist-hint;
+                text <=> root.playlist-url;
+                accepted => { root.add-playlist(root.playlist-url); }
+            }
+        }
         Text {
             text: Str.live-note;
             color: Theme.ivory-dim;
