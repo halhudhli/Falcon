@@ -161,7 +161,7 @@ pub fn addon_streams(addons: &[String], kind: &str, imdb: &str, season: u32, epi
 
 fn genre_names(ids: Option<&Vec<Value>>) -> String {
     let Some(ids)=ids else { return String::new() };
-    ids.iter().filter_map(|g| match g.as_i64().unwrap_or(0) {
+    ids.iter().map(|g| match g.as_i64().unwrap_or(0) {
         28|10759=>"أكشن",12=>"مغامرة",16=>"أنمي",35=>"كوميديا",80=>"جريمة",
         99=>"وثائقي",18=>"دراما",10751=>"عائلة",14|10765=>"خيال",36=>"تاريخ",
         27=>"رعب",10402=>"موسيقى",9648=>"غموض",10749=>"رومانسي",878=>"خيال علمي",
