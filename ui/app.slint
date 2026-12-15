@@ -295,6 +295,8 @@ export component AppWindow inherits Window {
     in-out property <string> key-tmdb: "";
     in-out property <string> key-gemini: "";
     in-out property <string> key-trakt: "";
+    in-out property <string> key-trakt-secret: "";
+    in-out property <string> key-simkl: "";
     in-out property <string> key-youtube: "";
     in-out property <string> epg-url: "";
     in-out property <string> dl-url: "";
@@ -807,7 +809,13 @@ export component AppWindow inherits Window {
                         SectionTitle { title: "المفاتيح والحسابات"; sub: "إدخال المفتاح يفعّل ميزته فورًا"; }
                         Field { label: "مفتاح TMDB (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
                         Field { label: "مفتاح Gemini (الرفيق والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
-                        Field { label: "رمز Trakt"; value <=> root.key-trakt; secret: true; }
+                        Field { label: "معرّف عميل Trakt"; value <=> root.key-trakt; secret: true; }
+                        Field { label: "سر عميل Trakt"; value <=> root.key-trakt-secret; secret: true; }
+                        Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
+                        HorizontalLayout { spacing: 12px;
+                            Btn { label: "ربط Trakt برمز جهاز"; width: 300px; clicked => { root.action("link-trakt"); } }
+                            Btn { label: "ربط Simkl برمز جهاز"; width: 300px; clicked => { root.action("link-simkl"); } }
+                        }
                         Field { label: "مفتاح YouTube Data"; value <=> root.key-youtube; secret: true; }
                         Field { label: "رابط دليل البرامج XMLTV"; value <=> root.epg-url; placeholder: "https://…/guide.xml.gz"; }
                         Btn { label: "حفظ المفاتيح وتفعيلها"; primary: true; width: 340px; clicked => { root.action("save-keys"); } }
@@ -824,6 +832,7 @@ export component AppWindow inherits Window {
                             Btn { label: "قياس الأداء"; primary: true; width: 220px; clicked => { root.action("diag-run"); } }
                             Btn { label: "فحص الشبكة"; width: 220px; clicked => { root.action("net-check"); } }
                             Btn { label: "مسح الذاكرة المؤقتة"; width: 300px; clicked => { root.action("clear-cache"); } }
+                            Btn { label: "الإبلاغ عن عطل بلقطة"; width: 300px; clicked => { root.action("bug-report"); } }
                         }
                         SectionTitle { title: "حالات الواجهة"; sub: "تحميل وفراغ وخطأ وانقطاع وقفل"; }
                         HorizontalLayout {
