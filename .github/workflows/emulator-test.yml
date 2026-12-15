@@ -66,13 +66,12 @@ jobs:
 
       - name: Build Falcon x86_64 (emulator) and arm64 (tablet)
         env:
-          FALCON_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
           FALCON_GEMINI_KEY: ${{ secrets.FALCON_GEMINI_KEY || secrets.LUXO_GEMINI_KEY }}
           FALCON_SIMKL_KEY: ${{ secrets.SIMKL_CLIENT_ID }}
-          FALCON_MDBLIST_KEY: ${{ secrets.MDBLIST_API_KEY }}
+          FALCON_MDBLIST_KEY: ${{ secrets.FALCON_MDBLIST_KEY || secrets.MDBLIST_API_KEY }}
           FALCON_YOUTUBE_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
-          for v in FALCON_GEMINI_KEY FALCON_SIMKL_KEY; do if [ -n "${!v}" ]; then echo "$v secret present"; else echo "$v secret missing"; fi; done
+          for v in FALCON_GEMINI_KEY FALCON_SIMKL_KEY FALCON_MDBLIST_KEY; do if [ -n "${!v}" ]; then echo "$v secret present"; else echo "$v secret missing"; fi; done
           chmod +x scripts/build-apk.sh
           scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
           scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
