@@ -1125,7 +1125,8 @@ fn run_app() {
         for (slot, baked) in [
             ("tmdb", env!("FALCON_TMDB_KEY")),
             ("gemini", env!("FALCON_GEMINI_KEY")),
-            ("trakt", env!("FALCON_TRAKT_KEY")),
+            ("simkl", env!("FALCON_SIMKL_KEY")),
+            ("mdblist", env!("FALCON_MDBLIST_KEY")),
             ("youtube", env!("FALCON_YOUTUBE_KEY")),
         ] {
             if s.keys.get(slot).map(|k| k.is_empty()).unwrap_or(true) && !baked.is_empty() {
@@ -1138,9 +1139,8 @@ fn run_app() {
         ui.set_profiles(model(PROFILES.iter().map(|p| slint::SharedString::from(*p)).collect::<Vec<_>>()));
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
         ui.set_key_gemini(s.keys.get("gemini").cloned().unwrap_or_default().into());
-        ui.set_key_trakt(s.keys.get("trakt").cloned().unwrap_or_default().into());
-        ui.set_key_trakt_secret(s.keys.get("trakt_secret").cloned().unwrap_or_default().into());
         ui.set_key_simkl(s.keys.get("simkl").cloned().unwrap_or_default().into());
+        ui.set_key_mdblist(s.keys.get("mdblist").cloned().unwrap_or_default().into());
         ui.set_key_youtube(s.keys.get("youtube").cloned().unwrap_or_default().into());
         ui.set_epg_url(s.keys.get("epg").cloned().unwrap_or_default().into());
     }
@@ -1236,7 +1236,7 @@ fn run_app() {
                     let up = s.started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
                     let counters: Vec<String> = s.counters.iter().map(|(k, v)| format!("{k}: {v}")).collect();
                     s.diag = format!(
-                        "المنصة: Rust + Slint (Femtovg) + مشغّل أندرويد الأصلي\nالهدف: ١٢٠ إطارًا فأكثر، حركة تحويل وشفافية فقط، صفوف افتراضية\nزمن الجلسة: {up} ثانية\nالكتالوج: {} عملًا ({})\nالقنوات: {} · الإضافات: {} · التنزيلات: {}\nعدادات الشبكة: {}\nالمفاتيح: أطوال فقط — TMDB {} · Gemini {} · Trakt {} · YouTube {}",
+                        "المنصة: Rust + Slint (Femtovg) + مشغّل أندرويد الأصلي\nالهدف: ١٢٠ إطارًا فأكثر، حركة تحويل وشفافية فقط، صفوف افتراضية\nزمن الجلسة: {up} ثانية\nالكتالوج: {} عملًا ({})\nالقنوات: {} · الإضافات: {} · التنزيلات: {}\nعدادات الشبكة: {}\nالمفاتيح: أطوال فقط — TMDB {} · Gemini {} · Simkl {} · MDBList {} · YouTube {}",
                         s.catalogue.len(),
                         if s.real_catalogue { "TMDB حقيقي" } else { "تجريبي موسوم" },
                         s.channels.len(),
@@ -1245,7 +1245,8 @@ fn run_app() {
                         if counters.is_empty() { "لا طلبات بعد".into() } else { counters.join(" · ") },
                         s.keys.get("tmdb").map(|k| k.len()).unwrap_or(0),
                         s.keys.get("gemini").map(|k| k.len()).unwrap_or(0),
-                        s.keys.get("trakt").map(|k| k.len()).unwrap_or(0),
+                        s.keys.get("simkl").map(|k| k.len()).unwrap_or(0),
+                        s.keys.get("mdblist").map(|k| k.len()).unwrap_or(0),
                         s.keys.get("youtube").map(|k| k.len()).unwrap_or(0),
                     );
                     drop(s);
@@ -1963,9 +1964,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.keys.insert("tmdb".into(), ui.get_key_tmdb().trim().into());
                     s.keys.insert("gemini".into(), ui.get_key_gemini().trim().into());
-                    s.keys.insert("trakt".into(), ui.get_key_trakt().trim().into());
-                    s.keys.insert("trakt_secret".into(), ui.get_key_trakt_secret().trim().into());
                     s.keys.insert("simkl".into(), ui.get_key_simkl().trim().into());
+                    s.keys.insert("mdblist".into(), ui.get_key_mdblist().trim().into());
                     s.keys.insert("youtube".into(), ui.get_key_youtube().trim().into());
                     s.keys.insert("epg".into(), ui.get_epg_url().trim().into());
                 }
@@ -1977,26 +1977,77 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     ui.set_busy(false);
                 }
             }
-            "link-trakt" | "link-simkl" => {
-                let trakt = a == "link-trakt";
+            "link-simkl" => {
                 let id = st.lock().unwrap_or_else(|e| e.into_inner())
-                    .keys.get(if trakt { "trakt" } else { "simkl" }).cloned().unwrap_or_default();
+                    .keys.get("simkl").cloned().unwrap_or_default();
                 if id.is_empty() {
-                    ui.set_status(if trakt {
-                        "يُدخل معرّف عميل Trakt ويُحفظ أولًا".into()
-                    } else {
-                        "يُدخل معرّف عميل Simkl ويُحفظ أولًا".into()
+                    ui.set_status("يُدخل معرّف عميل Simkl ويُحفظ أولًا".into());
+                } else {
+                    ui.set_busy(true);
+                    ui.set_status("يُطلب رمز ربط Simkl…".into());
+                    let weak2 = ui.as_weak();
+                    let st2 = st.clone();
+                    std::thread::spawn(move || {
+                        let weak3 = weak2.clone();
+                        let r = net::simkl_link(&id, move |msg| {
+                            spawn_ui(weak3.clone(), move |ui| ui.set_status(msg.into()));
+                        });
+                        match r {
+                            Ok(token) => {
+                                st2.lock().unwrap_or_else(|e| e.into_inner())
+                                    .keys.insert("simkl_token".into(), token);
+                                persist(&st2);
+                                spawn_ui(weak2, move |ui| {
+                                    ui.set_busy(false);
+                                    ui.set_status("اكتمل ربط Simkl وحُفظ رمزه على الجهاز — تُستخدم «مزامنة Simkl» لجلب المكتبة".into());
+                                });
+                            }
+                            Err(e) => spawn_ui(weak2, move |ui| {
+                                ui.set_busy(false);
+                                ui.set_status(format!("تعذّر ربط Simkl: {e}").into());
+                            }),
+                        }
                     });
+                }
+            }
+            "sync-simkl" => {
+                let (id, token) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.keys.get("simkl").cloned().unwrap_or_default(),
+                     s.keys.get("simkl_token").cloned().unwrap_or_default())
+                };
+                if id.is_empty() || token.is_empty() {
+                    ui.set_status("يُربط Simkl برمز جهاز أولًا ثم تُجرى المزامنة".into());
                 } else {
                     ui.set_busy(true);
                     let weak2 = ui.as_weak();
                     std::thread::spawn(move || {
-                        let r = if trakt { net::trakt_device_code(&id) } else { net::simkl_device_code(&id) };
+                        let r = net::simkl_sync(&id, &token);
                         spawn_ui(weak2, move |ui| {
                             ui.set_busy(false);
                             ui.set_status(match r {
-                                Ok((code, url)) => format!("رمز الربط {code} — يُدخل في {url}").into(),
-                                Err(e) => format!("تعذّر بدء الربط: {e}").into(),
+                                Ok(msg) => msg.into(),
+                                Err(e) => format!("تعذّرت مزامنة Simkl: {e}").into(),
+                            });
+                        });
+                    });
+                }
+            }
+            "sync-mdblist" => {
+                let key = st.lock().unwrap_or_else(|e| e.into_inner())
+                    .keys.get("mdblist").cloned().unwrap_or_default();
+                if key.is_empty() {
+                    ui.set_status("يُدخل مفتاح MDBList ويُحفظ أولًا".into());
+                } else {
+                    ui.set_busy(true);
+                    let weak2 = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let r = net::mdblist_sync(&key);
+                        spawn_ui(weak2, move |ui| {
+                            ui.set_busy(false);
+                            ui.set_status(match r {
+                                Ok(msg) => msg.into(),
+                                Err(e) => format!("تعذّرت مزامنة MDBList: {e}").into(),
                             });
                         });
                     });

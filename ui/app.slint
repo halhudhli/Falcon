@@ -294,9 +294,8 @@ export component AppWindow inherits Window {
     in-out property <string> companion-text: "";
     in-out property <string> key-tmdb: "";
     in-out property <string> key-gemini: "";
-    in-out property <string> key-trakt: "";
-    in-out property <string> key-trakt-secret: "";
     in-out property <string> key-simkl: "";
+    in-out property <string> key-mdblist: "";
     in-out property <string> key-youtube: "";
     in-out property <string> epg-url: "";
     in-out property <string> dl-url: "";
@@ -809,12 +808,12 @@ export component AppWindow inherits Window {
                         SectionTitle { title: "المفاتيح والحسابات"; sub: "إدخال المفتاح يفعّل ميزته فورًا"; }
                         Field { label: "مفتاح TMDB (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
                         Field { label: "مفتاح Gemini (الرفيق والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
-                        Field { label: "معرّف عميل Trakt"; value <=> root.key-trakt; secret: true; }
-                        Field { label: "سر عميل Trakt"; value <=> root.key-trakt-secret; secret: true; }
                         Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
+                        Field { label: "مفتاح MDBList"; value <=> root.key-mdblist; secret: true; }
                         HorizontalLayout { spacing: 12px;
-                            Btn { label: "ربط Trakt برمز جهاز"; width: 300px; clicked => { root.action("link-trakt"); } }
                             Btn { label: "ربط Simkl برمز جهاز"; width: 300px; clicked => { root.action("link-simkl"); } }
+                            Btn { label: "مزامنة Simkl"; width: 260px; clicked => { root.action("sync-simkl"); } }
+                            Btn { label: "مزامنة MDBList"; width: 280px; clicked => { root.action("sync-mdblist"); } }
                         }
                         Field { label: "مفتاح YouTube Data"; value <=> root.key-youtube; secret: true; }
                         Field { label: "رابط دليل البرامج XMLTV"; value <=> root.epg-url; placeholder: "https://…/guide.xml.gz"; }

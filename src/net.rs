@@ -456,23 +456,175 @@ pub fn youtube_trending(key: &str) -> Result<Vec<(String, String, String)>, Stri
     Ok(out)
 }
 
-// ---------------- Trakt / Simkl device linking ----------------
-pub fn trakt_device_code(client_id: &str) -> Result<(String, String), String> {
-    let mut r = agent().post("https://auth.trakt.tv/oauth/device/code")
-        .send_json(json!({"client_id": client_id})).map_err(|e| e.to_string())?;
-    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    Ok((v["user_code"].as_str().unwrap_or("").into(),
-        v["verification_url"].as_str().unwrap_or("https://trakt.tv/activate").into()))
+// ---------------- Simkl linking + sync (Trakt ignored by owner's order) ----------------
+// The owner's SIMKL_CLIENT_ID comes from the same registration Mawj uses
+// (AUTH V1 PIN flow: GET /oauth/pin, poll /oauth/pin/{code}). AUTH V2
+// registrations refuse V1, so V2 device flow is tried as a fallback.
+fn agent_status() -> ureq::Agent {
+    // Parse error bodies ourselves (polling answers 400 while pending).
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(25)))
+        .user_agent("Falcon/1.0 (Android tablet; Rust)")
+        .http_status_as_error(false)
+        .build()
+        .into()
 }
 
-pub fn simkl_device_code(client_id: &str) -> Result<(String, String), String> {
-    let mut r = agent().post("https://api.simkl.com/oauth2/device")
+fn simkl_params(client_id: &str) -> String {
+    format!("client_id={client_id}&app-name=falcon&app-version=1.0")
+}
+
+/// Link Simkl: `show` receives the Arabic instruction with the user code as
+/// soon as it exists; then polls until approval or expiry and returns the
+/// access token. Blocks the calling thread (call from a worker).
+pub fn simkl_link(client_id: &str, show: impl Fn(String)) -> Result<String, String> {
+    // --- AUTH V1 PIN ---
+    let v1 = agent_status()
+        .get(format!("https://api.simkl.com/oauth/pin?{}", simkl_params(client_id)))
+        .call()
+        .map_err(|e| e.to_string())
+        .and_then(|mut r| {
+            let code = r.status().as_u16();
+            let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+            if (200..300).contains(&code) && v["user_code"].as_str().is_some() {
+                Ok(v)
+            } else {
+                Err(format!("V1 {code}"))
+            }
+        });
+    if let Ok(v) = v1 {
+        let user_code = v["user_code"].as_str().unwrap_or_default().to_string();
+        let url = v["verification_uri"].as_str().unwrap_or("https://simkl.com/pin");
+        let interval = v["interval"].as_u64().unwrap_or(5).max(3);
+        let expires = v["expires_in"].as_u64().unwrap_or(900);
+        show(format!("رمز ربط Simkl {user_code} — يُدخل في {url} ويُنتظر الاعتماد"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(expires);
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_secs(interval));
+            let Ok(mut r) = agent_status()
+                .get(format!(
+                    "https://api.simkl.com/oauth/pin/{user_code}?{}",
+                    simkl_params(client_id)
+                ))
+                .call()
+            else { continue };
+            let Ok(v) = r.body_mut().read_json::<Value>() else { continue };
+            if let Some(tok) = v["access_token"].as_str().filter(|s| !s.is_empty()) {
+                return Ok(tok.to_string());
+            }
+            if v["result"].as_str() == Some("KO") && v["message"].as_str().is_some_and(|m| m.contains("expired")) {
+                break;
+            }
+        }
+        return Err("انتهت مهلة رمز Simkl قبل الاعتماد".into());
+    }
+    // --- AUTH V2 device flow (fallback for V2 registrations) ---
+    let mut r = agent_status()
+        .post("https://api.simkl.com/oauth2/device")
         .send_json(json!({"client_id": client_id, "scope": "media:read media:write"}))
         .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    Ok((v["user_code"].as_str().unwrap_or("").into(),
-        v["verification_uri_complete"].as_str()
-            .or_else(|| v["verification_uri"].as_str()).unwrap_or("https://simkl.com/pin").into()))
+    let device_code = v["device_code"].as_str().unwrap_or_default().to_string();
+    if !(200..300).contains(&status) || device_code.is_empty() {
+        return Err(format!(
+            "رفض Simkl بدء الربط ({status}): {}",
+            v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("معرّف عميل غير صالح")
+        ));
+    }
+    let user_code = v["user_code"].as_str().unwrap_or_default();
+    let url = v["verification_uri_complete"].as_str()
+        .or_else(|| v["verification_uri"].as_str()).unwrap_or("https://simkl.com/pin");
+    let mut interval = v["interval"].as_u64().unwrap_or(5).max(3);
+    let expires = v["expires_in"].as_u64().unwrap_or(900);
+    show(format!("رمز ربط Simkl {user_code} — يُفتح {url} ويُنتظر الاعتماد"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(expires);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_secs(interval));
+        let Ok(mut r) = agent_status()
+            .post("https://api.simkl.com/oauth2/token")
+            .send_json(json!({
+                "client_id": client_id,
+                "device_code": device_code,
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            }))
+        else { continue };
+        let Ok(v) = r.body_mut().read_json::<Value>() else { continue };
+        if let Some(tok) = v["access_token"].as_str().filter(|s| !s.is_empty()) {
+            return Ok(tok.to_string());
+        }
+        match v["error"].as_str() {
+            Some("slow_down") => interval += 5,
+            Some("expired_token") | Some("access_denied") => break,
+            _ => {}
+        }
+    }
+    Err("انتهت مهلة رمز Simkl قبل الاعتماد".into())
+}
+
+/// Read the linked Simkl library (all-items) and summarise counts.
+pub fn simkl_sync(client_id: &str, token: &str) -> Result<String, String> {
+    let mut r = agent_status()
+        .get(format!("https://api.simkl.com/sync/all-items?{}", simkl_params(client_id)))
+        .header("Authorization", format!("Bearer {token}"))
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if !(200..300).contains(&status) {
+        return Err(format!("رفض Simkl المزامنة ({status}) — يُعاد الربط برمز جهاز"));
+    }
+    let count = |k: &str| v[k].as_array().map(|a| a.len()).unwrap_or(0);
+    Ok(format!(
+        "اكتملت مزامنة Simkl: أفلام {} · مسلسلات {} · أنمي {}",
+        count("movies"), count("shows"), count("anime")
+    ))
+}
+
+// ---------------- MDBList sync (owner's API key) ----------------
+fn mdblist_get(key: &str, path: &str) -> Result<Value, String> {
+    let mut r = agent_status()
+        .get(format!("https://api.mdblist.com{path}?apikey={key}"))
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if (200..300).contains(&status) {
+        Ok(v)
+    } else {
+        Err(format!(
+            "رفض MDBList الطلب ({status}): {}",
+            v["error"].as_str().unwrap_or("مفتاح غير صالح")
+        ))
+    }
+}
+
+fn mdblist_count(v: &Value) -> usize {
+    if let Some(a) = v.as_array() {
+        return a.len();
+    }
+    for k in ["movies", "shows", "items", "watchlist", "watched"] {
+        if let Some(a) = v[k].as_array() {
+            return a.len();
+        }
+    }
+    0
+}
+
+/// Verify the MDBList key against /user, then read watched + playback sync
+/// lists and summarise. Read-only; nothing is written back.
+pub fn mdblist_sync(key: &str) -> Result<String, String> {
+    let user = mdblist_get(key, "/user")?;
+    let name = user["username"].as_str().unwrap_or("حساب MDBList");
+    let watched = mdblist_get(key, "/sync/watched").map(|v| mdblist_count(&v));
+    let playback = mdblist_get(key, "/sync/playback").map(|v| mdblist_count(&v));
+    match (watched, playback) {
+        (Ok(w), Ok(p)) => Ok(format!(
+            "اكتملت مزامنة MDBList ({name}): شاهد {w} · قيد المشاهدة {p}"
+        )),
+        (Ok(w), Err(_)) => Ok(format!("اكتملت مزامنة MDBList ({name}): شاهد {w}")),
+        (Err(e), _) => Err(format!("مفتاح MDBList صالح ({name}) لكن تعذّرت قراءة المزامنة: {e}")),
+    }
 }
 
 #[cfg(test)]
