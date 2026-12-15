@@ -29,6 +29,7 @@ export component AppWindow inherits Window {
     in-out property <string> assistant-q: "";
     in property <string> assistant-a: "";
     in property <string> t-cast: "";
+    in property <[Card]> related;
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -552,6 +553,17 @@ export component AppWindow inherits Window {
                     font-size: 17px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
+                }
+                if root.related.length > 0: SectionTitle { text: "أعمال مشابهة"; }
+                if root.related.length > 0: Flickable {
+                    height: 308px;
+                    content-width: max(self.width, root.related.length * 184px + 96px);
+                    init => { self.content-x = -(self.content-width - self.width); }
+                    for card[i] in root.related: CardView {
+                        x: root.related.length * 184px - (i + 1) * 184px;
+                        card: card;
+                        clicked => { root.open-card(card.id, card.typ); }
+                    }
                 }
                 SectionTitle { text: "مساعد Falcon"; }
                 HorizontalLayout {

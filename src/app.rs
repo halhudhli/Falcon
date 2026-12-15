@@ -424,6 +424,52 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             s.current_video = video_id.clone();
         }
         fetch_sources(&st2, &weak4, &title.typ, &video_id);
+        // related: search first genre across addons
+        if let Some(genre) = title.genres.first().cloned() {
+            let serving: Vec<addons::Addon> = lock(&st2).addons.clone();
+            let results = parallel_map(serving, 6, |a| addons::search_in(&a, &genre));
+            let mut related: Vec<Title> = Vec::new();
+            for list in results {
+                for t in list {
+                    if t.typ == title.typ && t.id != title.id
+                        && !related.iter().any(|x: &Title| x.id == t.id) {
+                        related.push(t);
+                    }
+                }
+            }
+            related.truncate(18);
+            {
+                let mut s = lock(&st2);
+                for t in &related {
+                    s.titles.insert(format!("{}:{}", t.typ, t.id), t.clone());
+                }
+                s.related = related.clone();
+            }
+            let weak6 = weak4.clone();
+            let st3 = st2.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak6.upgrade() {
+                    let model: Rc<VecModel<Card>> = Rc::new(VecModel::default());
+                    for t in &related {
+                        model.push(card(t));
+                    }
+                    ui.set_related(ModelRc::from(model));
+                    for (i, t) in related.iter().enumerate() {
+                        if t.poster.is_empty() { continue; }
+                        let weak7 = weak6.clone();
+                        load_image(&st3, t.poster.clone(), 240, 360, move |img| {
+                            if let Some(ui) = weak7.upgrade() {
+                                let m = ui.get_related();
+                                if let Some(mut card) = m.row_data(i) {
+                                    card.poster = img;
+                                    m.set_row_data(i, card);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        }
         let weak5 = weak4.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak5.upgrade() {
