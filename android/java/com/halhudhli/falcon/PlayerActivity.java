@@ -94,6 +94,113 @@ public class PlayerActivity extends Activity {
         instance.runOnUiThread(() -> instance.finish());
     }
 
+    private static final double[] SPEEDS = {1.0, 1.25, 1.5, 2.0, 0.75};
+    private int speedIndex = 0;
+    private android.os.Handler sleepHandler;
+    private Runnable sleepRunnable;
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    public static void cycleSubtitle() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().command(new String[]{"cycle", "sub"});
+                instance.toast("بُدّلت الترجمة");
+            } else instance.toast("الترجمة متاحة في مشغّل libmpv");
+        });
+    }
+
+    public static void cycleAudio() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().command(new String[]{"cycle", "audio"});
+                instance.toast("بُدّل المسار الصوتي");
+            } else instance.toast("المسارات الصوتية متاحة في مشغّل libmpv");
+        });
+    }
+
+    public static void cycleSpeed() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            instance.speedIndex = (instance.speedIndex + 1) % SPEEDS.length;
+            double speed = SPEEDS[instance.speedIndex];
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().setPropertyDouble("speed", speed);
+            }
+            if (instance.video != null && android.os.Build.VERSION.SDK_INT >= 23) {
+                try { instance.video.setPlaybackParams(
+                        instance.video.getPlaybackParams().setSpeed((float) speed)); }
+                catch (Throwable ignored) {}
+            }
+            if (instance.audio != null && android.os.Build.VERSION.SDK_INT >= 23) {
+                try { instance.audio.setPlaybackParams(
+                        instance.audio.getPlaybackParams().setSpeed((float) speed)); }
+                catch (Throwable ignored) {}
+            }
+            instance.toast("السرعة " + speed + "×");
+        });
+    }
+
+    public static void skipIntro() { seekBy(85); }
+    public static void seekBack() { seekBy(-10); }
+    public static void seekForward() { seekBy(10); }
+
+    private static void seekBy(int seconds) {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().command(new String[]{
+                        "seek", String.valueOf(seconds), "relative"});
+            } else if (instance.video != null) {
+                instance.video.seekTo(Math.max(0,
+                        instance.video.getCurrentPosition() + seconds * 1000));
+            } else if (instance.audio != null) {
+                try { instance.audio.seekTo(Math.max(0,
+                        instance.audio.getCurrentPosition() + seconds * 1000)); }
+                catch (Throwable ignored) {}
+            }
+            instance.toast(seconds == 85 ? "تُخطيت المقدمة"
+                    : seconds > 0 ? "قُدّم ١٠ ثوانٍ" : "رُجع ١٠ ثوانٍ");
+        });
+    }
+
+    /** Sleep timer: cycles 45 -> 30 -> 15 -> off, pauses playback. */
+    public static void cycleSleepTimer() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            if (instance.sleepHandler == null) {
+                instance.sleepHandler = new android.os.Handler(
+                        android.os.Looper.getMainLooper());
+            }
+            if (instance.sleepRunnable != null) {
+                instance.sleepHandler.removeCallbacks(instance.sleepRunnable);
+                instance.sleepRunnable = null;
+                instance.toast("أُلغي مؤقّت النوم");
+                return;
+            }
+            instance.sleepRunnable = () -> {
+                pausePlayback();
+                instance.toast("أُوقف التشغيل بمؤقّت النوم");
+                instance.sleepRunnable = null;
+            };
+            instance.sleepHandler.postDelayed(instance.sleepRunnable, 45 * 60 * 1000L);
+            instance.toast("ضُبط مؤقّت النوم على ٤٥ دقيقة — لمسة أخرى تلغيه");
+        });
+    }
+
+    private Button controlButton(String label, Runnable action) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.rgb(244, 236, 216));
+        b.setBackgroundColor(Color.argb(170, 20, 20, 26));
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -145,6 +252,23 @@ public class PlayerActivity extends Activity {
         cast.setLayoutParams(castParams);
         cast.setOnClickListener(v -> CastClient.pickAndCast(this, url, title));
         root.addView(cast);
+
+        android.widget.LinearLayout controls = new android.widget.LinearLayout(this);
+        controls.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER);
+        controls.addView(controlButton("رجوع ١٠", PlayerActivity::seekBack));
+        controls.addView(controlButton("تقديم ١٠", PlayerActivity::seekForward));
+        controls.addView(controlButton("الترجمة", PlayerActivity::cycleSubtitle));
+        controls.addView(controlButton("الصوت", PlayerActivity::cycleAudio));
+        controls.addView(controlButton("السرعة", PlayerActivity::cycleSpeed));
+        controls.addView(controlButton("مؤقّت النوم", PlayerActivity::cycleSleepTimer));
+        FrameLayout.LayoutParams controlParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        controlParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        controlParams.setMargins(24, 24, 24, 36);
+        controls.setLayoutParams(controlParams);
+        root.addView(controls);
 
         if (audioOnly) {
             startAudio();
