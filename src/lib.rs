@@ -142,6 +142,8 @@ struct State {
     season: u32,
     player_url: String,
     player_segments: String,
+    player_headers: String,
+    player_subs: String,
     player_title: String,
     player_audio: bool,
     player_playing: bool,
@@ -1110,10 +1112,10 @@ mod platform {
         }
     }
 
-    pub fn play(url: &str, title: &str, audio: bool) { play_segments(url, title, audio, "") }
+    pub fn play(url: &str, title: &str, audio: bool) { play_segments(url, title, audio, "", "", "") }
 
-    pub fn play_segments(url: &str, title: &str, audio: bool, segments: &str) {
-        let (url, title, segments) = (url.to_string(), title.to_string(), segments.to_string());
+    pub fn play_segments(url: &str, title: &str, audio: bool, segments: &str, headers: &str, subs: &str) {
+        let (url, title, segments, headers, subs) = (url.to_string(), title.to_string(), segments.to_string(), headers.to_string(), subs.to_string());
         with_env(|env, activity| {
             let cls = env.find_class("com/halhudhli/falcon/PlayerActivity");
             let Ok(cls) = cls else { return };
@@ -1124,7 +1126,7 @@ mod platform {
                     jni::objects::JValue::Object(&cls),
                 ])
                 .unwrap();
-            for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("segments", segments.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
+            for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("segments", segments.as_str()), ("headers", headers.as_str()), ("subtitles", subs.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
                 let jk = env.new_string(k).unwrap();
                 let jv = env.new_string(v).unwrap();
                 let _ = env.call_method(&intent, "putExtra",
@@ -1220,7 +1222,7 @@ mod platform {
 #[cfg(not(target_os = "android"))]
 mod platform {
     pub fn play(_url: &str, _title: &str, _audio: bool) {}
-    pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str) {}
+    pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str, _h: &str, _b: &str) {}
     pub fn open_url(_url: &str) {}
     pub fn player_control(_method: &str) {}
     pub fn request_media() {
@@ -1258,6 +1260,8 @@ fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: Str
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
         s.player_url = url;
         s.player_segments = String::new();
+        s.player_headers = String::new();
+        s.player_subs = String::new();
         s.player_title = title.clone();
         s.player_audio = audio;
         s.player_playing = false;
@@ -2144,16 +2148,16 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 fetch_sources(&st, ui.as_weak());
             }
             "play-external" => {
-                let (url, title, audio, segments) = {
+                let (url, title, audio, segments, headers, subs) = {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.player_playing = true;
-                    (s.player_url.clone(), s.player_title.clone(), s.player_audio, s.player_segments.clone())
+                    (s.player_url.clone(), s.player_title.clone(), s.player_audio, s.player_segments.clone(), s.player_headers.clone(), s.player_subs.clone())
                 };
                 ui.set_player_playing(true);
                 if url.is_empty() {
                     toast(&ui, "لا مصدر محدد بعد");
                 } else {
-                    platform::play_segments(&url, &title, audio, &segments);
+                    platform::play_segments(&url, &title, audio, &segments, &headers, &subs);
                 }
             }
             "cast" => {
