@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🦅 FALCON
+<img src="assets/falcon-logo.webp" width="220" alt="Falcon">
+
+# FALCON
 
 ### صقرٌ يرى كل شيء من علٍ، وينقضّ على ما يستحق المشاهدة
 
