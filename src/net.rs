@@ -181,6 +181,8 @@ pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
                 let date = r["release_date"].as_str().or(r["first_air_date"].as_str()).unwrap_or("");
                 out.push(Title {
                     id,
+                    original: r["original_title"].as_str()
+                        .or(r["original_name"].as_str()).unwrap_or(&name).to_string(),
                     name,
                     kind: if kind == "movie" { "movie" } else if kind == "anime" { "anime" } else { "series" },
                     year: date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0),
@@ -215,6 +217,9 @@ pub fn tmdb_details(key: &str, title: &mut Title) {
     if let Ok(v) = get_json(&url) {
         if let Some(imdb) = v["external_ids"]["imdb_id"].as_str().or(v["imdb_id"].as_str()) {
             title.imdb = imdb.to_string();
+        }
+        if let Some(o) = v["original_title"].as_str().or(v["original_name"].as_str()) {
+            if !o.is_empty() { title.original = o.to_string(); }
         }
         if title.story.is_empty() {
             title.story = v["overview"].as_str().unwrap_or("").to_string();
@@ -273,6 +278,8 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
             out.push(Title {
                 id,
                 name: r["title"].as_str().or(r["name"].as_str()).unwrap_or("").into(),
+                original: r["original_title"].as_str()
+                    .or(r["original_name"].as_str()).unwrap_or("").into(),
                 kind: if mt == "movie" { "movie" } else { "series" },
                 year: r["release_date"].as_str().or(r["first_air_date"].as_str())
                     .and_then(|d| d.get(..4)).and_then(|y| y.parse().ok()).unwrap_or(0),
@@ -639,4 +646,252 @@ mod tests {
         assert_eq!(chans[0].tvg_id, "A.sa");
         assert_eq!(chans[1].group, "Sport");
     }
+}
+
+// ---------------- YouTube ad-free (Stream-Tube method, MIT) ----------------
+// Adapted functionally from Avaneesh-Inamdar/Stream-Tube-Desktop (MIT):
+// the visionOS Innertube client returns an HLS manifest that needs neither
+// a PO token nor JS challenge solving, so libmpv plays it with no ads.
+// iOS client is the fallback. SponsorBlock segments skip in-video sponsors.
+fn yt_visitor_data() -> String {
+    let body = json!({"context": {"client": {
+        "clientName": "WEB", "clientVersion": "2.20251120.01.00",
+        "hl": "ar", "gl": "SA"}}});
+    let Ok(mut r) = agent()
+        .post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .send_json(body)
+    else { return String::new() };
+    let Ok(v) = r.body_mut().read_json::<Value>() else { return String::new() };
+    v["responseContext"]["visitorData"].as_str().unwrap_or("").to_string()
+}
+
+fn yt_hls_client(video_id: &str, name: &str, version: &str, id: &str, ua: &str,
+                 device: Value, visitor: &str) -> Result<String, String> {
+    let mut client = json!({
+        "clientName": name, "clientVersion": version,
+        "hl": "ar", "gl": "SA", "userAgent": ua});
+    if let (Some(c), Some(d)) = (client.as_object_mut(), device.as_object()) {
+        for (k, v) in d { c.insert(k.clone(), v.clone()); }
+    }
+    if !visitor.is_empty() {
+        client["visitorData"] = json!(visitor);
+    }
+    let body = json!({"videoId": video_id, "contentCheckOk": true,
+        "racyCheckOk": true, "context": {"client": client}});
+    let mut req = agent()
+        .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .header("User-Agent", ua)
+        .header("X-YouTube-Client-Name", id)
+        .header("X-YouTube-Client-Version", version)
+        .header("Origin", "https://www.youtube.com");
+    if !visitor.is_empty() {
+        req = req.header("X-Goog-Visitor-Id", visitor);
+    }
+    let mut r = req.send_json(body).map_err(|e| e.to_string())?;
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if let Some(hls) = v["streamingData"]["hlsManifestUrl"].as_str() {
+        if !hls.is_empty() { return Ok(hls.to_string()); }
+    }
+    let reason = v["playabilityStatus"]["reason"].as_str()
+        .unwrap_or("لا بث متاح لهذا المقطع");
+    Err(reason.to_string())
+}
+
+/// Ad-free HLS stream for a YouTube video id (visionOS, then iOS).
+pub fn youtube_hls(video_id: &str) -> Result<String, String> {
+    let visitor = yt_visitor_data();
+    yt_hls_client(video_id, "VISIONOS", "1.02", "101",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        json!({"deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+               "osName": "visionOS", "osVersion": "26.5.23O471"}),
+        &visitor)
+    .or_else(|_| yt_hls_client(video_id, "IOS", "20.10.4", "5",
+        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        json!({"deviceMake": "Apple", "deviceModel": "iPhone16,2",
+               "osName": "iPhone", "osVersion": "18.3.2.22D82"}),
+        ""))
+}
+
+/// SponsorBlock skip segments (start, end) in seconds; empty on any failure.
+pub fn sponsor_segments(video_id: &str) -> Vec<(f64, f64)> {
+    use sha2::{Digest, Sha256};
+    let hash = format!("{:x}", Sha256::digest(video_id.as_bytes()));
+    let cats = "%5B%22sponsor%22%2C%22selfpromo%22%2C%22interaction%22%2C%22intro%22%2C%22outro%22%5D";
+    let url = format!("https://sponsor.ajay.app/api/skipSegments/{}?categories={cats}",
+                      &hash[..4]);
+    let Ok(v) = get_json(&url) else { return Vec::new() };
+    let Some(rows) = v.as_array() else { return Vec::new() };
+    for row in rows {
+        if row["videoID"].as_str() != Some(video_id) { continue; }
+        let mut out = Vec::new();
+        if let Some(segs) = row["segments"].as_array() {
+            for s in segs {
+                if s["actionType"].as_str() != Some("skip") { continue; }
+                if let (Some(a), Some(b)) = (s["segment"][0].as_f64(), s["segment"][1].as_f64()) {
+                    if b > a { out.push((a, b)); }
+                }
+            }
+        }
+        out.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
+        return out;
+    }
+    Vec::new()
+}
+
+/// YouTube search via the owner's Data API key (entered in-app only).
+pub fn youtube_search(key: &str, q: &str) -> Result<Vec<(String, String, String)>, String> {
+    let q = q.replace(' ', "+");
+    let v = get_json(&format!(
+        "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&regionCode=SA&relevanceLanguage=ar&q={q}&key={key}"
+    ))?;
+    let mut out = Vec::new();
+    if let Some(rows) = v["items"].as_array() {
+        for r in rows {
+            let id = r["id"]["videoId"].as_str().unwrap_or("");
+            if id.is_empty() { continue; }
+            out.push((
+                r["snippet"]["title"].as_str().unwrap_or("").into(),
+                r["snippet"]["channelTitle"].as_str().unwrap_or("").into(),
+                id.into(),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+// ---------------- Work music: AnimeThemes + soundtrack ----------------
+/// One playable work-music row: (label, sub, url, audio_only).
+pub type OstRow = (String, String, String, bool);
+
+fn url_escape(s: &str) -> String {
+    s.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' =>
+            (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+/// Anime opening/ending themes from AnimeThemes (free, no key):
+/// search the anime, then expand themes -> entries -> videos (+audio).
+fn norm(s: &str) -> String {
+    s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// Exact-title match only: normalized original name must equal the result
+/// name (or a synonym), and the year must agree when both are known.
+pub fn anime_themes(name: &str, year: u32) -> Result<Vec<OstRow>, String> {
+    let search = get_json(&format!(
+        "https://api.animethemes.moe/search?q={}&include[anime]=animesynonyms",
+        url_escape(name)))?;
+    let want = norm(name);
+    let slug = search["search"]["anime"].as_array()
+        .and_then(|rows| rows.iter().find(|r| {
+            let name_ok = norm(r["name"].as_str().unwrap_or("")) == want
+                || r["animesynonyms"].as_array().map(|syns| syns.iter().any(|s|
+                    norm(s["text"].as_str().unwrap_or("")) == want)).unwrap_or(false);
+            let y = r["year"].as_u64().unwrap_or(0) as u32;
+            name_ok && (year == 0 || y == 0 || y == year)
+        }))
+        .and_then(|r| r["slug"].as_str())
+        .ok_or("لا مطابقة موثوقة في AnimeThemes لهذا العمل")?.to_string();
+    let v = get_json(&format!(
+        "https://api.animethemes.moe/anime/{slug}?include=animethemes.animethemeentries.videos.audio,animethemes.song.artists"))?;
+    let mut out = Vec::new();
+    if let Some(themes) = v["anime"]["animethemes"].as_array() {
+        for th in themes {
+            let kind = match th["type"].as_str().unwrap_or("") {
+                "OP" => "أوپنينق", "ED" => "إندينق", other => other,
+            };
+            let seq = th["sequence"].as_u64().unwrap_or(1);
+            let song = th["song"]["title"].as_str().unwrap_or("");
+            let artists = th["song"]["artists"].as_array()
+                .map(|a| a.iter().filter_map(|x| x["name"].as_str())
+                    .collect::<Vec<_>>().join("، "))
+                .unwrap_or_default();
+            let label = format!("{kind} {seq} — {song}");
+            if let Some(entries) = th["animethemeentries"].as_array() {
+                for e in entries {
+                    if let Some(videos) = e["videos"].as_array() {
+                        // best resolution first
+                        let mut vids: Vec<&Value> = videos.iter().collect();
+                        vids.sort_by_key(|x| std::cmp::Reverse(
+                            x["resolution"].as_u64().unwrap_or(0)));
+                        if let Some(vid) = vids.first() {
+                            if let Some(link) = vid["link"].as_str() {
+                                out.push((label.clone(),
+                                    format!("فيديو · {artists}"), link.into(), false));
+                            }
+                            if let Some(link) = vid["audio"]["link"].as_str() {
+                                out.push((label.clone(),
+                                    format!("صوت فقط · {artists}"), link.into(), true));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if out.is_empty() { return Err("لا أوپنينق أو إندينق متاح لهذا العمل".into()); }
+    Ok(out)
+}
+
+/// Soundtrack songs for a movie/show. Tunefind's API is paid-only, so its
+/// public page is tried first; iTunes Search (free, no key) is the fallback
+/// with 30s previews. Rows link onward to ad-free YouTube playback by title.
+pub fn soundtrack(title: &str, year: u32) -> Result<Vec<OstRow>, String> {
+    if let Ok(rows) = tunefind_page(title, year) {
+        if !rows.is_empty() { return Ok(rows); }
+    }
+    let q = url_escape(&format!("{title} soundtrack"));
+    let v = get_json(&format!(
+        "https://itunes.apple.com/search?term={q}&media=music&entity=song&limit=25"))?;
+    let mut out = Vec::new();
+    if let Some(rows) = v["results"].as_array() {
+        for r in rows {
+            let track = r["trackName"].as_str().unwrap_or("");
+            let artist = r["artistName"].as_str().unwrap_or("");
+            let album = r["collectionName"].as_str().unwrap_or("");
+            if track.is_empty() { continue; }
+            // precise: album must name this work and be its soundtrack,
+            // release year must agree when known; no generic results
+            let album_n = norm(album);
+            let title_n = norm(title);
+            let is_ost = album_n.contains("soundtrack")
+                || album_n.contains("motionpicture")
+                || album_n.contains("originalscore")
+                || album_n.contains("musicscore");
+            if title_n.is_empty() || !album_n.contains(&title_n) || !is_ost { continue; }
+            let rel = r["releaseDate"].as_str().unwrap_or("")
+                .get(..4).and_then(|y| y.parse::<u32>().ok()).unwrap_or(0);
+            if year != 0 && rel != 0 && rel.abs_diff(year) > 1 { continue; }
+            // url carries the YouTube query; playback resolves it ad-free
+            out.push((track.into(), format!("{artist} · {album}"),
+                      format!("ytq:{track} {artist}"), false));
+        }
+    }
+    if out.is_empty() { return Err("لا مطابقة ساوند تراك موثوقة لهذا العمل".into()); }
+    Ok(out)
+}
+
+fn tunefind_page(title: &str, year: u32) -> Result<Vec<OstRow>, String> {
+    let slug: String = title.to_lowercase().chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+    let slug = slug.trim_matches('-').replace("--", "-");
+    for url in [format!("https://www.tunefind.com/movie/{slug}-{year}"),
+                format!("https://www.tunefind.com/show/{slug}")] {
+        let Ok(html) = get_text(&url) else { continue };
+        let mut out = Vec::new();
+        // song rows: <a ... href="/song/...">Title</a> near artist links
+        for part in html.split("href=\"/song/").skip(1).take(40) {
+            let Some(end) = part.find("</a>") else { continue };
+            let text = part[..end].rsplit('>').next().unwrap_or("").trim();
+            if text.is_empty() || text.len() > 120 { continue; }
+            out.push((text.to_string(), "Tunefind".into(),
+                      format!("ytq:{text} {title} soundtrack"), false));
+        }
+        if !out.is_empty() { return Ok(out); }
+    }
+    Err("Tunefind غير متاح".into())
 }
