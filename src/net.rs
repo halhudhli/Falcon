@@ -445,22 +445,55 @@ pub fn gemini_ask(key: &str, prompt: &str) -> Result<String, String> {
         .to_string())
 }
 
-// ---------------- YouTube Data (owner's key) ----------------
-pub fn youtube_trending(key: &str) -> Result<Vec<(String, String, String)>, String> {
-    let v = get_json(&format!(
-        "https://www.googleapis.com/youtube/v3/videos?part=snippet&chart=mostPopular&regionCode=SA&maxResults=25&key={key}"
-    ))?;
-    let mut out = Vec::new();
-    if let Some(rows) = v["items"].as_array() {
-        for r in rows {
-            out.push((
-                r["snippet"]["title"].as_str().unwrap_or("").into(),
-                r["snippet"]["channelTitle"].as_str().unwrap_or("").into(),
-                r["id"].as_str().unwrap_or("").into(),
-            ));
+// ---------------- YouTube keyless (Stream Tube experience, MIT) ----------------
+// Search and trending run on Innertube with no Data API key at all; the
+// in-app key field stays optional and is never required. Trending uses a
+// view-count-sorted Innertube search (FEtrending browse is rejected).
+fn yt_search_innertube(q: &str, params: Option<&str>) -> Result<Vec<(String, String, String)>, String> {
+    let mut body = json!({"context": {"client": {
+        "clientName": "WEB", "clientVersion": "2.20251120.01.00",
+        "hl": "ar", "gl": "SA"}}, "query": q});
+    if let Some(p) = params { body["params"] = json!(p); }
+    let mut r = agent()
+        .post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .send_json(body).map_err(|e| e.to_string())?;
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    fn runs(v: &Value) -> String {
+        v["runs"].as_array().map(|rs| rs.iter()
+            .filter_map(|r| r["text"].as_str()).collect::<Vec<_>>().join(""))
+            .unwrap_or_default()
+    }
+    fn walk(v: &Value, out: &mut Vec<(String, String, String)>) {
+        match v {
+            Value::Object(map) => {
+                if let Some(vr) = map.get("videoRenderer") {
+                    let id = vr["videoId"].as_str().unwrap_or("");
+                    if !id.is_empty() && !out.iter().any(|(_, _, i)| i == id) {
+                        out.push((runs(&vr["title"]), runs(&vr["ownerText"]), id.into()));
+                    }
+                }
+                for x in map.values() { walk(x, out); }
+            }
+            Value::Array(rows) => for x in rows { walk(x, out); },
+            _ => {}
         }
     }
+    let mut out = Vec::new();
+    walk(&v, &mut out);
+    if out.is_empty() { return Err("لا نتائج يوتيوب".into()); }
     Ok(out)
+}
+
+/// Keyless YouTube search (Innertube). Verified live: "One piece".
+pub fn youtube_search(q: &str) -> Result<Vec<(String, String, String)>, String> {
+    yt_search_innertube(q, Some("EgIQAQ%3D%3D"))
+}
+
+/// Keyless trending: view-count-sorted Innertube search, Arabic first.
+pub fn youtube_trending() -> Result<Vec<(String, String, String)>, String> {
+    yt_search_innertube("الرائج اليوم السعودية", Some("CAMSAhAB"))
+        .or_else(|_| yt_search_innertube("trending today", Some("CAMSAhAB")))
 }
 
 // ---------------- Simkl linking + sync ----------------
@@ -738,27 +771,6 @@ pub fn sponsor_segments(video_id: &str) -> Vec<(f64, f64)> {
         return out;
     }
     Vec::new()
-}
-
-/// YouTube search via the owner's Data API key (entered in-app only).
-pub fn youtube_search(key: &str, q: &str) -> Result<Vec<(String, String, String)>, String> {
-    let q = q.replace(' ', "+");
-    let v = get_json(&format!(
-        "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&regionCode=SA&relevanceLanguage=ar&q={q}&key={key}"
-    ))?;
-    let mut out = Vec::new();
-    if let Some(rows) = v["items"].as_array() {
-        for r in rows {
-            let id = r["id"]["videoId"].as_str().unwrap_or("");
-            if id.is_empty() { continue; }
-            out.push((
-                r["snippet"]["title"].as_str().unwrap_or("").into(),
-                r["snippet"]["channelTitle"].as_str().unwrap_or("").into(),
-                id.into(),
-            ));
-        }
-    }
-    Ok(out)
 }
 
 // ---------------- Work music: AnimeThemes + soundtrack ----------------
