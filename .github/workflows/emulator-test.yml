@@ -167,7 +167,7 @@ jobs:
             adb exec-out screencap -p > shots/08-swipe.png
             adb root || true
             sleep 3
-            adb shell am start -n com.halhudhli.falcon/com.halhudhli.falcon.PlayerActivity --es url "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" --es title "mpv-test" --es engine mpv --es headers "User-Agent: FalconGate" --es subtitles "https://raw.githubusercontent.com/opensubtitles/opensubtitles-api/master/README.md"
+            adb shell am start -n com.halhudhli.falcon/com.halhudhli.falcon.PlayerActivity --es url "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" --es title "mpv-test" --es engine mpv --es headers "User-Agent:FalconGate" --es subtitles "https://raw.githubusercontent.com/opensubtitles/opensubtitles-api/master/README.md"
             sleep 20
             adb exec-out screencap -p > shots/09-player.png
             adb logcat -d > shots/logcat.txt
