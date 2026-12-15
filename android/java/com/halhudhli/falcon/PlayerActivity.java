@@ -462,11 +462,11 @@ public class PlayerActivity extends Activity {
                     // (path/duration known), then add each subtitle once,
                     // Arabic first as delivered.
                     boolean ready = false;
-                    for (int attempt = 0; attempt < 30 && mpvAlive && !isFinishing(); attempt++) {
+                    for (int attempt = 0; attempt < 15 && mpvAlive && !isFinishing(); attempt++) {
                         try {
                             Double duration = mpvView.getMpv().getPropertyDouble("duration");
                             Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
-                            if (duration != null && duration > 0 && pos != null) {
+                            if (pos != null || (duration != null && duration > 0)) {
                                 ready = true;
                                 break;
                             }
