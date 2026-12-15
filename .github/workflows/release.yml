@@ -5,7 +5,7 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v1.0.42
+        default: v1.0.43
 permissions:
   contents: write
 jobs:
@@ -79,4 +79,4 @@ jobs:
           gh release upload "${{ inputs.tag }}" Falcon-arm64.apk --clobber || \
           gh release create "${{ inputs.tag }}" Falcon-arm64.apk \
             --title "Falcon ${{ inputs.tag }} — Al-Majtham wa al-Diwan" \
-            --notes "Real production build: Al-Majtham wa al-Diwan identity (split-wing hero, perch navigation, feather cards, ledger sections), Amiri + IBM Plex Sans Arabic fonts, libmpv player, Chromecast default receiver. Verified on accelerated KVM emulator (launch, navigation, libmpv playback, clean logcat); not yet tried on the owner's tablet."
+            --notes "Real production build: Al-Majtham wa al-Diwan identity (split-wing hero, perch navigation, feather cards, ledger sections), Amiri + IBM Plex Sans Arabic fonts, libmpv player, Chromecast default receiver, real player controls (subtitle/audio track cycling, speed, seek, skip-intro, sleep timer). Verified on accelerated KVM emulator (launch, navigation, libmpv playback, clean logcat); not yet tried on the owner's tablet."
