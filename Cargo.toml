@@ -20,6 +20,7 @@ slint = { version = "1.19", default-features = false, features = [
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 serde_json = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
