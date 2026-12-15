@@ -40,6 +40,7 @@
 
         <activity
             android:name=".PlayerActivity"
+            android:exported="true"
             android:label="Falcon Player"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
