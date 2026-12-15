@@ -1,4 +1,4 @@
-import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
+import { LineEdit, Switch, ScrollView, InputType } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Str } from "strings.slint";
 import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle } from "components.slint";
@@ -151,7 +151,7 @@ export component AppWindow inherits Window {
                     width: 520px;
                     height: 56px;
                     placeholder-text: Str.password;
-                    input-type: password;
+                    input-type: InputType.password;
                     text <=> root.password;
                     font-size: 18px;
                     accepted => { root.login(root.email, root.password); }
@@ -361,8 +361,6 @@ export component AppWindow inherits Window {
             }
 
             if root.status != "": Text {
-                x: 48px;
-                width: parent.width - 96px;
                 text: root.status;
                 color: Theme.ivory-dim;
                 font-size: 16px;
@@ -372,19 +370,19 @@ export component AppWindow inherits Window {
 
             for row in root.rows: VerticalLayout {
                 spacing: 12px;
+                padding-left: 48px;
+                padding-right: 48px;
                 SectionTitle {
-                    x: 48px;
-                    width: parent.width - 96px;
                     text: row.title;
                 }
                 Flickable {
                     height: 308px;
-                    viewport-width: max(self.width, row.cards.length * 184px + 96px);
+                    content-width: max(self.width, row.cards.length * 184px + 96px);
                     init => {
-                        self.viewport-x = -(self.viewport-width - self.width);
+                        self.content-x = -(self.content-width - self.width);
                     }
                     for card[i] in row.cards: CardView {
-                        x: row.cards.length * 184px - (i + 1) * 184px + 48px;
+                        x: row.cards.length * 184px - (i + 1) * 184px;
                         card: card;
                         clicked => { root.open-card(card.id, card.typ); }
                     }
@@ -431,7 +429,7 @@ export component AppWindow inherits Window {
         }
         Flickable {
             vertical-stretch: 1;
-            viewport-height: max(self.height, ceil(root.grid.length / 6) * 324px + 24px);
+            content-height: max(self.height, ceil(root.grid.length / 6) * 324px + 24px);
             for card[i] in root.grid: CardView {
                 x: parent.width - 48px - (mod(i, 6) + 1) * 184px;
                 y: floor(i / 6) * 324px;
@@ -597,7 +595,7 @@ export component AppWindow inherits Window {
         }
         Flickable {
             vertical-stretch: 1;
-            viewport-height: max(self.height, ceil(root.channels.length / 4) * 150px + 24px);
+            content-height: max(self.height, ceil(root.channels.length / 4) * 150px + 24px);
             for ch[i] in root.channels: Rectangle {
                 x: parent.width - 48px - (mod(i, 4) + 1) * 300px;
                 y: floor(i / 4) * 150px;
