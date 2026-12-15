@@ -1,4 +1,4 @@
-import { LineEdit, Switch, ScrollView, InputType } from "std-widgets.slint";
+import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Str } from "strings.slint";
 import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle } from "components.slint";
@@ -151,7 +151,7 @@ export component AppWindow inherits Window {
                     width: 520px;
                     height: 56px;
                     placeholder-text: Str.password;
-                    input-type: InputType.password;
+                    input-type: true ? password : text;
                     text <=> root.password;
                     font-size: 18px;
                     accepted => { root.login(root.email, root.password); }
