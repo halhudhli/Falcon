@@ -22,6 +22,7 @@ export component AppWindow inherits Window {
     in-out property <string> email: "";
     in-out property <string> pass-text: "";
     in-out property <string> playlist-url: "";
+    in-out property <string> channel-query: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -63,6 +64,7 @@ export component AppWindow inherits Window {
     callback play-best();
     callback toggle-library();
     callback add-playlist(string);
+    callback search-channels(string);
     callback play-source(int);
     callback open-episode(string);
     callback play-channel(int);
@@ -425,6 +427,12 @@ export component AppWindow inherits Window {
                 accepted => { root.search(root.query); }
             }
         }
+        LineEdit {
+            height: 56px;
+            placeholder-text: "بحث في القنوات والمجموعات…";
+            text <=> root.channel-query;
+            edited => { root.search-channels(root.channel-query); }
+        }
         if root.status != "": Text {
             text: root.status;
             color: Theme.ivory-dim;
@@ -612,6 +620,12 @@ export component AppWindow inherits Window {
             font-size: 16px;
             horizontal-alignment: right;
             wrap: word-wrap;
+        }
+        LineEdit {
+            height: 56px;
+            placeholder-text: "بحث في القنوات والمجموعات…";
+            text <=> root.channel-query;
+            edited => { root.search-channels(root.channel-query); }
         }
         if root.status != "": Text {
             text: root.status;

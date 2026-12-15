@@ -584,6 +584,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
         {
             let mut s = lock(&st2);
             s.log(format!("live channels: {}", channels.len()));
+            s.visible_channels = (0..channels.len()).collect();
             s.channels = channels.clone();
         }
         let weak3 = weak2.clone();
@@ -617,6 +618,38 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
             }
         });
         set_status(&weak2, "", false);
+    });
+}
+
+fn render_channels(st: &Shared, weak: &Weak<AppWindow>, query: &str) {
+    let q = query.trim().to_lowercase();
+    let channels = lock(st).channels.clone();
+    let visible: Vec<usize> = channels.iter().enumerate()
+        .filter(|(_, ch)| q.is_empty() || ch.name.to_lowercase().contains(&q) || ch.group.to_lowercase().contains(&q))
+        .map(|(i, _)| i).collect();
+    lock(st).visible_channels = visible.clone();
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<UiChannel>> = Rc::new(VecModel::default());
+        for &i in &visible {
+            let ch = &channels[i];
+            model.push(UiChannel { name: ch.name.clone().into(), now: ch.group.clone().into(), logo: Image::default() });
+        }
+        ui.set_channels(ModelRc::from(model.clone()));
+        CHANNELS_MODEL.with(|m| *m.borrow_mut() = Some(model));
+        for (row, &i) in visible.iter().enumerate() {
+            let logo = channels[i].logo.clone();
+            if logo.is_empty() { continue; }
+            load_image(&st2, logo, 240, 120, move |img| {
+                CHANNELS_MODEL.with(|m| {
+                    if let Some(model) = m.borrow().as_ref() {
+                        if let Some(mut c) = model.row_data(row) { c.logo = img; model.set_row_data(row, c); }
+                    }
+                });
+            });
+        }
     });
 }
 
@@ -933,10 +966,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_search_channels(move |q| render_channels(&st, &weak, &q));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_play_channel(move |idx| {
             let (ch, legacy) = {
                 let s = lock(&st);
-                (s.channels.get(idx.max(0) as usize).cloned(), s.legacy_vo)
+                (s.visible_channels.get(idx.max(0) as usize).and_then(|&i| s.channels.get(i)).cloned().or_else(|| s.channels.get(idx.max(0) as usize).cloned()), s.legacy_vo)
             };
             if let Some(ch) = ch {
                 let headers = ch
