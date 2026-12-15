@@ -5,7 +5,7 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v1.0.45
+        default: v1.0.46
 permissions:
   contents: write
 jobs:
@@ -95,5 +95,5 @@ jobs:
         run: |
           gh release upload "${{ inputs.tag }}" Falcon-arm64.apk --clobber || \
           gh release create "${{ inputs.tag }}" Falcon-arm64.apk \
-            --title "Falcon ${{ inputs.tag }} — All five identities" \
+            --title "Falcon ${{ inputs.tag }} — install fix" \
             --notes "All five identities kept with an instant persisted switcher in Settings: Al-Majtham wa al-Diwan, Al-Inqidad, Al-Burqa, Sama Maqluba, Khuyut Mashduda — each with its own navigation geometry, hero, cards, Arabic font pair and motion material. libmpv player, Chromecast default receiver, real player controls. Verified on accelerated KVM emulator (launch, navigation, applying all five identities, libmpv playback, clean logcat); not yet tried on the owner's tablet."

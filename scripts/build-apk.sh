@@ -81,7 +81,11 @@ cp "$MPV_DIR/jni/$ABI/"*.so "$OUT/stage/lib/$ABI/"
 mkdir -p "$OUT/stage/assets"
 cp "$MPV_DIR/assets/cacert.pem" "$MPV_DIR/assets/subfont.ttf" "$OUT/stage/assets/"
 cp "$OUT/dex/"*.dex "$OUT/stage/"
-(cd "$OUT/stage" && zip -q -0 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex)
+# Compress everything (extractNativeLibs=true, so native libs are extracted
+# at install and need not be stored). Stored-only packaging made an 86MB APK;
+# a truncated download of that size surfaces on the tablet as the generic
+# "app not installed". Compressed it is ~36MB.
+(cd "$OUT/stage" && zip -q -9 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex)
 "$BT/zipalign" -f -p 4 "$OUT/falcon-unsigned.apk" "$OUT/falcon-aligned.apk"
 
 # Stable signing: keystore + password come from Falcon Actions secrets
@@ -109,8 +113,10 @@ else
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KS_ALIAS" \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   --out "$OUT_APK" "$OUT/falcon-aligned.apk"
 rm -f "$KS"
-"$BT/apksigner" verify --verbose "$OUT_APK"
+"$BT/apksigner" verify --verbose --print-certs "$OUT_APK"
+"$BT/zipalign" -c 4 "$OUT_APK" && echo "zipalign OK"
 "$BT/aapt2" dump badging "$OUT_APK" | head -8
 ls -lh "$OUT_APK"; echo "APK_OK $ABI"

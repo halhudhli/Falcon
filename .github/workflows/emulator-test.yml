@@ -97,8 +97,9 @@ jobs:
         run: |
           for v in FALCON_GEMINI_KEY FALCON_SIMKL_KEY FALCON_MDBLIST_KEY; do if [ -n "${!v}" ]; then echo "$v secret present"; else echo "$v secret missing"; fi; done
           chmod +x scripts/build-apk.sh
-          scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
-          scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
+          FALCON_VERSION_NAME=1.0.45 FALCON_VERSION_CODE=10045 scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu-prev.apk"
+          FALCON_VERSION_NAME=1.0.46 FALCON_VERSION_CODE=10046 scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
+          FALCON_VERSION_NAME=1.0.46 FALCON_VERSION_CODE=10046 scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
 
       - name: Run Falcon on accelerated emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -112,7 +113,15 @@ jobs:
           script: |
             mkdir -p shots
             adb shell getprop sys.boot_completed
-            adb install -r Falcon-emu.apk
+            adb install Falcon-emu-prev.apk | tee shots/install-prev.txt
+            grep -q Success shots/install-prev.txt || { echo "PREV INSTALL FAILED"; exit 1; }
+            adb shell dumpsys package com.halhudhli.falcon | grep -m1 versionCode | tee shots/version-prev.txt
+            grep -q "versionCode=10045" shots/version-prev.txt || { echo "PREV VERSION WRONG"; exit 1; }
+            adb install -r Falcon-emu.apk | tee shots/install-upgrade.txt
+            grep -q Success shots/install-upgrade.txt || { echo "UPGRADE INSTALL FAILED"; exit 1; }
+            adb shell dumpsys package com.halhudhli.falcon | grep -m1 versionCode | tee shots/version-upgrade.txt
+            grep -q "versionCode=10046" shots/version-upgrade.txt || { echo "UPGRADE VERSION WRONG"; exit 1; }
+            echo "UPGRADE_INSTALL_OK 10045->10046"
             adb logcat -c
             adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity
             sleep 12
@@ -175,5 +184,6 @@ jobs:
           path: |
             shots/
             Falcon-emu.apk
+            Falcon-emu-prev.apk
             Falcon-arm64.apk
           if-no-files-found: warn
