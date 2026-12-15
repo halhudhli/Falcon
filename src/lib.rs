@@ -1562,7 +1562,7 @@ mod platform {
                                 let js = jni::objects::JString::from(obj);
                                 if let Ok(s) = env.get_string(&js) {
                                     out = Some(String::from(s));
-                                }
+                                };
                             }
                         }
                     }
@@ -1587,7 +1587,7 @@ mod platform {
                             let js = jni::objects::JString::from(obj);
                             if let Ok(s) = env.get_string(&js) {
                                 out = Some(String::from(s));
-                            }
+                            };
                         }
                     }
                 }
