@@ -2,7 +2,7 @@
 //! parsing (M3U/Xtream/Stalker playlists + EPG arrive in stage E, the
 //! Tuvora layer). Channel headers from #EXTVLCOPT are honoured.
 
-use super::{get_json, get_text};
+use super::{agent_status, get_json, get_text};
 use crate::data::Channel;
 
 pub fn parse_m3u(text: &str) -> Vec<Channel> {
@@ -151,9 +151,78 @@ fn chrono_utc_now() -> String {
     format!("{y:04}{m:02}{d:02}{h:02}{mi:02}{sec:02}")
 }
 
+/// Stalker portal (MAG): stalker://host|MAC
+fn stalker_token(base: &str, mac: &str) -> Result<String, String> {
+    let mut r = agent_status()
+        .get(format!("{base}/portal.php?type=stb&action=handshake&token=&JsHttpRequest=1-xml"))
+        .header("Cookie", format!("mac={mac}; stb_lang=en; timezone=Asia/Riyadh"))
+        .header("User-Agent", "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3")
+        .header("X-User-Agent", "Model: MAG250; Link: WiFi")
+        .call().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    v["js"]["token"].as_str().map(|t| t.to_string()).ok_or_else(|| "تعذّر اتصال Stalker".to_string())
+}
+
+pub fn stalker_live(spec: &str) -> Result<Vec<Channel>, String> {
+    let rest = spec.strip_prefix("stalker://").unwrap_or(spec);
+    let parts: Vec<&str> = rest.split('|').collect();
+    if parts.len() != 2 { return Err("صيغة Stalker: stalker://الخادم|MAC".to_string()); }
+    let host = parts[0].trim_end_matches('/');
+    let base = if host.starts_with("http") { host.to_string() } else { format!("http://{host}") };
+    let mac = parts[1];
+    let token = stalker_token(&base, mac)?;
+    let mut r = agent_status()
+        .get(format!("{base}/portal.php?type=itv&action=get_all_channels&JsHttpRequest=1-xml"))
+        .header("Cookie", format!("mac={mac}; stb_lang=en; timezone=Asia/Riyadh"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("User-Agent", "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3")
+        .call().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let rows = v["js"]["data"].as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for row in &rows {
+        let cmd = row["cmd"].as_str().unwrap_or("");
+        if cmd.is_empty() { continue; }
+        out.push(Channel {
+            epg_id: row["xmltv_id"].as_str().unwrap_or("").to_string(),
+            now: String::new(),
+            name: row["name"].as_str().unwrap_or("").to_string(),
+            logo: row["logo"].as_str().unwrap_or("").to_string(),
+            url: format!("stalker-cmd:{base}|{mac}|{cmd}"),
+            group: row["tv_genre_id"].as_str().unwrap_or("").to_string(),
+            headers: Vec::new(),
+        });
+        if out.len() >= 600 { break; }
+    }
+    if out.is_empty() { return Err("لا قنوات Stalker".to_string()); }
+    Ok(out)
+}
+
+pub fn stalker_resolve(url: &str) -> Result<String, String> {
+    let rest = url.strip_prefix("stalker-cmd:").unwrap_or(url);
+    let parts: Vec<&str> = rest.splitn(3, '|').collect();
+    if parts.len() != 3 { return Err("رابط Stalker غير صالح".to_string()); }
+    let (base, mac, cmd) = (parts[0], parts[1], parts[2]);
+    let token = stalker_token(base, mac)?;
+    let enc_cmd = super::enc(cmd);
+    let mut r = agent_status()
+        .get(format!("{base}/portal.php?type=itv&action=create_link&cmd={enc_cmd}&JsHttpRequest=1-xml"))
+        .header("Cookie", format!("mac={mac}; stb_lang=en; timezone=Asia/Riyadh"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("User-Agent", "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3")
+        .call().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let link = v["js"]["cmd"].as_str().unwrap_or("");
+    let link = link.split_whitespace().last().unwrap_or(link);
+    if link.starts_with("http") { Ok(link.to_string()) } else { Err("تعذّر إنشاء رابط Stalker".to_string()) }
+}
+
 pub fn playlist_url(url: &str) -> Result<Vec<Channel>, String> {
     if url.starts_with("xtream://") {
         return xtream_live(url);
+    }
+    if url.starts_with("stalker://") {
+        return stalker_live(url);
     }
     let text = get_text(url)?;
     let channels = parse_m3u(&text);

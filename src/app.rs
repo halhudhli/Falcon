@@ -591,7 +591,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
     pool.submit(move || {
         let mut channels = Vec::new();
         let playlist = lock(&st2).keys.get("playlist_url").cloned().unwrap_or_default();
-        if playlist.starts_with("http") || playlist.starts_with("xtream://") {
+        if playlist.starts_with("http") || playlist.starts_with("xtream://") || playlist.starts_with("stalker://") {
             match iptv::playlist_url(&playlist) {
                 Ok(list) => channels.extend(list),
                 Err(e) => lock(&st2).log(format!("playlist failed: {e}")),
@@ -1036,7 +1036,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let weak = weak.clone();
         ui.on_add_playlist(move |url| {
             let url = url.trim().to_string();
-            if !url.starts_with("http") && !url.starts_with("xtream://") {
+            if !url.starts_with("http") && !url.starts_with("xtream://") && !url.starts_with("stalker://") {
                 set_status(&weak, "يُلصق رابط قائمة يبدأ بـ http", false);
                 return;
             }
@@ -1084,6 +1084,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 (s.visible_channels.get(idx.max(0) as usize).and_then(|&i| s.channels.get(i)).cloned().or_else(|| s.channels.get(idx.max(0) as usize).cloned()), s.legacy_vo)
             };
             if let Some(ch) = ch {
+                if ch.url.starts_with("stalker-cmd:") {
+                    let pool = lock(&st).pools.net.clone();
+                    let weak2 = weak.clone();
+                    pool.submit(move || match iptv::stalker_resolve(&ch.url) {
+                        Ok(link) => bridge::play(&link, &ch.name, "", "", 0.0, legacy, ""),
+                        Err(e) => toast(&weak2, &e),
+                    });
+                    return;
+                }
                 let headers = ch
                     .headers
                     .iter()
