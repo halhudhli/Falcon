@@ -647,7 +647,6 @@ export component AppWindow inherits Window {
                         for ch in root.channels: ListRow { line: ch; clicked => { root.line-clicked(13, ch.id); } }
                         if root.channels.length == 0 && !root.busy: Text { text: root.status == "" ? "لا قنوات بعد." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
 
-                        spacing: 10px;
                         SectionTitle { title: "الرياضة — داخل مباشر"; sub: "نتائج مباشرة من ESPN، وتُربط المشاهدة بالبث المباشر"; }
                         HorizontalLayout {
                             spacing: 10px;
@@ -665,7 +664,7 @@ export component AppWindow inherits Window {
                     // ===== music =====
                     if root.page == 15: VerticalLayout {
                         spacing: 10px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "الموسيقى"; sub: "رائج Deezer وقوائم مزاج، مع معاينة صوتية وتشغيل بالخلفية"; }
                         HorizontalLayout {
                             spacing: 10px;
@@ -691,7 +690,7 @@ export component AppWindow inherits Window {
                     // ===== youtube =====
                     if root.page == 16: VerticalLayout {
                         spacing: 12px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "يوتيوب"; sub: "بحث ومقاطع تُفتح في تطبيق يوتيوب، والرائج عند إدخال مفتاح YouTube في الإعدادات"; }
                         Field { label: "بحث يوتيوب"; value <=> root.search-text; placeholder: "إعلان فيلم، مراجعة، ملخص مباراة"; }
                         HorizontalLayout {
@@ -706,7 +705,7 @@ export component AppWindow inherits Window {
                     // ===== local files =====
                     if root.page == 17: VerticalLayout {
                         spacing: 10px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "الملفات المحلية"; sub: "مكتبة الجهاز الخاصة من مجلدات الأفلام والتنزيلات"; }
                         Btn { label: "مسح الجهاز"; primary: true; width: 220px; clicked => { root.action("scan-files"); } }
                         for f in root.files: ListRow { line: f; clicked => { root.line-clicked(17, f.id); } }
@@ -716,7 +715,7 @@ export component AppWindow inherits Window {
                     // ===== downloads =====
                     if root.page == 18: VerticalLayout {
                         spacing: 12px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "التنزيلات"; sub: "تنزيل قابل للإيقاف والاستئناف من حيث توقف، دون فقدان التقدم"; }
                         Field { label: "رابط تنزيل مباشر"; value <=> root.dl-url; placeholder: "https://…/movie.mp4"; }
                         Btn { label: "بدء التنزيل"; primary: true; width: 220px; clicked => { root.action("dl-add"); } }
@@ -744,7 +743,7 @@ export component AppWindow inherits Window {
                     // ===== profile / taste =====
                     if root.page == 21: VerticalLayout {
                         spacing: 14px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         Rectangle {
                             height: 190px; border-radius: 24px;
                             background: @linear-gradient(160deg, #2a2110 0%, #14141a 65%);
@@ -842,7 +841,7 @@ export component AppWindow inherits Window {
                     // ===== diagnostics =====
                     if root.page == 26: VerticalLayout {
                         spacing: 12px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "التشخيص والأداء"; sub: "نواة Rust وواجهة Slint ومشغّل أندرويد الأصلي، هدف ١٢٠ إطارًا فأكثر"; }
                         Text { text: root.diag-text; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
                         HorizontalLayout {
@@ -865,7 +864,7 @@ export component AppWindow inherits Window {
                     // ===== about =====
                     if root.page == 27: VerticalLayout {
                         spacing: 14px;
-                        Btn { label: \"→ الإعدادات\"; small: true; width: 190px; clicked => { root.nav(25); } }
+                        Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         Text { text: "🦅 Falcon"; color: Theme.gold; font-size: 48px; font-weight: 800; }
                         Text { text: "الإصدار ١٫٠ — تابلت أندرويد، عربي RTL، نواة Rust وواجهة Slint."; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
                         Text { text: "التراخيص والنسب: Falcon برخصة GPL-3.0. بُنيت مزاياه على دراسة تطبيقَي موج (halhudhli/mawj) وStream Goat (sherazi5110/stream-goat) وكلاهما GPL-3.0، وأُعيدت كتابتها بـRust دون نسخ كود. بيانات القنوات من iptv-org، والنتائج من ESPN، والموسيقى من Deezer، والكتالوج من TMDB عند إدخال مفتاحه، والمصادر من حساب Nuvio."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
