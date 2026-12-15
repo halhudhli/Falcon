@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Enable KVM
         run: |
@@ -20,7 +20,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -81,12 +81,23 @@ jobs:
             adb logcat -d > shots/logcat.txt
             grep -E "FATAL|UnsatisfiedLink|dlopen|panic|falcon" shots/logcat.txt | tail -60 || true
             adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
-            adb shell input tap 1200 700; sleep 3
-            adb exec-out screencap -p > shots/02-tap1.png
-            adb shell input tap 300 700; sleep 3
-            adb exec-out screencap -p > shots/03-tap2.png
-            adb shell input swipe 1400 700 500 700 300; sleep 3
-            adb exec-out screencap -p > shots/04-swipe.png
+            adb shell input tap 632 1320; sleep 3
+            adb exec-out screencap -p > shots/02-profiles.png
+            adb shell input tap 626 800; sleep 2
+            adb exec-out screencap -p > shots/03-pin.png
+            adb shell input tap 1056 660; sleep 1
+            adb shell input tap 1280 660; sleep 1
+            adb shell input tap 1504 660; sleep 1
+            adb shell input tap 1056 836; sleep 4
+            adb exec-out screencap -p > shots/04-home.png
+            adb shell input tap 2428 202; sleep 3
+            adb exec-out screencap -p > shots/05-movies.png
+            adb shell input tap 2428 530; sleep 5
+            adb exec-out screencap -p > shots/06-live.png
+            adb shell input tap 2428 1350; sleep 3
+            adb exec-out screencap -p > shots/07-settings.png
+            adb shell input swipe 1400 700 500 700 300; sleep 2
+            adb exec-out screencap -p > shots/08-swipe.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON PROCESS DIED DURING NAVIGATION"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat.txt
             if grep -E "FATAL EXCEPTION|Process: com.halhudhli.falcon" shots/logcat.txt; then echo "CRASH FOUND IN LOGCAT"; exit 1; fi
@@ -95,7 +106,7 @@ jobs:
 
       - name: Upload screenshots, logcat and APKs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: falcon-emulator-evidence
           path: |
