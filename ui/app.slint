@@ -19,6 +19,7 @@ export component AppWindow inherits Window {
     in property <string> status: "";
     in property <string> toast: "";
     in property <string> account-line: "";
+    in property <[SourceRow]> addon-rows;
     in-out property <string> email: "";
     in-out property <string> pass-text: "";
     in-out property <string> playlist-url: "";
@@ -767,6 +768,20 @@ export component AppWindow inherits Window {
                     width: parent.width - 40px;
                 }
                 TouchArea { clicked => { root.nav(9); } }
+            }
+            SectionTitle { text: "الإضافات"; }
+            for a in root.addon-rows: Rectangle {
+                height: 72px;
+                border-radius: 14px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                VerticalLayout {
+                    padding: 16px;
+                    alignment: center;
+                    Text { text: a.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; overflow: elide; }
+                    Text { text: a.detail; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; overflow: elide; }
+                }
             }
             Text {
                 text: Str.frozen-note;

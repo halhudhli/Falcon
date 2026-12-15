@@ -653,6 +653,23 @@ fn render_channels(st: &Shared, weak: &Weak<AppWindow>, query: &str) {
     });
 }
 
+fn render_addons(st: &Shared, weak: &Weak<AppWindow>) {
+    let (addons, failed) = { let s = lock(st); (s.addons.clone(), s.failed_addons.clone()) };
+    let weak2 = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+        for a in &addons {
+            let kinds: Vec<&str> = a.resources.iter().map(|(r, _, _)| r.as_str()).collect();
+            model.push(SourceRow { label: a.name.clone().into(), detail: format!("{} كتالوجًا — {}", a.catalogs.len(), kinds.join("، ")).into() });
+        }
+        for f in &failed {
+            model.push(SourceRow { label: "إضافة متعذّرة".into(), detail: f.clone().into() });
+        }
+        ui.set_addon_rows(ModelRc::from(model));
+    });
+}
+
 fn diag_text(st: &Shared) -> String {
     let s = lock(st);
     let mut out = String::new();
@@ -788,6 +805,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     render_grid(&st, &weak, titles);
                 }
                 6 => load_live(&st, &weak),
+                7 => render_addons(&st, &weak),
                 9 => {
                     let text = diag_text(&st);
                     let exit = lock(&st).exit_text.clone();
