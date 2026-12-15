@@ -41,6 +41,7 @@ public class PlayerActivity extends Activity {
     private volatile boolean mpvAlive;
     private volatile boolean fellBack;
     private String url = "";
+    private double[][] segments = new double[0][];
     private String title = "Falcon";
 
     /** SurfaceView backed by libmpv; options set before native init. */
@@ -100,6 +101,19 @@ public class PlayerActivity extends Activity {
         hideSystemUi();
 
         url = getIntent().getStringExtra("url");
+        String seg = getIntent().getStringExtra("segments");
+        if (seg != null && !seg.isEmpty()) {
+            java.util.List<double[]> list = new java.util.ArrayList<>();
+            for (String part : seg.split(",")) {
+                String[] ab = part.split("-");
+                try {
+                    if (ab.length == 2) list.add(new double[]{
+                            Double.parseDouble(ab[0]), Double.parseDouble(ab[1])});
+                } catch (NumberFormatException ignored) {}
+            }
+            segments = list.toArray(new double[0][]);
+            Log.i(TAG, "sponsorblock segments=" + segments.length);
+        }
         title = getIntent().getStringExtra("title");
         boolean audioOnly = getIntent().getBooleanExtra("audio", false);
         if (url == null) url = "";
@@ -198,6 +212,18 @@ public class PlayerActivity extends Activity {
             while (mpvAlive && !isFinishing()) {
                 try {
                     Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
+                    if (pos != null) {
+                        for (double[] s : segments) {
+                            if (pos >= s[0] && pos < s[1] - 0.5) {
+                                Log.i(TAG, "sponsorblock skip " + s[0] + "->" + s[1]);
+                                mpvView.getMpv().command(new String[]{
+                                        "seek", String.valueOf(s[1]), "absolute"});
+                                runOnUiThread(() -> Toast.makeText(this,
+                                        "تُخطيت رعاية", Toast.LENGTH_SHORT).show());
+                                break;
+                            }
+                        }
+                    }
                     if (pos != null && pos > 0) {
                         if (!sawProgress) {
                             sawProgress = true;
