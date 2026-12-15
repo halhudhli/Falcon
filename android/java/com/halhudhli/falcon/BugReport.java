@@ -18,6 +18,24 @@ import java.io.OutputStream;
 public final class BugReport {
     private BugReport() {}
 
+    public static void shareText(Activity activity, String text) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        activity.startActivity(Intent.createChooser(send, "Falcon"));
+    }
+
+    public static void requestMediaPermission(Activity activity) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            activity.requestPermissions(new String[]{
+                    "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO"}, 7);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            activity.requestPermissions(new String[]{
+                    "android.permission.READ_EXTERNAL_STORAGE"}, 7);
+        }
+    }
+
     public static void captureAndShare(Activity activity) {
         Window window = activity.getWindow();
         android.view.View decor = window.getDecorView();
@@ -48,7 +66,7 @@ public final class BugReport {
             send.setType(uri != null ? "image/png" : "text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, "Falcon bug report");
             send.putExtra(Intent.EXTRA_TEXT,
-                    "Falcon 1.0.1 on " + Build.MANUFACTURER + " " + Build.MODEL
+                    Falcon on " + Build.MANUFACTURER + " " + Build.MODEL
                             + ", Android " + Build.VERSION.RELEASE);
             if (uri != null) {
                 send.putExtra(Intent.EXTRA_STREAM, uri);
