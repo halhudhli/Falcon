@@ -14,6 +14,7 @@ pub struct Episode {
 pub struct Title {
     pub id: i32,
     pub name: String,
+    pub original: String,
     pub kind: &'static str, // movie | series | anime
     pub year: u32,
     pub rating: f32,
@@ -48,7 +49,7 @@ fn t(
     ep_count: u32, progress: f32, upcoming: &str,
 ) -> Title {
     Title {
-        id, name: name.into(), kind, year, rating, genres: genres.into(),
+        id, name: name.into(), original: name.into(), kind, year, rating, genres: genres.into(),
         story: story.into(), hue, imdb: imdb.into(), tmdb_id: 0, poster: String::new(),
         cast: cast.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
         studio: studio.into(),
