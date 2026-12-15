@@ -195,8 +195,10 @@ component Field inherits VerticalLayout {
 
 component ToggleRow inherits Rectangle {
     in property <Toggle> t;
+    in property <bool> show: true;
+    visible: show;
     callback flipped(string, bool);
-    height: 68px; border-radius: 14px; background: Theme.panel;
+    height: show ? 68px : 0px; border-radius: 14px; background: Theme.panel;
     border-width: 1px; border-color: Theme.line;
     HorizontalLayout {
         padding: 14px; spacing: 14px;
@@ -813,7 +815,7 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "المفاتيح والحسابات"; sub: "لكل مفتاح زر تشغيل وإيقاف، وإدخاله يفعّل ميزته فورًا. TMDB يُضاف هنا داخل التطبيق فقط"; }
-                        for t in root.toggles: if t.key == "key_tmdb" || t.key == "key_gemini" || t.key == "key_simkl" || t.key == "key_mdblist": ToggleRow { t: t; flipped(k, v) => { root.toggle-setting(k, v); } }
+                        for t in root.toggles: ToggleRow { t: t; show: t.key == "key_tmdb" || t.key == "key_gemini" || t.key == "key_simkl" || t.key == "key_mdblist"; flipped(k, v) => { root.toggle-setting(k, v); } }
                         Field { label: "مفتاح TMDB — يُضاف هنا داخل التطبيق فقط (كتالوج عربي أولًا)"; value <=> root.key-tmdb; secret: true; }
                         Field { label: "مفتاح Gemini (مساعد Falcon والبحث بالوصف)"; value <=> root.key-gemini; secret: true; }
                         Field { label: "معرّف عميل Simkl"; value <=> root.key-simkl; secret: true; }
@@ -834,7 +836,7 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
                         SectionTitle { title: "الميزات والأزرار"; sub: "كل ميزة بمفتاح تشغيل وإيقاف يُحفظ على الجهاز"; }
-                        for t in root.toggles: if t.key != "key_tmdb" && t.key != "key_gemini" && t.key != "key_simkl" && t.key != "key_mdblist": ToggleRow { t: t; flipped(k, v) => { root.toggle-setting(k, v); } }
+                        for t in root.toggles: ToggleRow { t: t; show: t.key != "key_tmdb" && t.key != "key_gemini" && t.key != "key_simkl" && t.key != "key_mdblist"; flipped(k, v) => { root.toggle-setting(k, v); } }
                     }
 
                     // ===== diagnostics =====
