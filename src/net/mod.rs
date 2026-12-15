@@ -1,4 +1,5 @@
 pub mod addons;
+pub mod assistant;
 pub mod iptv;
 pub mod nuvio;
 pub mod servers;

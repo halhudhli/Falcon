@@ -26,6 +26,8 @@ export component AppWindow inherits Window {
     in-out property <string> channel-query: "";
     in-out property <string> addon-url: "";
     in-out property <string> server-spec: "";
+    in-out property <string> assistant-q: "";
+    in property <string> assistant-a: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -69,6 +71,7 @@ export component AppWindow inherits Window {
     callback toggle-library();
     callback mark-watched();
     callback download-best();
+    callback ask-assistant(string);
     callback add-playlist(string);
     callback search-channels(string);
     callback add-addon(string);
@@ -541,6 +544,30 @@ export component AppWindow inherits Window {
                         enabled: !root.busy;
                         clicked => { root.play-best(); }
                     }
+                }
+                SectionTitle { text: "مساعد Falcon"; }
+                HorizontalLayout {
+                    spacing: 14px;
+                    GoldButton {
+                        width: 220px;
+                        height: 60px;
+                        text: "اسأل";
+                        clicked => { root.ask-assistant(root.assistant-q); }
+                    }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        height: 60px;
+                        placeholder-text: "يُسأل عن هذا العمل دون حرق…";
+                        text <=> root.assistant-q;
+                        accepted => { root.ask-assistant(root.assistant-q); }
+                    }
+                }
+                if root.assistant-a != "": Text {
+                    text: root.assistant-a;
+                    color: Theme.ivory;
+                    font-size: 18px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
                 }
                 if root.episodes.length > 0: SectionTitle { text: Str.episodes; }
                 for ep in root.episodes: Rectangle {

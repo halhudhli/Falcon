@@ -3,7 +3,7 @@
 
 use crate::bridge;
 use crate::data::{RowData, Title};
-use crate::net::{addons, iptv, nuvio, servers, tmdb};
+use crate::net::{addons, assistant, iptv, nuvio, servers, tmdb};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
@@ -967,6 +967,39 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_ask_assistant(move |q| {
+            let q = q.trim().to_string();
+            if q.is_empty() { return; }
+            let (key, title, overview) = {
+                let s = lock(&st);
+                (s.keys.get("gemini").cloned().unwrap_or_default(),
+                 s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+                 s.current.as_ref().map(|t| t.overview.clone()).unwrap_or_default())
+            };
+            if key.is_empty() {
+                toast(&weak, "يُدخل مفتاح Gemini من الإعدادات أولًا");
+                return;
+            }
+            set_status(&weak, "يُسأل المساعد…", true);
+            let pool = lock(&st).pools.net.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || {
+                let answer = assistant::ask(&key, &title, &overview, &q)
+                    .unwrap_or_else(|e| format!("تعذّر الرد: {e}"));
+                let weak3 = weak2.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak3.upgrade() {
+                        ui.set_assistant_a(answer.into());
+                        ui.set_busy(false);
+                        ui.set_status(SharedString::default());
+                    }
+                });
+            });
+        });
+    }
     {
         let st = st.clone();
         let weak = weak.clone();
