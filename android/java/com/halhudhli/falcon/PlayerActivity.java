@@ -113,6 +113,46 @@ public class PlayerActivity extends Activity {
         });
     }
 
+    private int subSizeIndex = 1;
+    private int subDelayIndex = 0;
+    private boolean subBackground = false;
+
+    public static void cycleSubtitleSize() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            double[] sizes = {36, 48, 60, 72};
+            instance.subSizeIndex = (instance.subSizeIndex + 1) % sizes.length;
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().setPropertyDouble("sub-font-size", sizes[instance.subSizeIndex]);
+                instance.toast("حجم الترجمة " + (int) sizes[instance.subSizeIndex]);
+            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
+        });
+    }
+
+    public static void cycleSubtitleDelay() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            double[] delays = {0, 0.5, 1.0, -0.5, -1.0};
+            instance.subDelayIndex = (instance.subDelayIndex + 1) % delays.length;
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().setPropertyDouble("sub-delay", delays[instance.subDelayIndex]);
+                instance.toast("توقيت الترجمة " + delays[instance.subDelayIndex] + " ثانية");
+            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
+        });
+    }
+
+    public static void cycleSubtitleBackground() {
+        if (instance == null) return;
+        instance.runOnUiThread(() -> {
+            instance.subBackground = !instance.subBackground;
+            if (instance.mpvAlive && instance.mpvView != null) {
+                instance.mpvView.getMpv().setOptionString("sub-back-color",
+                        instance.subBackground ? "#AA000000" : "#00000000");
+                instance.toast(instance.subBackground ? "خلفية الترجمة مفعّلة" : "خلفية الترجمة معطّلة");
+            } else instance.toast("ضبط الترجمة متاح في مشغّل libmpv");
+        });
+    }
+
     public static void cycleAudio() {
         if (instance == null) return;
         instance.runOnUiThread(() -> {
@@ -256,6 +296,9 @@ public class PlayerActivity extends Activity {
         controls.addView(controlButton("الترجمة", PlayerActivity::cycleSubtitle));
         controls.addView(controlButton("الصوت", PlayerActivity::cycleAudio));
         controls.addView(controlButton("السرعة", PlayerActivity::cycleSpeed));
+        controls.addView(controlButton("حجم الترجمة", PlayerActivity::cycleSubtitleSize));
+        controls.addView(controlButton("توقيت الترجمة", PlayerActivity::cycleSubtitleDelay));
+        controls.addView(controlButton("خلفية الترجمة", PlayerActivity::cycleSubtitleBackground));
         controls.addView(controlButton("مؤقّت النوم", PlayerActivity::cycleSleepTimer));
         FrameLayout.LayoutParams controlParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,

@@ -333,6 +333,11 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         ui.set_hero_title(h.name.clone().into());
         ui.set_hero_meta(format!("{} · {} · ★ {:.1}", h.year, h.genres, h.rating).into());
         ui.set_hero_sub(h.story.clone().into());
+        ui.set_hero_why(format!(
+            "{} من عام {} بتقييم ★ {:.1} — {}",
+            h.genres, h.year, h.rating,
+            if h.rating >= 8.0 { "من أقوى ما في الكتالوج الآن." } else { "اختيار الليلة من عين الصقر." }
+        ).into());
         ui.set_hero_hue(Color::from_rgb_u8((h.hue >> 16) as u8, (h.hue >> 8) as u8, h.hue as u8));
         let p = s.poster_bytes.get(&h.poster).and_then(|b| poster_image(b));
         ui.set_hero_has_poster(p.is_some());
@@ -380,12 +385,22 @@ fn refresh_selected(ui: &AppWindow, st: &Shared) {
     let s = st.lock().unwrap_or_else(|e| e.into_inner());
     let Some(t) = find_title(&s, s.selected) else { return };
     ui.set_chapters(model(
-        ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل","الموسيقى"]
+        ["الحلقات","المصادر","لماذا قد يعجب","القصة","الطاقم","الشركات","الوسائط","التفاصيل","مقترحات","الموسيقى"]
             .iter().map(|c| slint::SharedString::from(*c)).collect::<Vec<_>>()));
     ui.set_sel_title(t.name.clone().into());
     ui.set_sel_meta(format!("{} · {} · ★ {:.1} · {}", t.year, t.genres, t.rating, t.studio).into());
     ui.set_sel_sub(t.story.clone().into());
     ui.set_sel_story(t.story.clone().into());
+    ui.set_sel_why(format!(
+        "لمن يميل إلى {} من عام {}: تقييمه ★ {:.1}، ومن إنتاج {}. {}",
+        t.genres, t.year, t.rating, t.studio,
+        if t.rating >= 8.0 { "عملٌ عالي التقييم يستحق الانقضاض عليه." }
+        else if t.rating >= 7.0 { "اختيار متوازن لليلة مشاهدة رصينة." }
+        else { "يُجرَّب لمن يعشق هذا النوع تحديدًا." }
+    ).into());
+    ui.set_suggestions(model(s.catalogue.iter()
+        .filter(|x| x.id != t.id && x.genres.split('،').any(|g| t.genres.contains(g.trim())))
+        .take(10).map(|x| to_item(&s, x)).collect::<Vec<_>>()));
     ui.set_sel_hue(Color::from_rgb_u8((t.hue >> 16) as u8, (t.hue >> 8) as u8, t.hue as u8));
     let p = s.poster_bytes.get(&t.poster).and_then(|b| poster_image(b));
     ui.set_sel_has_poster(p.is_some());
@@ -1944,7 +1959,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 if arg == "1" {
                     ui.set_busy(true);
                     fetch_sources(&st, ui.as_weak());
-                } else if arg == "7" {
+                } else if arg == "9" {
                     // work music: OP/ED for anime, soundtrack otherwise
                     let (name, year, kind) = {
                         let s = st.lock().unwrap_or_else(|e| e.into_inner());
@@ -1980,7 +1995,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                                 ui.set_busy(false);
                                 // no trusted match: hide the music section
                                 ui.set_chapters(model(
-                                    ["الحلقات","المصادر","القصة","الطاقم","المقاطع","العالم","حول العمل"]
+                                    ["الحلقات","المصادر","لماذا قد يعجب","القصة","الطاقم","الشركات","الوسائط","التفاصيل","مقترحات"]
                                         .iter().map(|c| slint::SharedString::from(*c)).collect::<Vec<_>>()));
                                 ui.set_chapter(0);
                                 ui.set_status(format!("موسيقى العمل: {e}").into());
@@ -2029,6 +2044,19 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "seek-back" | "seek-fwd" => {
                 platform::player_control(if cmd == "seek-fwd" { "seekForward" } else { "seekBack" });
                 toast(&ui, if cmd == "seek-fwd" { "قُدّم ١٠ ثوانٍ" } else { "رُجع ١٠ ثوانٍ" });
+            }
+            "sub-size" => { platform::player_control("cycleSubtitleSize"); }
+            "sub-delay" => { platform::player_control("cycleSubtitleDelay"); }
+            "sub-bg" => { platform::player_control("cycleSubtitleBackground"); }
+            "yt-title" => {
+                let name = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    s.catalogue.iter().find(|x| x.id == s.selected)
+                        .map(|x| x.name.clone()).unwrap_or_default()
+                };
+                ui.set_search_text(name.into());
+                ui.set_page(16);
+                ui.set_status("يُبحث عن مقاطع هذا العمل في يوتيوب بلا إعلانات".into());
             }
             "subtitles" => {
                 platform::player_control("cycleSubtitle");

@@ -302,6 +302,30 @@ component ToggleRow inherits Rectangle {
     TouchArea { clicked => { root.flipped(t.key, !t.on); } }
 }
 
+component PlayBtn inherits Rectangle {
+    in property <string> label: "المشاهدة";
+    callback clicked;
+    width: 300px; height: 78px; border-radius: Theme.radius; clip: true;
+    background: @linear-gradient(135deg, Theme.gold2 0%, Theme.gold 55%, Theme.gold2 130%);
+    border-width: 2px; border-color: Theme.gold2;
+    transform-scale: ta.pressed ? 0.96 : 1.0;
+    animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    HorizontalLayout {
+        alignment: center; spacing: 16px;
+        Rectangle {
+            width: 52px; height: 52px; border-radius: 26px; y: 13px;
+            background: Theme.on-accent;
+            Path {
+                x: 17px; y: 14px; width: 22px; height: 24px;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 22; viewbox-height: 24;
+                fill: Theme.gold; commands: "M2 2 L20 12 L2 22 Z";
+            }
+        }
+        Text { text: root.label; color: Theme.on-accent; font-size: 25px; font-weight: 900; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
 component DestBtn inherits Rectangle {
     in property <int> kind;
     in property <string> label;
@@ -372,6 +396,7 @@ export component AppWindow inherits Window {
     // hero / selected title
     in property <string> hero-title: "Falcon";
     in property <string> hero-sub: "";
+    in property <string> hero-why: "";
     in property <string> hero-meta: "";
     in property <color> hero-hue: #1c1c24;
     in property <image> hero-poster;
@@ -380,6 +405,8 @@ export component AppWindow inherits Window {
     in property <string> sel-sub: "";
     in property <string> sel-meta: "";
     in property <string> sel-story: "";
+    in property <string> sel-why: "";
+    in property <[Item]> suggestions;
     in property <color> sel-hue: #1c1c24;
     in property <image> sel-poster;
     in property <bool> sel-has-poster: false;
@@ -557,34 +584,34 @@ export component AppWindow inherits Window {
                     if root.page == 4: VerticalLayout {
                         spacing: 8px;
                         Rectangle {
-                            height: 452px; border-radius: Theme.radius; clip: true;
+                            height: 560px; border-radius: Theme.radius; clip: true;
                             background: root.hero-hue;
                             border-width: 1px; border-color: Theme.line;
                             if root.hero-has-poster: Image { source: root.hero-poster; width: parent.width; height: parent.height; image-fit: cover; }
                             // hero geometry per identity
                             if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 560;
                                 fill: #0d0c0ae8;
-                                commands: "M1200 0 L560 0 L760 452 L1200 452 Z";
+                                commands: "M1200 0 L560 0 L760 560 L1200 560 Z";
                             }
                             if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 560;
                                 stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-                                commands: "M560 0 L760 452";
+                                commands: "M560 0 L760 560";
                             }
                             if Theme.identity == 1: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 560;
                                 fill: #090d13d9;
-                                commands: "M0 452 L1200 158 L1200 452 Z";
+                                commands: "M0 560 L1200 196 L1200 560 Z";
                             }
                             if Theme.identity == 1: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 560;
                                 stroke: Theme.gold; stroke-width: 5px; fill: transparent;
-                                commands: "M0 452 L1200 158 M0 325 L1200 54";
+                                commands: "M0 560 L1200 196 M0 403 L1200 67";
                             }
                             if Theme.identity == 2: Rectangle {
                                 y: parent.height * 0.30; height: parent.height * 0.70; width: parent.width;
@@ -608,21 +635,34 @@ export component AppWindow inherits Window {
                             }
                             if Theme.identity == 4: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 452;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 560;
                                 stroke: Theme.gold; stroke-width: 2px; fill: transparent;
-                                commands: "M180 0 L180 452 M420 0 L420 452 M660 0 L660 452 M900 0 L900 452";
+                                commands: "M180 0 L180 560 M420 0 L420 560 M660 0 L660 560 M900 0 L900 560";
                             }
                             VerticalLayout {
                                 padding: 36px; spacing: 10px; alignment: end;
                                 Badge { label: "عين الصقر"; width: 110px; }
-                                Text { text: root.hero-title; color: Theme.ivory; font-family: Theme.display; font-size: 56px; font-weight: 800; }
+                                Text { text: root.hero-title; color: Theme.ivory; font-family: Theme.display; font-size: 74px; font-weight: 800; }
                                 Text { text: root.hero-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.hero-sub; color: Theme.ivory; font-size: 17px; wrap: word-wrap; width: 640px; }
                                 HorizontalLayout {
                                     spacing: 12px;
-                                    Btn { label: "▶ المشاهدة"; primary: true; width: 190px; clicked => { root.action("hero-play"); } }
+                                    PlayBtn { clicked => { root.action("hero-play"); } }
                                     Btn { label: "التفاصيل"; width: 150px; clicked => { root.action("hero-open"); } }
                                     Btn { label: "＋ قائمتي"; width: 150px; clicked => { root.action("hero-list"); } }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.radius; background: Theme.panel;
+                            border-width: 1px; border-color: Theme.gold;
+                            HorizontalLayout {
+                                padding: 20px; spacing: 16px;
+                                FalconEye { size: 52px; }
+                                VerticalLayout {
+                                    spacing: 4px; alignment: center;
+                                    Text { text: "لماذا قد يعجب؟ — مساعد Falcon"; color: Theme.gold2; font-size: 17px; font-weight: 800; }
+                                    Text { text: root.hero-why; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
                                 }
                             }
                         }
@@ -740,31 +780,31 @@ export component AppWindow inherits Window {
                     if root.page == 9: VerticalLayout {
                         spacing: 14px;
                         Rectangle {
-                            height: 340px; border-radius: Theme.radius; clip: true;
+                            height: 500px; border-radius: Theme.radius; clip: true;
                             background: root.sel-hue; border-width: 1px; border-color: Theme.line;
                             if root.sel-has-poster: Image { source: root.sel-poster; width: parent.width; height: parent.height; image-fit: cover; }
                             // hero geometry per identity
                             if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 500;
                                 fill: #0d0c0ae8;
-                                commands: "M1200 0 L560 0 L760 340 L1200 340 Z";
+                                commands: "M1200 0 L560 0 L760 500 L1200 500 Z";
                             }
                             if Theme.identity == 0: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 500;
                                 stroke: Theme.gold; stroke-width: 3px; fill: transparent;
-                                commands: "M560 0 L760 340";
+                                commands: "M560 0 L760 500";
                             }
                             if Theme.identity == 1: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 500;
                                 fill: #090d13d9;
                                 commands: "M0 340 L1200 118 L1200 340 Z";
                             }
                             if Theme.identity == 1: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 500;
                                 stroke: Theme.gold; stroke-width: 5px; fill: transparent;
                                 commands: "M0 340 L1200 118 M0 244 L1200 40";
                             }
@@ -790,18 +830,18 @@ export component AppWindow inherits Window {
                             }
                             if Theme.identity == 4: Path {
                                 width: parent.width; height: parent.height;
-                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 340;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1200; viewbox-height: 500;
                                 stroke: Theme.gold; stroke-width: 2px; fill: transparent;
-                                commands: "M180 0 L180 340 M420 0 L420 340 M660 0 L660 340 M900 0 L900 340";
+                                commands: "M180 0 L180 500 M420 0 L420 500 M660 0 L660 500 M900 0 L900 500";
                             }
                             VerticalLayout {
                                 padding: 34px; spacing: 9px; alignment: end;
-                                Text { text: root.sel-title; color: Theme.ivory; font-family: Theme.display; font-size: 40px; font-weight: 800; wrap: word-wrap; }
+                                Text { text: root.sel-title; color: Theme.ivory; font-family: Theme.display; font-size: 58px; font-weight: 800; wrap: word-wrap; }
                                 Text { text: root.sel-meta; color: Theme.gold2; font-size: 17px; }
                                 Text { text: root.sel-sub; color: Theme.ivory; font-size: 16px; wrap: word-wrap; width: 700px; }
                                 HorizontalLayout {
                                     spacing: 12px;
-                                    Btn { label: "▶ المشاهدة"; primary: true; width: 190px; clicked => { root.action("sel-play"); } }
+                                    PlayBtn { clicked => { root.action("sel-play"); } }
                                     Btn { label: root.sel-in-library ? "✓ في قائمتي" : "＋ قائمتي"; width: 170px; clicked => { root.action("sel-list"); } }
                                     Btn { label: "تنزيل"; width: 140px; clicked => { root.action("sel-download"); } }
                                     Btn { label: "مشاركة"; width: 140px; clicked => { root.action("sel-share"); } }
@@ -811,7 +851,7 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             for ch[i] in root.chapters: Chip {
-                                label: ch; width: 128px; active: root.chapter == i;
+                                label: ch; width: 104px; active: root.chapter == i;
                                 clicked => { root.chapter = i; root.action("chapter:" + i); }
                             }
                         }
@@ -834,24 +874,63 @@ export component AppWindow inherits Window {
                             for s in root.sources: ListRow { line: s; clicked => { root.line-clicked(11, s.id); } }
                             if root.sources.length == 0: Text { text: root.status == "" ? "لا مصادر بعد — يُسجَّل الدخول إلى Nuvio لتُجلب إضافات الحساب." : root.status; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
                         }
-                        if root.chapter == 2: Text { text: root.sel-story; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
-                        if root.chapter == 3: VerticalLayout {
+                        if root.chapter == 2: VerticalLayout {
+                            spacing: 14px;
+                            Rectangle {
+                                border-radius: Theme.radius; background: Theme.panel;
+                                border-width: 1px; border-color: Theme.gold;
+                                HorizontalLayout {
+                                    padding: 22px; spacing: 16px;
+                                    FalconEye { size: 58px; }
+                                    VerticalLayout {
+                                        spacing: 5px; alignment: center;
+                                        Text { text: "لماذا قد يعجب؟"; color: Theme.gold2; font-family: Theme.display; font-size: 26px; font-weight: 800; }
+                                        Text { text: root.sel-why; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
+                                    }
+                                }
+                            }
+                            Btn { label: "سؤال مساعد Falcon عن هذا العمل"; primary: true; width: 380px; clicked => { root.assistant-open = true; } }
+                        }
+                        if root.chapter == 3: Text { text: root.sel-story; color: Theme.ivory; font-size: 19px; wrap: word-wrap; }
+                        if root.chapter == 4: VerticalLayout {
                             spacing: 10px;
                             for c in root.cast: ListRow { line: c; clicked => { root.line-clicked(22, c.id); } }
-                        }
-                        if root.chapter == 4: VerticalLayout {
-                            spacing: 12px;
-                            Text { text: "المقاطع تُشغَّل بلا إعلانات داخل Falcon"; color: Theme.muted; font-size: 16px; }
-                            Btn { label: "فتح المقاطع في يوتيوب"; primary: true; width: 300px; clicked => { root.action("trailer"); } }
+                            if root.cast.length == 0: Text { text: "لا طاقم معروض بعد — يظهر عند توفر بيانات العمل."; color: Theme.muted; font-size: 16px; }
                         }
                         if root.chapter == 5: VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "من عالم هذا العمل"; color: Theme.ivory; font-size: 20px; font-weight: 700; }
-                            Btn { label: "صفحة الشركة المنتجة"; width: 300px; clicked => { root.nav(23); } }
-                            Btn { label: "أعمال مشابهة"; width: 300px; clicked => { root.action("similar"); } }
+                            spacing: 12px;
+                            Text { text: "الشركات والعالم"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
+                            Text { text: root.studio-name == "" ? root.sel-meta : root.studio-name; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
+                            Btn { label: "صفحة الشركة المنتجة"; primary: true; width: 340px; clicked => { root.nav(23); } }
+                            Btn { label: "أعمال من العالم نفسه"; width: 340px; clicked => { root.action("similar"); } }
                         }
-                        if root.chapter == 6: Text { text: root.sel-meta + "\n" + root.sel-story; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
+                        if root.chapter == 6: VerticalLayout {
+                            spacing: 12px;
+                            Text { text: "الوسائط والمقاطع تُشغَّل بلا إعلانات داخل Falcon"; color: Theme.muted; font-size: 16px; }
+                            Btn { label: "فتح المقاطع في يوتيوب"; primary: true; width: 340px; clicked => { root.action("trailer"); } }
+                            Btn { label: "بحث يوتيوب عن هذا العمل"; width: 340px; clicked => { root.action("yt-title"); } }
+                        }
                         if root.chapter == 7: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "التفاصيل"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
+                            Text { text: root.sel-meta + "\n\n" + root.sel-story; color: Theme.ivory; font-size: 17px; wrap: word-wrap; }
+                        }
+                        if root.chapter == 8: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "مقترحات من روح هذا العمل"; color: Theme.ivory; font-family: Theme.display; font-size: 26px; font-weight: 800; }
+                            Flickable {
+                                height: 220px;
+                                HorizontalLayout {
+                                    spacing: 16px; alignment: end;
+                                    for item in root.suggestions: PosterCard {
+                                        item: item; focused: item.id == root.focused-id;
+                                        clicked => { root.open-item(item.id); }
+                                    }
+                                }
+                            }
+                            if root.suggestions.length == 0: Text { text: "لا مقترحات بعد — تظهر من أعمال النوع نفسه في الكتالوج."; color: Theme.muted; font-size: 16px; }
+                        }
+                        if root.chapter == 9: VerticalLayout {
                             spacing: 10px;
                             Text { text: "أوپنينق وإندينق الأنمي من AnimeThemes، وساوند تراك الأعمال يُشغَّل بلا إعلانات"; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
                             for o in root.ost-items: ListRow { line: o; clicked => { root.line-clicked(31, o.id); } }
@@ -905,6 +984,12 @@ export component AppWindow inherits Window {
                             Btn { label: "الحلقة التالية"; width: 190px; clicked => { root.action("next-ep"); } }
                             Btn { label: "تنزيل هذا المصدر"; width: 220px; clicked => { root.action("player-download"); } }
                             Btn { label: "بث Chromecast"; width: 220px; clicked => { root.action("cast"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Btn { label: "حجم الترجمة"; width: 190px; clicked => { root.action("sub-size"); } }
+                            Btn { label: "توقيت الترجمة"; width: 210px; clicked => { root.action("sub-delay"); } }
+                            Btn { label: "خلفية الترجمة"; width: 210px; clicked => { root.action("sub-bg"); } }
                         }
                         SectionTitle { title: "مساعد Falcon"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
                         Field { label: "سؤال مساعد Falcon"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
@@ -1221,6 +1306,11 @@ export component AppWindow inherits Window {
                     padding: 18px; spacing: 10px;
                     Text { text: root.page == 9 || root.page == 12 ? "مساعد Falcon — يسأل عن «" + root.sel-title + "»" : "مساعد Falcon"; color: Theme.gold2; font-size: 17px; font-weight: 800; }
                     Field { label: "السؤال"; value <=> root.companion-text; placeholder: root.page == 9 || root.page == 12 ? "اسأل عن هذا العمل، طاقمه، أو ماذا فات دون حرق" : "اسأل مساعد Falcon"; }
+                    HorizontalLayout { spacing: 8px;
+                        Chip { label: "لماذا قد يعجب؟"; width: 150px; clicked => { root.companion-text = "لماذا قد يعجبني هذا العمل دون حرق؟"; root.action("companion-ask"); } }
+                        Chip { label: "من الطاقم؟"; width: 130px; clicked => { root.companion-text = "من أبرز طاقم هذا العمل؟"; root.action("companion-ask"); } }
+                        Chip { label: "ماذا فات؟"; width: 120px; clicked => { root.companion-text = "ماذا فاتني حتى الآن دون حرق؟"; root.action("companion-ask"); } }
+                    }
                     HorizontalLayout { spacing: 10px;
                         Btn { label: "إرسال"; primary: true; width: 150px; clicked => { root.action("companion-ask"); } }
                         Btn { label: "إغلاق"; width: 130px; clicked => { root.assistant-open = false; } }
@@ -1229,9 +1319,9 @@ export component AppWindow inherits Window {
                 }
             }
             if root.assistant-visible: Rectangle {
-                x: 28px; y: parent.height - 76px; width: 196px; height: 52px; z: 7;
+                x: 28px; y: parent.height - 84px; width: 248px; height: 62px; z: 7;
                 border-radius: 4px; background: Theme.gold;
-                Text { text: "مساعد Falcon"; color: Theme.on-accent; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "◉ مساعد Falcon"; color: Theme.on-accent; font-size: 18px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.assistant-open = !root.assistant-open; } }
             }
             if root.toast != "": Rectangle {
