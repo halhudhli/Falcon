@@ -83,7 +83,7 @@ component PosterCard inherits Rectangle {
     in property <Item> item;
     in property <bool> focused: false;
     callback clicked;
-    width: 168px; height: 252px; border-radius: 14px; clip: true;
+    width: 140px; height: 210px; border-radius: 14px; clip: true;
     background: item.hue;
     border-width: focused ? 3px : 1px;
     border-color: focused ? Theme.gold : Theme.line;
@@ -414,7 +414,7 @@ export component AppWindow inherits Window {
                         for row in root.home-rows: VerticalLayout {
                             SectionTitle { title: row.title; }
                             Flickable {
-                                height: 262px;
+                                height: 220px;
                                 HorizontalLayout {
                                     spacing: 16px; alignment: end;
                                     for item in row.items: PosterCard {
@@ -836,11 +836,11 @@ export component AppWindow inherits Window {
 
         // nav rail (right)
         Rectangle {
-            width: 104px; background: #0e0e12;
+            width: 132px; background: #0e0e12;
             Rectangle { x: 0; width: 1px; height: parent.height; background: Theme.line; }
             VerticalLayout {
-                padding: 14px; spacing: 6px; alignment: start;
-                Text { text: "🦅"; font-size: 34px; horizontal-alignment: center; }
+                padding: 10px; spacing: 3px; alignment: start;
+                Text { text: "Falcon"; color: Theme.gold; font-size: 20px; font-weight: 800; horizontal-alignment: center; }
                 for item in [
                     {p: 4, i: "⌂", t: "الرئيسية"}, {p: 5, i: "🎬", t: "أفلام"},
                     {p: 6, i: "📺", t: "مسلسلات"}, {p: 7, i: "🌸", t: "أنمي"},
@@ -852,14 +852,14 @@ export component AppWindow inherits Window {
                     {p: 21, i: "👤", t: "ملفي"}, {p: 25, i: "⚙", t: "إعدادات"},
                     {p: 26, i: "🩺", t: "تشخيص"}, {p: 27, i: "ℹ", t: "حول"},
                 ]: Rectangle {
-                    height: 58px; border-radius: 14px;
-                    background: root.page == item.p ? Theme.panel2 : transparent;
+                    height: 38px; border-radius: 19px;
+                    background: root.page == item.p ? Theme.gold : transparent;
                     border-width: root.page == item.p ? 1px : 0px;
                     border-color: Theme.gold;
-                    VerticalLayout {
-                        alignment: center; spacing: 1px;
-                        Text { text: item.i; font-size: 21px; horizontal-alignment: center; }
-                        Text { text: item.t; color: root.page == item.p ? Theme.gold2 : Theme.muted; font-size: 12px; horizontal-alignment: center; }
+                    HorizontalLayout {
+                        alignment: center; spacing: 6px;
+                        Text { text: item.i; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: item.t; color: root.page == item.p ? #141005 : Theme.ivory; font-size: 14px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
                     }
                     TouchArea { clicked => { root.nav(item.p); } }
                 }
