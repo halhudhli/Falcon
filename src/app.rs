@@ -3,7 +3,7 @@
 
 use crate::bridge;
 use crate::data::{RowData, Title};
-use crate::net::{addons, iptv, nuvio, tmdb};
+use crate::net::{addons, iptv, nuvio, servers, tmdb};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
@@ -327,6 +327,13 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
         if !tmdb_key.is_empty() {
             rows.extend(tmdb::trending_rows(&tmdb_key));
         }
+        let server_spec = lock(&st2).keys.get("jellyfin").cloned().unwrap_or_default();
+        if server_spec.starts_with("jellyfin://") {
+            match servers::jellyfin_row(&server_spec) {
+                Ok(row) => rows.push(row),
+                Err(e) => lock(&st2).log(format!("jellyfin failed: {e}")),
+            }
+        }
         if lock(&st2).generation != gen {
             return; // superseded
         }
@@ -506,6 +513,17 @@ fn push_local_progress(st: &Shared, sess: &nuvio::Session) {
 }
 
 fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
+    {
+        let (direct, name, legacy) = {
+            let s = lock(st);
+            (s.current.as_ref().map(|t| t.direct_url.clone()).unwrap_or_default(),
+             s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(), s.legacy_vo)
+        };
+        if !direct.is_empty() {
+            bridge::play(&direct, &name, "", "", 0.0, legacy, "");
+            return;
+        }
+    }
     let (source, title_name, typ, video_id, legacy, content_id, resume_secs) = {
         let s = lock(st);
         let Some(src) = s.sources.get(idx).cloned() else {
@@ -947,6 +965,24 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_add_server(move |spec| {
+            let spec = spec.trim().to_string();
+            if !spec.starts_with("jellyfin://") {
+                toast(&weak, "الصيغة: jellyfin://الخادم|المستخدم|كلمة المرور");
+                return;
+            }
+            {
+                let mut s = lock(&st);
+                s.keys.insert("jellyfin".to_string(), spec);
+                s.persist();
+                s.log("jellyfin server saved");
+            }
+            refresh_account(&st, &weak);
+        });
+    }
     {
         let st = st.clone();
         let weak = weak.clone();

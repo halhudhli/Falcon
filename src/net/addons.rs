@@ -151,6 +151,7 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
         genres: str_list(&m["genres"]),
         addon: addon_name.to_string(),
         progress: 0.0,
+        direct_url: String::new(),
     })
 }
 

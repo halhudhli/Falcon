@@ -13,6 +13,7 @@ pub struct Title {
     pub genres: Vec<String>,
     pub addon: String,
     pub progress: f32,
+    pub direct_url: String,
 }
 
 impl Title {

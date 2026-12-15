@@ -25,6 +25,7 @@ export component AppWindow inherits Window {
     in-out property <string> playlist-url: "";
     in-out property <string> channel-query: "";
     in-out property <string> addon-url: "";
+    in-out property <string> server-spec: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -70,6 +71,7 @@ export component AppWindow inherits Window {
     callback add-playlist(string);
     callback search-channels(string);
     callback add-addon(string);
+    callback add-server(string);
     callback play-source(int);
     callback open-episode(string);
     callback play-channel(int);
@@ -794,6 +796,22 @@ export component AppWindow inherits Window {
                     placeholder-text: "رابط manifest إضافة Stremio…";
                     text <=> root.addon-url;
                     accepted => { root.add-addon(root.addon-url); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                GoldButton {
+                    width: 240px;
+                    height: 60px;
+                    text: "خادم Jellyfin";
+                    clicked => { root.add-server(root.server-spec); }
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 60px;
+                    placeholder-text: "jellyfin://الخادم|المستخدم|كلمة المرور";
+                    text <=> root.server-spec;
+                    accepted => { root.add-server(root.server-spec); }
                 }
             }
             for a in root.addon-rows: Rectangle {

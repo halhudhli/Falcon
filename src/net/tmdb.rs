@@ -41,6 +41,7 @@ fn to_title(m: &Value, typ: &str) -> Option<Title> {
         genres: Vec::new(),
         addon: "TMDB".to_string(),
         progress: 0.0,
+        direct_url: String::new(),
     })
 }
 

@@ -185,6 +185,7 @@ pub fn rows_from_json(v: &Value) -> Vec<RowData> {
                         genres: crate::net::str_list(&t["genres"]),
                         addon: t["addon"].as_str().unwrap_or("").to_string(),
                         progress: t["progress"].as_f64().unwrap_or(0.0) as f32,
+                        direct_url: t["direct_url"].as_str().unwrap_or("").to_string(),
                     });
                 }
             }

@@ -1,6 +1,7 @@
 pub mod addons;
 pub mod iptv;
 pub mod nuvio;
+pub mod servers;
 pub mod tmdb;
 
 use serde_json::Value;
