@@ -135,3 +135,54 @@ pub fn watch_progress(s: &Session) -> Vec<(String, String, String, f32, f64, f64
         })
         .collect()
 }
+
+fn rpc(s: &Session, name: &str, body: Value) -> Result<Value, String> {
+    let mut r = agent_status()
+        .post(format!("{BACKEND}/rest/v1/rpc/{name}"))
+        .header("apikey", PUBLISHABLE_KEY)
+        .header("Authorization", format!("Bearer {}", s.access_token))
+        .header("Content-Type", "application/json")
+        .send_json(body)
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    if (200..300).contains(&status) {
+        Ok(v)
+    } else {
+        Err(format!("{status}: {}", error_message(&v, "تعذّرت مزامنة المكتبة")))
+    }
+}
+
+/// Library items: (content_id, content_type, name, poster, background).
+pub fn library_pull(s: &Session) -> Vec<(String, String, String, String, String)> {
+    let Ok(v) = rpc(s, "sync_pull_library", json!({"p_profile_id": 1, "p_limit": 500, "p_offset": 0})) else {
+        return Vec::new();
+    };
+    let rows = v.as_array().cloned().unwrap_or_default();
+    rows.iter()
+        .filter_map(|row| {
+            Some((
+                row["content_id"].as_str()?.to_string(),
+                row["content_type"].as_str().unwrap_or("movie").to_string(),
+                row["name"].as_str().unwrap_or("").to_string(),
+                row["poster"].as_str().unwrap_or("").to_string(),
+                row["background"].as_str().unwrap_or("").to_string(),
+            ))
+        })
+        .collect()
+}
+
+pub fn library_push(s: &Session, id: &str, typ: &str, name: &str, poster: &str, background: &str) -> Result<(), String> {
+    rpc(s, "sync_push_library_items", json!({"p_items": [{
+        "content_id": id, "content_type": typ, "name": name,
+        "poster": poster, "background": background,
+    }]}))?;
+    Ok(())
+}
+
+pub fn library_delete(s: &Session, id: &str, typ: &str) -> Result<(), String> {
+    rpc(s, "sync_delete_library_items", json!({"p_keys": [{
+        "content_id": id, "content_type": typ,
+    }]}))?;
+    Ok(())
+}

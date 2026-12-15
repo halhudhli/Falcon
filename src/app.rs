@@ -277,6 +277,13 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             );
                         }
                     }
+                    let lib = nuvio::library_pull(&sess);
+                    if !lib.is_empty() {
+                        let items: Vec<Title> = lib.into_iter().map(|(id, typ, name, poster, background)| Title {
+                            id, typ, name, poster, background, ..Default::default()
+                        }).collect();
+                        lock(&st2).library = items;
+                    }
                     let _ = &mut sess;
                 }
                 Err(e) if e.starts_with("401") || e.starts_with("403") => {
@@ -354,6 +361,7 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
             ui.set_t_name(t2.name.clone().into());
+            ui.set_t_in_library(lock(&st_img).library.iter().any(|x| x.id == t2.id && x.typ == t2.typ));
             ui.set_t_meta(t2.meta_line().into());
             ui.set_t_overview(t2.overview.clone().into());
             ui.set_episodes(ModelRc::from(Rc::new(VecModel::<UiEpisode>::default())));
@@ -675,6 +683,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         let s = lock(&st);
                         let mut seen = HashSet::new();
                         let mut out = Vec::new();
+                        if page == 5 {
+                            for t in &s.library {
+                                if seen.insert(format!("{}:{}", t.typ, t.id)) {
+                                    out.push(t.clone());
+                                }
+                            }
+                        }
                         for row in &s.rows {
                             if page == 5 && row.title != "متابعة المشاهدة" {
                                 continue;
@@ -798,6 +813,44 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         let weak = weak.clone();
         ui.on_play_source(move |idx| play_source(&st, &weak, idx.max(0) as usize));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_toggle_library(move || {
+            let (title, sess, present) = {
+                let s = lock(&st);
+                let Some(t) = s.current.clone() else { return };
+                let present = s.library.iter().any(|x| x.id == t.id && x.typ == t.typ);
+                (t, s.session.clone(), present)
+            };
+            {
+                let mut s = lock(&st);
+                if present {
+                    s.library.retain(|x| !(x.id == title.id && x.typ == title.typ));
+                } else {
+                    s.library.insert(0, title.clone());
+                }
+                s.log(if present { "library remove" } else { "library add" });
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_t_in_library(!present);
+            }
+            if let Some(sess) = sess {
+                let pool = lock(&st).pools.net.clone();
+                let st2 = st.clone();
+                pool.submit(move || {
+                    let r = if present {
+                        nuvio::library_delete(&sess, &title.id, &title.typ)
+                    } else {
+                        nuvio::library_push(&sess, &title.id, &title.typ, &title.name, &title.poster, &title.background)
+                    };
+                    if let Err(e) = r {
+                        lock(&st2).log(format!("library sync failed: {e}"));
+                    }
+                });
+            }
+        });
     }
 
     {
