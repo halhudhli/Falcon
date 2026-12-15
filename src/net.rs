@@ -422,7 +422,7 @@ pub fn deezer_tracks(query: Option<&str>) -> Result<Vec<Track>, String> {
         .collect())
 }
 
-// ---------------- Gemini companion (owner's key) ----------------
+// ---------------- Gemini — Falcon assistant (owner's key) ----------------
 pub fn gemini_ask(key: &str, prompt: &str) -> Result<String, String> {
     let mut r = agent()
         .post(format!(
@@ -434,7 +434,7 @@ pub fn gemini_ask(key: &str, prompt: &str) -> Result<String, String> {
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
     Ok(v["candidates"][0]["content"]["parts"][0]["text"]
         .as_str()
-        .unwrap_or("لا رد من الرفيق")
+        .unwrap_or("لا رد من مساعد Falcon")
         .to_string())
 }
 
@@ -456,7 +456,7 @@ pub fn youtube_trending(key: &str) -> Result<Vec<(String, String, String)>, Stri
     Ok(out)
 }
 
-// ---------------- Simkl linking + sync (Trakt ignored by owner's order) ----------------
+// ---------------- Simkl linking + sync ----------------
 // The owner's SIMKL_CLIENT_ID comes from the same registration Mawj uses
 // (AUTH V1 PIN flow: GET /oauth/pin, poll /oauth/pin/{code}). AUTH V2
 // registrations refuse V1, so V2 device flow is tried as a fallback.
