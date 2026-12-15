@@ -14,16 +14,39 @@ export struct Line {
 export struct Toggle { key: string, title: string, sub: string, on: bool }
 
 global Theme {
-    out property <color> bg: #0a0a0d;
-    out property <color> panel: #14141a;
-    out property <color> panel2: #1c1c24;
+    out property <color> bg: #0b0b0e;
+    out property <color> panel: #141419;
+    out property <color> panel2: #1e1e26;
     out property <color> gold: #d4af37;
-    out property <color> gold2: #f0d98c;
-    out property <color> ivory: #f4ecd8;
-    out property <color> muted: #a79f8d;
-    out property <color> line: #2a2a33;
-    out property <color> ok: #57c785;
-    out property <color> bad: #e05d5d;
+    out property <color> gold2: #e9cf7a;
+    out property <color> ivory: #f4eee1;
+    out property <color> muted: #a79f92;
+    out property <color> line: #2c2c36;
+    out property <color> ok: #46a758;
+    out property <color> bad: #e5484d;
+    out property <color> live: #e5484d;
+}
+
+// Falcon eye: abstract geometric mark, focus/rating identity. No emoji.
+component FalconEye inherits Rectangle {
+    in property <length> size: 72px;
+    width: size; height: size;
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 100;
+        stroke: Theme.gold; stroke-width: 3px; fill: transparent;
+        commands: "M6 50 C24 22 40 14 50 14 C60 14 76 22 94 50 C76 78 60 86 50 86 C40 86 24 78 6 50 Z";
+    }
+    Rectangle {
+        width: parent.width * 0.30; height: parent.width * 0.30;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2; background: Theme.gold;
+    }
+    Rectangle {
+        width: parent.width * 0.12; height: parent.width * 0.12;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2; background: #141005;
+    }
 }
 
 component Btn inherits Rectangle {
@@ -31,9 +54,11 @@ component Btn inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> small: false;
     callback clicked;
-    height: small ? 38px : 48px;
-    border-radius: 12px;
-    background: primary ? Theme.gold : (ta.has-hover ? Theme.panel2 : Theme.panel);
+    height: small ? 40px : 52px;
+    border-radius: 14px;
+    transform-scale: ta.pressed ? 0.97 : 1.0;
+    animate transform-scale { duration: 90ms; easing: ease-out; }
+    background: primary ? (ta.pressed ? Theme.gold2 : Theme.gold) : (ta.pressed ? Theme.line : Theme.panel);
     border-width: 1px; border-color: primary ? Theme.gold : Theme.line;
     animate background { duration: 140ms; }
     Text {
@@ -48,14 +73,16 @@ component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
     callback clicked;
-    height: 36px; border-radius: 18px;
-    background: active ? Theme.gold : Theme.panel;
+    height: 40px; border-radius: 20px;
+    transform-scale: ta.pressed ? 0.97 : 1.0;
+    animate transform-scale { duration: 90ms; easing: ease-out; }
+    background: active ? Theme.gold : (ta.pressed ? Theme.panel2 : Theme.panel);
     border-width: 1px; border-color: active ? Theme.gold : Theme.line;
     Text {
         text: label; color: active ? #141005 : Theme.ivory; font-size: 15px;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component Badge inherits Rectangle {
@@ -108,7 +135,9 @@ component PosterCard inherits Rectangle {
     in property <Item> item;
     in property <bool> focused: false;
     callback clicked;
-    width: 140px; height: 210px; border-radius: 14px; clip: true;
+    width: 136px; height: 204px; border-radius: 14px; clip: true;
+    transform-scale: focused ? 1.04 : (ta.pressed ? 0.98 : 1.0);
+    animate transform-scale { duration: 150ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     background: item.hue;
     border-width: focused ? 3px : 1px;
     border-color: focused ? Theme.gold : Theme.line;
@@ -136,7 +165,7 @@ component PosterCard inherits Rectangle {
     if item.progress > 0: FeatherBar {
         x: 10px; y: parent.height - 10px; width: parent.width - 20px; value: item.progress;
     }
-    TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component SectionTitle inherits HorizontalLayout {
@@ -154,7 +183,7 @@ component ListRow inherits Rectangle {
     in property <Line> line;
     callback clicked;
     height: 72px; border-radius: 14px;
-    background: ta.has-hover ? Theme.panel2 : Theme.panel;
+    background: ta.pressed ? Theme.panel2 : Theme.panel;
     border-width: 1px; border-color: Theme.line;
     HorizontalLayout {
         padding: 14px; spacing: 14px;
@@ -322,7 +351,7 @@ export component AppWindow inherits Window {
         background: Theme.bg;
         VerticalLayout {
             alignment: center; spacing: 18px;
-            Text { text: "🦅"; font-size: 96px; horizontal-alignment: center; }
+            HorizontalLayout { alignment: center; FalconEye { size: 110px; } }
             Text { text: "Falcon"; color: Theme.gold; font-size: 72px; font-weight: 800; horizontal-alignment: center; }
             Text { text: "يُرى كل شيء من علٍ، ويُنقضّ على ما يستحق المشاهدة"; color: Theme.muted; font-size: 20px; horizontal-alignment: center; }
             FeatherBar { value: 0.7; width: 320px; x: (parent.width - 320px) / 2; }
@@ -336,7 +365,7 @@ export component AppWindow inherits Window {
             padding: 56px; spacing: 56px;
             VerticalLayout {
                 alignment: center; spacing: 14px; width: 520px;
-                Text { text: "🦅 Falcon"; color: Theme.gold; font-size: 54px; font-weight: 800; }
+                HorizontalLayout { spacing: 16px; FalconEye { size: 64px; } Text { text: "Falcon"; color: Theme.gold; font-size: 54px; font-weight: 800; vertical-alignment: center; } }
                 Text { text: "تسجيل الدخول إلى Nuvio"; color: Theme.ivory; font-size: 30px; font-weight: 800; }
                 Text { text: "تُجلب الإضافات والمزامنة من حساب Nuvio مباشرة. لا تُحفظ كلمة المرور، ويُحفظ رمز الجلسة على الجهاز فقط."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
                 Field { label: "البريد الإلكتروني"; value <=> root.login-email; placeholder: "name@example.com"; }
@@ -370,7 +399,7 @@ export component AppWindow inherits Window {
                     background: Theme.panel; border-width: 1px; border-color: Theme.line;
                     VerticalLayout {
                         alignment: center; spacing: 14px;
-                        Text { text: i == 3 ? "🧒" : "🦅"; font-size: 64px; horizontal-alignment: center; }
+                        HorizontalLayout { alignment: center; FalconEye { size: 72px; } }
                         Text { text: name; color: Theme.ivory; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
                         Text { text: i == 3 ? "ملف أطفال" : "محمي برمز"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
                     }
@@ -420,7 +449,7 @@ export component AppWindow inherits Window {
                     if root.page == 4: VerticalLayout {
                         spacing: 8px;
                         Rectangle {
-                            height: 380px; border-radius: 24px; clip: true;
+                            height: 452px; border-radius: 24px; clip: true;
                             background: root.hero-hue;
                             border-width: 1px; border-color: Theme.line;
                             if root.hero-has-poster: Image { source: root.hero-poster; width: parent.width; height: parent.height; image-fit: cover; }
@@ -442,9 +471,42 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        HorizontalLayout { spacing: 12px;
-                            Text { text: root.sample-note; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                            Btn { label: "القادم والعد التنازلي"; small: true; width: 280px; clicked => { root.nav(20); } }
+                        Text { text: root.sample-note; color: Theme.muted; font-size: 13px; }
+                        // ===== upcoming on home =====
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout { spacing: 12px;
+                                SectionTitle { title: "القادم"; sub: "مواعيد الإصدار والحلقات القادمة"; }
+                                Btn { label: "عرض الكل"; small: true; width: 150px; clicked => { root.nav(20); } }
+                            }
+                            if root.upcoming.length == 0: Text { text: "لا مواعيد قادمة بعد — تظهر هنا عند توفر مواعيد إصدار موثوقة."; color: Theme.muted; font-size: 15px; }
+                            Flickable {
+                                height: root.upcoming.length == 0 ? 0px : 118px;
+                                HorizontalLayout {
+                                    spacing: 14px; alignment: end;
+                                    for u in root.upcoming: Rectangle {
+                                        width: 330px; height: 108px; border-radius: 16px;
+                                        background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                                        VerticalLayout {
+                                            padding: 16px; spacing: 5px; alignment: center;
+                                            HorizontalLayout { spacing: 10px;
+                                                Text { text: u.title; color: Theme.ivory; font-size: 18px; font-weight: 800; overflow: elide; }
+                                                Badge { label: u.badge; width: 72px; }
+                                            }
+                                            Text { text: u.sub; color: Theme.muted; font-size: 14px; overflow: elide; }
+                                            Text { text: u.meta; color: Theme.gold2; font-size: 15px; font-weight: 700; }
+                                        }
+                                        TouchArea { clicked => { root.line-clicked(20, u.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.home-rows.length == 0: HorizontalLayout {
+                            spacing: 14px;
+                            for i in [0,1,2,3,4,5,6]: Rectangle {
+                                width: 136px; height: 204px; border-radius: 14px;
+                                background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                            }
                         }
                         for row in root.home-rows: VerticalLayout {
                             SectionTitle { title: row.title; }
@@ -602,7 +664,7 @@ export component AppWindow inherits Window {
                             border-width: 1px; border-color: Theme.gold;
                             VerticalLayout {
                                 alignment: center; spacing: 16px;
-                                Text { text: root.player-playing ? "🦅" : "⏸"; font-size: 84px; horizontal-alignment: center; }
+                                HorizontalLayout { alignment: center; FalconEye { size: 92px; } }
                                 Text { text: root.player-title; color: Theme.ivory; font-size: 32px; font-weight: 800; horizontal-alignment: center; }
                                 Text { text: root.player-sub; color: Theme.muted; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
                                 Btn {
@@ -617,8 +679,8 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 12px;
                             Btn { label: root.player-playing ? "إيقاف مؤقت" : "تشغيل"; primary: true; width: 180px; clicked => { root.action("player-toggle"); } }
-                            Btn { label: "⏪ ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-back"); } }
-                            Btn { label: "⏩ ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-fwd"); } }
+                            Btn { label: "رجوع ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-back"); } }
+                            Btn { label: "تقديم ١٠ ثوانٍ"; width: 160px; clicked => { root.action("seek-fwd"); } }
                             Btn { label: "الترجمة"; width: 150px; clicked => { root.action("subtitles"); } }
                             Btn { label: "الصوت"; width: 140px; clicked => { root.action("audio"); } }
                             Btn { label: "السرعة"; width: 140px; clicked => { root.action("speed"); } }
@@ -629,6 +691,7 @@ export component AppWindow inherits Window {
                             Btn { label: "تخطي المقدمة"; width: 190px; clicked => { root.action("skip-intro"); } }
                             Btn { label: "الحلقة التالية"; width: 190px; clicked => { root.action("next-ep"); } }
                             Btn { label: "تنزيل هذا المصدر"; width: 220px; clicked => { root.action("player-download"); } }
+                            Btn { label: "بث Chromecast"; width: 220px; clicked => { root.action("play-external"); } }
                         }
                         SectionTitle { title: "مساعد Falcon"; sub: "يُسأل عن المشهد دون حرق، عند إدخال مفتاح Gemini في الإعدادات"; }
                         Field { label: "سؤال مساعد Falcon"; value <=> root.companion-text; placeholder: "من هذا الممثل؟ ماذا فات؟"; }
@@ -760,7 +823,7 @@ export component AppWindow inherits Window {
                             border-width: 1px; border-color: Theme.gold;
                             VerticalLayout {
                                 padding: 30px; spacing: 8px; alignment: center;
-                                Text { text: "🦅 " + root.profile-name; color: Theme.ivory; font-size: 36px; font-weight: 800; }
+                                Text { text: root.profile-name; color: Theme.ivory; font-size: 36px; font-weight: 800; }
                                 Text { text: "بطاقة عضوية Falcon — حدّة العين: ذهبية"; color: Theme.gold2; font-size: 17px; }
                                 Text { text: "تُزامن العضوية والمشاهدة مع حساب Nuvio عند تسجيل الدخول"; color: Theme.muted; font-size: 15px; }
                             }
@@ -783,14 +846,14 @@ export component AppWindow inherits Window {
                     // ===== actor / studio =====
                     if root.page == 22: VerticalLayout {
                         spacing: 12px;
-                        Text { text: "🎭"; font-size: 72px; }
+                        FalconEye { size: 72px; }
                         Text { text: root.actor-name; color: Theme.ivory; font-size: 40px; font-weight: 800; }
                         Text { text: root.actor-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
                         Btn { label: "بحث عن أعماله"; primary: true; width: 280px; clicked => { root.action("actor-works"); } }
                     }
                     if root.page == 23: VerticalLayout {
                         spacing: 12px;
-                        Text { text: "🏛"; font-size: 72px; }
+                        FalconEye { size: 72px; }
                         Text { text: root.studio-name; color: Theme.ivory; font-size: 40px; font-weight: 800; }
                         Text { text: root.studio-sub; color: Theme.muted; font-size: 17px; wrap: word-wrap; }
                         Btn { label: "بحث عن إنتاجاتها"; primary: true; width: 300px; clicked => { root.action("studio-works"); } }
@@ -801,20 +864,21 @@ export component AppWindow inherits Window {
                         spacing: 16px;
                         SectionTitle { title: "الإعدادات"; sub: "كل قسم متقارب في صفحته المستقلة"; }
                         for row in [
-                            [{p: 29, k: 15, t: "المفاتيح والحسابات"}, {p: 30, k: 18, t: "الميزات والأزرار"}, {p: 21, k: 14, t: "ملفي وذوقي"}],
-                            [{p: 15, k: 7, t: "الموسيقى"}, {p: 16, k: 8, t: "يوتيوب"}, {p: 17, k: 9, t: "ملفاتي"}],
-                            [{p: 18, k: 10, t: "تنزيلات"}, {p: 26, k: 16, t: "تشخيص"}, {p: 27, k: 17, t: "حول"}],
+                            [{p: 29, k: 15, t: "المفاتيح والحسابات", d: "TMDB وGemini وSimkl وMDBList"}, {p: 30, k: 18, t: "الميزات والأزرار", d: "تشغيل وإيقاف كل ميزة"}, {p: 21, k: 14, t: "ملفي وذوقي", d: "العضوية ولوحة الذوق"}],
+                            [{p: 15, k: 7, t: "الموسيقى", d: "رائج ومعاينة وتشغيل بالخلفية"}, {p: 16, k: 8, t: "يوتيوب", d: "Stream Tube بلا إعلانات"}, {p: 17, k: 9, t: "ملفاتي", d: "مكتبة الجهاز المحلية"}],
+                            [{p: 18, k: 10, t: "تنزيلات", d: "إيقاف واستئناف التقدم"}, {p: 26, k: 16, t: "تشخيص", d: "الأداء والشبكة وتقرير عطل"}, {p: 27, k: 17, t: "حول", d: "الإصدار والتراخيص والتحديث"}],
                         ]: HorizontalLayout {
                             spacing: 14px; alignment: start;
                             for item in row: Rectangle {
-                                width: 300px; height: 118px; border-radius: 18px;
-                                background: Theme.panel; border-width: 1px; border-color: Theme.line;
+                                width: 318px; height: 132px; border-radius: 18px;
+                                background: ta.pressed ? Theme.panel2 : Theme.panel; border-width: 1px; border-color: Theme.line;
                                 VerticalLayout {
-                                    alignment: center; spacing: 8px;
+                                    alignment: center; spacing: 7px; padding: 16px;
                                     HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: Theme.gold2; } }
-                                    Text { text: item.t; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: center; }
+                                    Text { text: item.t; color: Theme.ivory; font-size: 19px; font-weight: 800; horizontal-alignment: center; }
+                                    Text { text: item.d; color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
                                 }
-                                TouchArea { clicked => { root.nav(item.p); } }
+                                ta := TouchArea { clicked => { root.nav(item.p); } }
                             }
                         }
                     }
@@ -875,7 +939,7 @@ export component AppWindow inherits Window {
                     if root.page == 27: VerticalLayout {
                         spacing: 14px;
                         Btn { label: "→ الإعدادات"; small: true; width: 190px; clicked => { root.nav(25); } }
-                        Text { text: "🦅 Falcon"; color: Theme.gold; font-size: 48px; font-weight: 800; }
+                        HorizontalLayout { spacing: 16px; FalconEye { size: 58px; } Text { text: "Falcon"; color: Theme.gold; font-size: 48px; font-weight: 800; vertical-alignment: center; } }
                         Text { text: "الإصدار ١٫٠ — تابلت أندرويد، عربي RTL، نواة Rust وواجهة Slint."; color: Theme.ivory; font-size: 18px; wrap: word-wrap; }
                         Text { text: "التراخيص والنسب: Falcon برخصة GPL-3.0. بُنيت مزاياه على دراسة تطبيقَي موج (halhudhli/mawj) وStream Goat (sherazi5110/stream-goat) وكلاهما GPL-3.0، وأُعيدت كتابتها بـRust دون نسخ كود. بيانات القنوات من iptv-org، والنتائج من ESPN، والموسيقى من Deezer، والكتالوج من TMDB عند إدخال مفتاحه، والمصادر من حساب Nuvio."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
                         Btn { label: "فحص التحديثات"; width: 260px; clicked => { root.action("update-check"); } }
@@ -921,10 +985,10 @@ export component AppWindow inherits Window {
         // floating nav capsule (right): seven destinations only,
         // the active one expands and shows its name
         Rectangle {
-            width: 104px; background: transparent;
+            width: 140px; background: transparent;
             Rectangle {
                 x: 10px; y: (parent.height - self.height) / 2;
-                width: 84px; height: 560px; border-radius: 42px;
+                width: 120px; height: 612px; border-radius: 36px;
                 background: #101016e6; border-width: 1px; border-color: Theme.line;
                 VerticalLayout {
                     padding: 12px; spacing: 8px; alignment: center;
@@ -938,14 +1002,13 @@ export component AppWindow inherits Window {
                         {p: 13, k: 5, t: "مباشر", a: root.page == 13},
                         {p: 25, k: 15, t: "إعدادات", a: root.settings-active},
                     ]: Rectangle {
-                        height: item.a ? 72px : 52px; border-radius: 26px;
+                        height: 66px; border-radius: 22px;
                         background: item.a ? Theme.gold : transparent;
-                        animate height { duration: 200ms; easing: ease-out; }
                         animate background { duration: 160ms; }
                         VerticalLayout {
                             alignment: center; spacing: 3px;
                             HorizontalLayout { alignment: center; NavIcon { kind: item.k; tint: item.a ? #141005 : Theme.gold2; } }
-                            if item.a: Text { text: item.t; color: #141005; font-size: 13px; font-weight: 800; horizontal-alignment: center; }
+                            Text { text: item.t; color: item.a ? #141005 : Theme.ivory; font-size: 14px; font-weight: item.a ? 800 : 600; horizontal-alignment: center; }
                         }
                         TouchArea { clicked => { root.nav(item.p); } }
                     }
