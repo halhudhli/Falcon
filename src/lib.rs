@@ -1098,6 +1098,20 @@ fn run_app() {
     }));
     restore(&st);
     {
+        // Build-time keys (CI secrets) fill only empty slots; manual entry wins.
+        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        for (slot, baked) in [
+            ("tmdb", env!("FALCON_TMDB_KEY")),
+            ("gemini", env!("FALCON_GEMINI_KEY")),
+            ("trakt", env!("FALCON_TRAKT_KEY")),
+            ("youtube", env!("FALCON_YOUTUBE_KEY")),
+        ] {
+            if s.keys.get(slot).map(|k| k.is_empty()).unwrap_or(true) && !baked.is_empty() {
+                s.keys.insert(slot.into(), baked.into());
+            }
+        }
+    }
+    {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
         ui.set_profiles(model(PROFILES.iter().map(|p| slint::SharedString::from(*p)).collect::<Vec<_>>()));
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
