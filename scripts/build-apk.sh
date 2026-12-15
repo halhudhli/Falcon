@@ -41,6 +41,11 @@ javac -source 17 -target 17 -cp "$PLATFORM/android.jar" \
 
 mkdir -p "$OUT/stage/lib/$ABI"
 cp "target/$TARGET/release/libfalcon.so" "$OUT/stage/lib/$ABI/"
+# libfalcon.so links libc++ symbols (e.g. std::__ndk1::__hash_memory) that
+# Android does not provide; bundle the NDK shared STL beside it or the app
+# dies at dlopen before android_main (root cause of the v1 no-launch).
+cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TARGET/libc++_shared.so" \
+  "$OUT/stage/lib/$ABI/"
 cp "$OUT/dex/classes.dex" "$OUT/stage/"
 (cd "$OUT/stage" && zip -q -0 -r "$OUT/falcon-unsigned.apk" lib classes.dex)
 "$BT/zipalign" -f -p 4 "$OUT/falcon-unsigned.apk" "$OUT/falcon-aligned.apk"
