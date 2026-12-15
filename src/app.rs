@@ -8,7 +8,7 @@ use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
 use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, Row, SourceRow};
-use slint::{Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -314,7 +314,8 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             let mut s = lock(&st2);
             s.rows = rows;
             s.index_titles();
-            s.log(format!("home rows: {}", s.rows.len()));
+            let n = s.rows.len();
+            s.log(format!("home rows: {n}"));
         }
         render_rows(&st2, &weak2);
         let line = account_line(&st2);
