@@ -23,3 +23,8 @@ Bundled player: libmpv + FFmpeg via mpv-android-lib 0.1.1
 (io.github.aryan447:mpv-android-lib-android, Maven Central), GPL-3.0-or-later,
 with cacert.pem and subfont.ttf assets. Kotlin stdlib / coroutines / atomicfu
 (Apache-2.0) for its wrapper. The platform VideoView remains as fallback.
+
+- **Stream-Tube-Desktop** — https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop
+  (MIT, Copyright (c) 2026 Avaneesh Inamdar): ad-free YouTube method adapted
+  functionally — visionOS/iOS Innertube HLS manifest played in libmpv, plus
+  SponsorBlock skip segments (data: sponsor.ajay.app, CC BY-NC-SA 4.0).
