@@ -20,7 +20,7 @@ export component AppWindow inherits Window {
     in property <string> toast: "";
     in property <string> account-line: "";
     in-out property <string> email: "";
-    in-out property <string> password: "";
+    in-out property <string> pass-text: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -153,9 +153,9 @@ export component AppWindow inherits Window {
                     height: 56px;
                     placeholder-text: Str.password;
                     input-type: root.secret ? password : text;
-                    text <=> root.password;
+                    text <=> root.pass-text;
                     font-size: 18px;
-                    accepted => { root.login(root.email, root.password); }
+                    accepted => { root.login(root.email, root.pass-text); }
                 }
             }
             HorizontalLayout {
@@ -165,7 +165,7 @@ export component AppWindow inherits Window {
                     width: 300px;
                     text: root.busy ? Str.loading : Str.login;
                     enabled: !root.busy;
-                    clicked => { root.login(root.email, root.password); }
+                    clicked => { root.login(root.email, root.pass-text); }
                 }
                 GhostButton {
                     width: 260px;
