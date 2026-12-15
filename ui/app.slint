@@ -295,6 +295,8 @@ export component AppWindow inherits Window {
     in-out property <string> login-pass: "";
     in-out property <string> search-text: "";
     in-out property <string> companion-text: "";
+    in-out property <bool> assistant-open: false;
+    property <bool> assistant-visible: page >= 4 && page != 13 && !settings-active;
     in-out property <string> key-tmdb: "";
     in-out property <string> key-gemini: "";
     in-out property <string> key-simkl: "";
@@ -872,6 +874,27 @@ export component AppWindow inherits Window {
                         if root.status != "": Text { text: root.status; color: Theme.muted; font-size: 15px; wrap: word-wrap; }
                     }
                 }
+            }
+            if root.assistant-visible && root.assistant-open: Rectangle {
+                x: 28px; y: parent.height - 330px; width: 520px; height: 238px; z: 7;
+                border-radius: 18px; background: #14141af2;
+                border-width: 1px; border-color: Theme.gold;
+                VerticalLayout {
+                    padding: 18px; spacing: 10px;
+                    Text { text: root.page == 9 || root.page == 12 ? "مساعد Falcon — يسأل عن «" + root.sel-title + "»" : "مساعد Falcon"; color: Theme.gold2; font-size: 17px; font-weight: 800; }
+                    Field { label: "السؤال"; value <=> root.companion-text; placeholder: root.page == 9 || root.page == 12 ? "اسأل عن هذا العمل، طاقمه، أو ماذا فات دون حرق" : "اسأل مساعد Falcon"; }
+                    HorizontalLayout { spacing: 10px;
+                        Btn { label: "إرسال"; primary: true; width: 150px; clicked => { root.action("companion-ask"); } }
+                        Btn { label: "إغلاق"; width: 130px; clicked => { root.assistant-open = false; } }
+                    }
+                    if root.status != "": Text { text: root.status; color: Theme.ivory; font-size: 15px; wrap: word-wrap; }
+                }
+            }
+            if root.assistant-visible: Rectangle {
+                x: 28px; y: parent.height - 76px; width: 196px; height: 52px; z: 7;
+                border-radius: 14px; background: Theme.gold;
+                Text { text: "مساعد Falcon"; color: #141005; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.assistant-open = !root.assistant-open; } }
             }
             if root.toast != "": Rectangle {
                 y: parent.height - 84px; x: 36px; height: 52px; width: 620px;
