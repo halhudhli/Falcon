@@ -158,10 +158,21 @@ pub fn addon_streams(addons: &[String], kind: &str, imdb: &str, season: u32, epi
     out
 }
 
+
+fn genre_names(ids: Option<&Vec<Value>>) -> String {
+    let Some(ids)=ids else { return String::new() };
+    ids.iter().filter_map(|g| match g.as_i64().unwrap_or(0) {
+        28|10759=>"أكشن",12=>"مغامرة",16=>"أنمي",35=>"كوميديا",80=>"جريمة",
+        99=>"وثائقي",18=>"دراما",10751=>"عائلة",14|10765=>"خيال",36=>"تاريخ",
+        27=>"رعب",10402=>"موسيقى",9648=>"غموض",10749=>"رومانسي",878=>"خيال علمي",
+        53=>"إثارة",10752=>"حرب",37=>"غربي",_=>""}).filter(|s|!s.is_empty())
+        .collect::<Vec<_>>().join(" · ")
+}
+fn stable_id(tmdb:i64, kind:&str)->i32{ let base=if kind=="movie"{0}else{1_000_000}; base + (tmdb % 900_000) as i32 + 100_000 }
+
 // ---------------- TMDB (Arabic-first, owner's key) ----------------
 pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
     let mut out = Vec::new();
-    let mut id = 1000;
     for (path, kind) in [
         ("trending/movie/week", "movie"),
         ("trending/tv/week", "series"),
@@ -173,21 +184,20 @@ pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
         ))?;
         if let Some(rows) = v["results"].as_array() {
             for r in rows.iter().take(20) {
-                id += 1;
                 let name = r["title"].as_str().or(r["name"].as_str()).unwrap_or("").to_string();
                 if name.is_empty() {
                     continue;
                 }
                 let date = r["release_date"].as_str().or(r["first_air_date"].as_str()).unwrap_or("");
                 out.push(Title {
-                    id,
+                    id: stable_id(r["id"].as_i64().unwrap_or(0), kind),
                     original: r["original_title"].as_str()
                         .or(r["original_name"].as_str()).unwrap_or(&name).to_string(),
                     name,
                     kind: if kind == "movie" { "movie" } else if kind == "anime" { "anime" } else { "series" },
                     year: date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0),
                     rating: r["vote_average"].as_f64().unwrap_or(0.0) as f32,
-                    genres: String::new(),
+                    genres: genre_names(r["genre_ids"].as_array()),
                     story: r["overview"].as_str().unwrap_or("").to_string(),
                     hue: 0x24304d,
                     imdb: String::new(),
@@ -197,7 +207,7 @@ pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
                     studio: String::new(),
                     episodes: Vec::new(),
                     progress: 0.0,
-                    upcoming: String::new(),
+                    upcoming: if date > "2026-12-15" { date.to_string() } else { String::new() },
                 });
             }
         }
@@ -267,16 +277,14 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
         "https://api.themoviedb.org/3/search/multi?api_key={key}&language=ar-SA&query={enc}"
     ))?;
     let mut out = Vec::new();
-    let mut id = 5000;
     if let Some(rows) = v["results"].as_array() {
         for r in rows.iter().take(25) {
             let mt = r["media_type"].as_str().unwrap_or("");
             if mt != "movie" && mt != "tv" {
                 continue;
             }
-            id += 1;
             out.push(Title {
-                id,
+                id: stable_id(r["id"].as_i64().unwrap_or(0), &mt),
                 name: r["title"].as_str().or(r["name"].as_str()).unwrap_or("").into(),
                 original: r["original_title"].as_str()
                     .or(r["original_name"].as_str()).unwrap_or("").into(),
@@ -284,7 +292,7 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
                 year: r["release_date"].as_str().or(r["first_air_date"].as_str())
                     .and_then(|d| d.get(..4)).and_then(|y| y.parse().ok()).unwrap_or(0),
                 rating: r["vote_average"].as_f64().unwrap_or(0.0) as f32,
-                genres: String::new(),
+                genres: genre_names(r["genre_ids"].as_array()),
                 story: r["overview"].as_str().unwrap_or("").into(),
                 hue: 0x2c2350,
                 imdb: String::new(),
@@ -300,7 +308,8 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
 
 // ---------------- Live TV: iptv-org ----------------
 pub fn iptv_country(code: &str) -> Result<Vec<Channel>, String> {
-    let text = get_text(&format!("https://iptv-org.github.io/iptv/countries/{code}.m3u"))?;
+    let url = if code.is_empty() { "https://iptv-org.github.io/iptv/index.m3u".to_string() } else { format!("https://iptv-org.github.io/iptv/countries/{code}.m3u") };
+    let text = get_text(&url)?;
     Ok(parse_m3u(&text))
 }
 
