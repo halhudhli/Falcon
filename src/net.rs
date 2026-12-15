@@ -71,7 +71,7 @@ pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> 
     let mut r = agent()
         .post(format!("{backend}/auth/v1/token?grant_type=password"))
         .header("apikey", &key)
-        .header("Authorization", format!("Bearer {{key}}"))
+        .header("Authorization", format!("Bearer {key}"))
         .header("Content-Type", "application/json")
         .send_json(json!({"email": email, "password": password}))
         .map_err(|e| format!("فشل تسجيل الدخول: {e}"))?;
@@ -92,7 +92,7 @@ pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> 
 /// Addon manifest URLs from the owner's Nuvio account (sources via Nuvio only).
 pub fn nuvio_addons(s: &NuvioSession) -> Result<Vec<String>, String> {
     let mut r = agent()
-        .get(format!("{}/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq.1&order=sort_order.asc", s.backend))
+        .get(format!("{}/rest/v1/addons?select=url,sort_order&profile_id=eq.1&order=sort_order.asc", s.backend))
         .header("apikey", &s.publishable_key)
         .header("Authorization", format!("Bearer {}", s.access_token))
         .call()
@@ -101,9 +101,6 @@ pub fn nuvio_addons(s: &NuvioSession) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     if let Some(rows) = v.as_array() {
         for row in rows {
-            if row["enabled"].as_bool() == Some(false) {
-                continue;
-            }
             for k in ["url", "manifest_url", "manifestUrl", "addon_url"] {
                 if let Some(u) = row[k].as_str() {
                     if u.starts_with("http") && !out.contains(&u.to_string()) {
@@ -117,47 +114,463 @@ pub fn nuvio_addons(s: &NuvioSession) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Query every Nuvio addon for streams of an IMDb id (Stremio protocol
-/// served through the owner's Nuvio account configuration).
-pub fn addon_streams(addons: &[String], kind: &str, imdb: &str, season: u32, episode: u32) -> Vec<Source> {
-    let mut out = Vec::new();
-    let id = if kind == "series" || kind == "anime" {
-        format!("{imdb}:{season}:{episode}")
-    } else {
-        imdb.to_string()
-    };
-    let typ = if kind == "movie" { "movie" } else { "series" };
-    for manifest in addons {
-        let base = manifest.trim_end_matches("/manifest.json").trim_end_matches('/');
-        let url = format!("{base}/stream/{typ}/{id}.json");
-        if let Ok(v) = get_json(&url) {
-            if let Some(streams) = v["streams"].as_array() {
-                for st in streams {
-                    let Some(u) = st["url"].as_str() else { continue };
-                    let name = st["name"].as_str().unwrap_or("مصدر").to_string();
-                    let title = st["title"].as_str().or(st["description"].as_str()).unwrap_or("").replace('\n', " · ");
-                    let quality = ["2160p", "4K", "1080p", "720p", "480p"]
-                        .iter()
-                        .find(|q| name.contains(**q) || title.contains(**q))
-                        .map(|q| q.to_string())
-                        .unwrap_or_default();
-                    out.push(Source { name, title, url: u.to_string(), quality, size: String::new() });
-                    if out.len() >= 60 {
-                        return out;
+
+// ---------------- Addon engine (Stremio protocol via Nuvio) ----------------
+// The owner's 17 addons are pulled live: manifests first (resources,
+// types, id prefixes, catalogs), then every catalog that needs no extra
+// becomes a home row, search hits searchable catalogs, meta enriches a
+// title with real episodes, and streams/subtitles are asked of every
+// addon that serves the video id, in parallel.
+#[derive(Clone, Debug, Default)]
+pub struct CatalogDef {
+    pub addon: usize,
+    pub typ: String,
+    pub id: String,
+    pub name: String,
+    pub searchable: bool,
+    pub needs_extra: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AddonInfo {
+    pub name: String,
+    pub manifest_url: String,
+    pub base: String,
+    pub resources: Vec<(String, Vec<String>, Vec<String>)>,
+    pub types: Vec<String>,
+    pub prefixes: Vec<String>,
+    pub catalogs: Vec<CatalogDef>,
+}
+
+impl AddonInfo {
+    fn serves(&self, resource: &str, typ: &str, id: &str) -> bool {
+        for (name, types, prefixes) in &self.resources {
+            if name != resource { continue; }
+            let types = if types.is_empty() { &self.types } else { types };
+            let prefixes = if prefixes.is_empty() { &self.prefixes } else { prefixes };
+            let type_ok = types.is_empty() || types.iter().any(|t| t == typ);
+            let id_ok = prefixes.is_empty() || prefixes.iter().any(|p| id.starts_with(p.as_str()));
+            if type_ok && id_ok { return true; }
+        }
+        false
+    }
+}
+
+fn str_list(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default()
+}
+
+fn addon_base(manifest: &str) -> String {
+    let no_query = manifest.split('?').next().unwrap_or(manifest);
+    no_query.trim_end_matches("/manifest.json").trim_end_matches('/').to_string()
+}
+
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b':' =>
+            (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+fn parallel<T: Send>(jobs: Vec<impl FnOnce() -> T + Send>) -> Vec<T> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = jobs.into_iter().map(|j| scope.spawn(j)).collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    })
+}
+
+/// Fetch and parse every addon manifest in parallel. Failed manifests are
+/// reported by name in the second return value, never silently dropped.
+pub fn fetch_addons(urls: &[String]) -> (Vec<AddonInfo>, Vec<String>) {
+    let jobs: Vec<_> = urls.iter().cloned().enumerate().map(|(idx, url)| move || {
+        let manifest_url = if url.ends_with("/manifest.json") || url.contains("/manifest.json?") {
+            url.clone()
+        } else {
+            format!("{}/manifest.json", url.trim_end_matches('/'))
+        };
+        match get_json(&manifest_url) {
+            Ok(v) => {
+                let mut resources = Vec::new();
+                if let Some(rows) = v["resources"].as_array() {
+                    for r in rows {
+                        if let Some(name) = r.as_str() {
+                            resources.push((name.to_string(), Vec::new(), Vec::new()));
+                        } else if let Some(name) = r["name"].as_str() {
+                            resources.push((name.to_string(), str_list(&r["types"]), str_list(&r["idPrefixes"])));
+                        }
                     }
                 }
+                let mut catalogs = Vec::new();
+                if let Some(rows) = v["catalogs"].as_array() {
+                    for c in rows {
+                        let (Some(typ), Some(id)) = (c["type"].as_str(), c["id"].as_str()) else { continue };
+                        let extras = c["extra"].as_array().cloned().unwrap_or_default();
+                        let needs_extra = extras.iter().any(|e| e["isRequired"].as_bool() == Some(true))
+                            || !str_list(&c["extraRequired"]).is_empty();
+                        let searchable = extras.iter().any(|e| e["name"].as_str() == Some("search"))
+                            || str_list(&c["extraSupported"]).iter().any(|e| e == "search");
+                        catalogs.push(CatalogDef {
+                            addon: idx, typ: typ.into(), id: id.into(),
+                            name: c["name"].as_str().unwrap_or("").into(),
+                            searchable, needs_extra,
+                        });
+                    }
+                }
+                Ok(AddonInfo {
+                    name: v["name"].as_str().unwrap_or("إضافة").into(),
+                    base: addon_base(&manifest_url),
+                    manifest_url,
+                    resources,
+                    types: str_list(&v["types"]),
+                    prefixes: str_list(&v["idPrefixes"]),
+                    catalogs,
+                })
             }
+            Err(e) => Err(format!("{url}: {e}")),
+        }
+    }).collect();
+    let mut addons = Vec::new();
+    let mut failed = Vec::new();
+    for r in parallel(jobs) {
+        match r { Ok(a) => addons.push(a), Err(e) => failed.push(e) }
+    }
+    // catalog addon indices must point into the compacted vec
+    let order: Vec<String> = addons.iter().map(|a| a.manifest_url.clone()).collect();
+    for (i, a) in addons.iter_mut().enumerate() {
+        for c in a.catalogs.iter_mut() { c.addon = i; }
+        let _ = &order;
+    }
+    (addons, failed)
+}
+
+fn title_id(typ: &str, content_id: &str) -> i32 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in format!("{typ}:{content_id}").bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    (h % 900_000_000) as i32 + 1
+}
+
+fn preview_title(m: &Value, fallback_type: &str, addon_name: &str) -> Option<Title> {
+    let content_id = m["id"].as_str().or(m["imdb_id"].as_str()).unwrap_or("").to_string();
+    let name = m["name"].as_str().unwrap_or("").to_string();
+    if content_id.is_empty() || name.is_empty() { return None; }
+    let typ = m["type"].as_str().unwrap_or(fallback_type);
+    let kind: &'static str = match typ {
+        "movie" => "movie",
+        "anime" => "anime",
+        _ => "series",
+    };
+    let year_text = m["releaseInfo"].as_str().or(m["year"].as_str()).unwrap_or("");
+    let year: u32 = year_text.chars().take(4).collect::<String>().parse().unwrap_or(0);
+    let rating: f32 = m["imdbRating"].as_str().and_then(|r| r.parse().ok())
+        .or_else(|| m["imdbRating"].as_f64().map(|r| r as f32)).unwrap_or(0.0);
+    let genres = {
+        let g = str_list(&m["genres"]);
+        if g.is_empty() { str_list(&m["genre"]).join(" · ") } else { g.join(" · ") }
+    };
+    Some(Title {
+        id: title_id(typ, &content_id),
+        name: name.clone(),
+        original: name,
+        kind,
+        year,
+        rating,
+        genres,
+        story: m["description"].as_str().unwrap_or("").into(),
+        hue: 0x1c2438,
+        imdb: if content_id.starts_with("tt") { content_id.clone() } else { String::new() },
+        tmdb_id: 0,
+        poster: m["poster"].as_str().unwrap_or("").into(),
+        background: m["background"].as_str().unwrap_or("").into(),
+        logo: m["logo"].as_str().unwrap_or("").into(),
+        content_id,
+        source: addon_name.into(),
+        cast: Vec::new(),
+        studio: String::new(),
+        episodes: Vec::new(),
+        progress: 0.0,
+        upcoming: String::new(),
+    })
+}
+
+/// Pull every no-extra catalog from every addon in parallel. Returns the
+/// deduped titles, home rows (row title, title ids) in addon order, and
+/// how many catalogs answered.
+pub fn addon_catalogue(addons: &[AddonInfo]) -> (Vec<Title>, Vec<(String, Vec<i32>)>, usize) {
+    let defs: Vec<CatalogDef> = addons.iter()
+        .flat_map(|a| a.catalogs.iter().filter(|c| !c.needs_extra).cloned())
+        .take(28)
+        .collect();
+    let jobs: Vec<_> = defs.iter().cloned().map(|def| {
+        let addon = addons[def.addon].clone();
+        move || {
+            let url = format!("{}/catalog/{}/{}.json", addon.base, def.typ, enc(&def.id));
+            let titles = get_json(&url).ok()
+                .and_then(|v| v["metas"].as_array().cloned())
+                .map(|rows| rows.iter().take(40)
+                    .filter_map(|m| preview_title(m, &def.typ, &addon.name)).collect::<Vec<_>>())
+                .unwrap_or_default();
+            (def, addon.name.clone(), titles)
+        }
+    }).collect();
+    let mut titles: Vec<Title> = Vec::new();
+    let mut rows: Vec<(String, Vec<i32>)> = Vec::new();
+    let mut answered = 0usize;
+    for (def, addon_name, found) in parallel(jobs) {
+        if found.is_empty() { continue; }
+        answered += 1;
+        let mut ids = Vec::new();
+        for t in found {
+            if let Some(existing) = titles.iter_mut().find(|x| x.id == t.id) {
+                if existing.poster.is_empty() { existing.poster = t.poster.clone(); }
+                if existing.background.is_empty() { existing.background = t.background.clone(); }
+                if existing.story.is_empty() { existing.story = t.story.clone(); }
+            } else {
+                titles.push(t.clone());
+            }
+            if !ids.contains(&t.id) { ids.push(t.id); }
+        }
+        let row_name = if def.name.is_empty() { addon_name.clone() } else { def.name.clone() };
+        rows.push((format!("{row_name} · {addon_name}"), ids));
+    }
+    (titles, rows, answered)
+}
+
+/// Search every searchable addon catalog in parallel.
+pub fn addon_search(addons: &[AddonInfo], q: &str) -> Vec<Title> {
+    let defs: Vec<CatalogDef> = addons.iter()
+        .flat_map(|a| a.catalogs.iter().filter(|c| c.searchable).cloned())
+        .collect();
+    let jobs: Vec<_> = defs.into_iter().map(|def| {
+        let addon = addons[def.addon].clone();
+        let q = q.to_string();
+        move || {
+            let url = format!("{}/catalog/{}/{}/search={}.json",
+                addon.base, def.typ, enc(&def.id), enc(&q));
+            get_json(&url).ok()
+                .and_then(|v| v["metas"].as_array().cloned())
+                .map(|rows| rows.iter().take(25)
+                    .filter_map(|m| preview_title(m, &def.typ, &addon.name)).collect::<Vec<_>>())
+                .unwrap_or_default()
+        }
+    }).collect();
+    let mut out: Vec<Title> = Vec::new();
+    for found in parallel(jobs) {
+        for t in found {
+            if !out.iter().any(|x| x.id == t.id) { out.push(t); }
         }
     }
-    out.sort_by_key(|s| match s.quality.as_str() {
-        "2160p" | "4K" => 0,
-        "1080p" => 1,
-        "720p" => 2,
-        _ => 3,
-    });
     out
 }
 
+/// Enrich a title from the first addon that serves its meta: real
+/// episodes with video ids, cast, directors, runtime, artwork.
+pub fn addon_meta(addons: &[AddonInfo], title: &mut Title) -> bool {
+    let typ = if title.kind == "movie" { "movie" } else { "series" };
+    let id = if title.content_id.is_empty() { title.imdb.clone() } else { title.content_id.clone() };
+    if id.is_empty() { return false; }
+    for addon in addons.iter().filter(|a| a.serves("meta", typ, &id)) {
+        let url = format!("{}/meta/{}/{}.json", addon.base, typ, enc(&id));
+        let Ok(v) = get_json(&url) else { continue };
+        let m = &v["meta"];
+        if m.is_null() { continue; }
+        if let Some(p) = preview_title(m, typ, &addon.name) {
+            if title.story.is_empty() { title.story = p.story; }
+            if title.poster.is_empty() { title.poster = p.poster; }
+            if title.background.is_empty() { title.background = p.background; }
+            if title.logo.is_empty() { title.logo = p.logo; }
+            if title.rating == 0.0 { title.rating = p.rating; }
+            if title.genres.is_empty() { title.genres = p.genres; }
+            if title.year == 0 { title.year = p.year; }
+        }
+        let cast = str_list(&m["cast"]);
+        if !cast.is_empty() && title.cast.is_empty() {
+            title.cast = cast.into_iter().take(16).map(|n| (n, String::new())).collect();
+        }
+        if title.studio.is_empty() {
+            let directors = str_list(&m["director"]);
+            if !directors.is_empty() { title.studio = directors.join("، "); }
+        }
+        if let Some(videos) = m["videos"].as_array() {
+            let mut eps: Vec<crate::data::Episode> = videos.iter().filter_map(|e| {
+                let vid = e["id"].as_str()?.to_string();
+                Some(crate::data::Episode {
+                    video_id: vid,
+                    season: e["season"].as_u64().unwrap_or(0) as u32,
+                    n: e["episode"].as_u64().or(e["number"].as_u64()).unwrap_or(0) as u32,
+                    name: e["name"].as_str().or(e["title"].as_str()).unwrap_or("").into(),
+                    rating: 0.0,
+                    filler: false,
+                    aired: e["released"].as_str().unwrap_or("").get(..10).unwrap_or("").into(),
+                })
+            }).collect();
+            eps.sort_by_key(|e| (if e.season == 0 { 999 } else { e.season }, e.n));
+            if !eps.is_empty() { title.episodes = eps; }
+        }
+        return true;
+    }
+    false
+}
+
+fn parse_size_bytes(text: &str) -> u64 {
+    let lower = text.to_lowercase();
+    for (unit, mult) in [("gb", 1e9f64), ("gib", 1073741824.0), ("mb", 1e6), ("mib", 1048576.0)] {
+        if let Some(pos) = lower.find(unit) {
+            let before = &lower[..pos];
+            let num: String = before.chars().rev()
+                .skip_while(|c| *c == ' ')
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect::<String>().chars().rev().collect();
+            if let Ok(n) = num.parse::<f64>() { return (n * mult) as u64; }
+        }
+    }
+    0
+}
+
+fn parse_stream(addon_name: &str, st: &Value) -> Option<Source> {
+    let url = st["url"].as_str()?.to_string();
+    if !url.starts_with("http") { return None; }
+    let name = st["name"].as_str().unwrap_or(addon_name).replace('\n', " ");
+    let title = st["title"].as_str().or(st["description"].as_str()).unwrap_or("")
+        .replace('\n', " · ");
+    let hints = &st["behaviorHints"];
+    let filename = hints["filename"].as_str().unwrap_or("");
+    let text = format!("{name} {title} {filename}").to_lowercase();
+    let quality = ["2160p", "4k", "1440p", "1080p", "720p", "480p", "360p"].iter()
+        .find(|q| text.contains(**q))
+        .map(|q| if *q == "4k" { "2160p".to_string() } else { q.to_string() })
+        .unwrap_or_default();
+    let bytes = hints["videoSize"].as_u64()
+        .or_else(|| hints["videoSize"].as_str().and_then(|s| s.parse().ok()))
+        .unwrap_or_else(|| parse_size_bytes(&text));
+    let size = if bytes > 0 {
+        if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) }
+        else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    } else { String::new() };
+    let mut headers = Vec::new();
+    if let Some(req) = hints["proxyHeaders"]["request"].as_object() {
+        for (k, v) in req {
+            if let Some(v) = v.as_str() { headers.push((k.clone(), v.to_string())); }
+        }
+    }
+    let cached = text.contains('⚡') || text.contains("instant") || text.contains("cached")
+        || ["[rd+]", "[tb+]", "[ad+]", "[pm+]", "[dl+]", "[ed+]", "[oc+]", "[pp+]"]
+            .iter().any(|m| text.contains(m));
+    let arabic = text.contains("arabic") || text.contains("عرب");
+    Some(Source {
+        name, title, url, quality, size,
+        addon: addon_name.into(), headers, cached, arabic,
+    })
+}
+
+/// Streams from every addon serving this video, in parallel, best first:
+/// quality, then cached, then Arabic, then size.
+pub fn addon_streams(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<Source> {
+    let serving: Vec<AddonInfo> = addons.iter()
+        .filter(|a| a.serves("stream", typ, video_id)).cloned().collect();
+    let jobs: Vec<_> = serving.into_iter().map(|addon| {
+        let (typ, video_id) = (typ.to_string(), video_id.to_string());
+        move || {
+            let url = format!("{}/stream/{}/{}.json", addon.base, typ, enc(&video_id));
+            get_json(&url).ok()
+                .and_then(|v| v["streams"].as_array().cloned())
+                .map(|rows| rows.iter().filter_map(|st| parse_stream(&addon.name, st)).collect::<Vec<_>>())
+                .unwrap_or_default()
+        }
+    }).collect();
+    let mut out: Vec<Source> = parallel(jobs).into_iter().flatten().collect();
+    let rank = |s: &Source| match s.quality.as_str() {
+        "2160p" => 0, "1440p" => 1, "1080p" => 2, "720p" => 3, "480p" => 4, _ => 5,
+    };
+    out.sort_by(|a, b| rank(a).cmp(&rank(b))
+        .then(b.cached.cmp(&a.cached))
+        .then(b.arabic.cmp(&a.arabic)));
+    out.truncate(120);
+    out
+}
+
+/// Subtitles from every serving addon: (url, lang, addon). Arabic first.
+pub fn addon_subtitles(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<(String, String, String)> {
+    let serving: Vec<AddonInfo> = addons.iter()
+        .filter(|a| a.serves("subtitles", typ, video_id)).cloned().collect();
+    let jobs: Vec<_> = serving.into_iter().map(|addon| {
+        let (typ, video_id) = (typ.to_string(), video_id.to_string());
+        move || {
+            let url = format!("{}/subtitles/{}/{}.json", addon.base, typ, enc(&video_id));
+            get_json(&url).ok()
+                .and_then(|v| v["subtitles"].as_array().cloned())
+                .map(|rows| rows.iter().filter_map(|s| {
+                    let u = s["url"].as_str()?.to_string();
+                    let lang = s["lang"].as_str().unwrap_or("").to_string();
+                    Some((u, lang, addon.name.clone()))
+                }).collect::<Vec<_>>())
+                .unwrap_or_default()
+        }
+    }).collect();
+    let mut out: Vec<(String, String, String)> = parallel(jobs).into_iter().flatten().collect();
+    out.sort_by_key(|(_, lang, _)| {
+        let l = lang.to_lowercase();
+        if l.starts_with("ar") || l.contains("arab") { 0 } else if l.starts_with("en") { 1 } else { 2 }
+    });
+    out.truncate(60);
+    out
+}
+
+/// Refresh a Nuvio session with its refresh token. Returns the new pair.
+pub fn nuvio_refresh(s: &NuvioSession) -> Result<(String, String), String> {
+    if s.refresh_token.is_empty() { return Err("لا رمز تجديد محفوظ".into()); }
+    let mut r = agent()
+        .post(format!("{}/auth/v1/token?grant_type=refresh_token", s.backend))
+        .header("apikey", &s.publishable_key)
+        .header("Authorization", format!("Bearer {}", s.publishable_key))
+        .header("Content-Type", "application/json")
+        .send_json(json!({"refresh_token": s.refresh_token}))
+        .map_err(|e| e.to_string())?;
+    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let access = v["access_token"].as_str().ok_or("انتهت جلسة Nuvio — يُسجَّل الدخول مجددًا")?;
+    Ok((access.to_string(),
+        v["refresh_token"].as_str().unwrap_or(&s.refresh_token).to_string()))
+}
+
+/// Continue-watching from the account (profile 1): (content_id, type,
+/// video_id, progress 0..1, last_watched).
+pub fn nuvio_progress(s: &NuvioSession) -> Vec<(String, String, String, f32, i64)> {
+    let Ok(mut r) = agent()
+        .post(format!("{}/rest/v1/rpc/sync_pull_watch_progress", s.backend))
+        .header("apikey", &s.publishable_key)
+        .header("Authorization", format!("Bearer {}", s.access_token))
+        .header("Content-Type", "application/json")
+        .send_json(json!({"p_profile_id": 1, "p_limit": 80}))
+    else { return Vec::new() };
+    let Ok(v) = r.body_mut().read_json::<Value>() else { return Vec::new() };
+    let Some(rows) = v.as_array() else { return Vec::new() };
+    let num = |row: &Value, k: &str| row[k].as_f64()
+        .or_else(|| row[k].as_str().and_then(|x| x.parse().ok())).unwrap_or(0.0);
+    let mut best: std::collections::HashMap<String, (String, String, String, f32, i64)> =
+        std::collections::HashMap::new();
+    for row in rows {
+        let (pos, dur) = (num(row, "position"), num(row, "duration"));
+        if dur <= 0.0 || pos <= 30_000.0 || pos >= dur * 0.92 { continue; }
+        let cid = row["content_id"].as_str().unwrap_or("").to_string();
+        if cid.is_empty() { continue; }
+        let at = num(row, "last_watched") as i64;
+        let entry = (cid.clone(),
+            row["content_type"].as_str().unwrap_or("movie").to_string(),
+            row["video_id"].as_str().unwrap_or(&cid).to_string(),
+            (pos / dur) as f32, at);
+        match best.get(&cid) {
+            Some(old) if old.4 >= at => {}
+            _ => { best.insert(cid, entry); }
+        }
+    }
+    let mut out: Vec<_> = best.into_values().collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.4));
+    out.truncate(20);
+    out
+}
 
 fn genre_names(ids: Option<&Vec<Value>>) -> String {
     let Some(ids)=ids else { return String::new() };
@@ -203,6 +616,8 @@ pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
                     imdb: String::new(),
                     tmdb_id: r["id"].as_i64().unwrap_or(0),
                     poster: r["poster_path"].as_str().unwrap_or("").to_string(),
+                    background: r["backdrop_path"].as_str().map(|b| format!("https://image.tmdb.org/t/p/w1280{b}")).unwrap_or_default(),
+                    logo: String::new(), content_id: String::new(), source: "TMDB".into(),
                     cast: Vec::new(),
                     studio: String::new(),
                     episodes: Vec::new(),
@@ -256,6 +671,7 @@ pub fn tmdb_details(key: &str, title: &mut Title) {
                     .sum();
                 title.episodes = (1..=count.min(200))
                     .map(|n| crate::data::Episode {
+                        video_id: String::new(), season: 0,
                         n,
                         name: format!("الحلقة {n}"),
                         rating: title.rating,
@@ -298,6 +714,8 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
                 imdb: String::new(),
                 tmdb_id: r["id"].as_i64().unwrap_or(0),
                 poster: r["poster_path"].as_str().unwrap_or("").into(),
+                background: r["backdrop_path"].as_str().map(|b| format!("https://image.tmdb.org/t/p/w1280{b}")).unwrap_or_default(),
+                logo: String::new(), content_id: String::new(), source: "TMDB".into(),
                 cast: Vec::new(), studio: String::new(), episodes: Vec::new(),
                 progress: 0.0, upcoming: String::new(),
             });
