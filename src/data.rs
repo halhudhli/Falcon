@@ -36,6 +36,9 @@ pub struct Title {
     pub episodes: Vec<Episode>,
     pub progress: f32,
     pub upcoming: String,
+    pub last_watched: i64,
+    pub resume_secs: f64,
+    pub resume_video_id: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -49,6 +52,7 @@ pub struct Channel {
     pub region_locked: bool,
     pub now: String,
     pub next: String,
+    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -89,4 +93,5 @@ pub struct Download {
     pub total: u64,
     pub running: bool,
     pub finished: bool,
+    pub headers: Vec<(String, String)>,
 }

@@ -50,8 +50,21 @@ public final class CastClient {
         int port;
     }
 
-    /** Discover Chromecasts for a few seconds, let the user pick, then cast. */
+    /** Discover Chromecasts for a few seconds, let the user pick, then cast.
+     *  Everything UI/NSD runs on the main looper, whoever called us. */
     public static void pickAndCast(Context ctx, String url, String title) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> pickAndCast(ctx, url, title));
+            return;
+        }
+        String lower = url == null ? "" : url.toLowerCase(java.util.Locale.US);
+        String path = lower.split("\\?")[0];
+        if (path.endsWith(".mkv") || path.endsWith(".avi")) {
+            Toast.makeText(ctx,
+                    "صيغة MKV/AVI لا يدعمها مستقبِل Chromecast الافتراضي — يُختار مصدر MP4 أو HLS",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (url == null || url.isEmpty() || url.startsWith("file://")) {
             Toast.makeText(ctx, "البث إلى Chromecast يحتاج مصدرًا عبر الشبكة",
                     Toast.LENGTH_LONG).show();
@@ -189,11 +202,14 @@ public final class CastClient {
                     JSONArray apps = payload.optJSONObject("status") == null
                             ? null
                             : payload.optJSONObject("status").optJSONArray("applications");
-                    if (apps != null && apps.length() > 0) {
-                        JSONObject app = apps.getJSONObject(0);
-                        if (DEFAULT_RECEIVER.equals(app.optString("appId"))) {
-                            transportId = app.optString("transportId", null);
-                            sessionId = app.optString("sessionId", null);
+                    if (apps != null) {
+                        for (int i = 0; i < apps.length(); i++) {
+                            JSONObject app = apps.getJSONObject(i);
+                            if (DEFAULT_RECEIVER.equals(app.optString("appId"))) {
+                                transportId = app.optString("transportId", null);
+                                sessionId = app.optString("sessionId", null);
+                                break;
+                            }
                         }
                     }
                 }
@@ -221,27 +237,62 @@ public final class CastClient {
                     .put("autoplay", true)
                     .put("currentTime", 0));
 
-            // Keep heartbeat alive briefly so the receiver accepts the load,
-            // then leave playback running on the TV.
-            long until = System.currentTimeMillis() + 6000;
+            // Success only on a real playerState; LOAD_FAILED is a failure,
+            // and silence is a failure too — never claim casting blindly.
+            long until = System.currentTimeMillis() + 20000;
             socket.setSoTimeout(3000);
-            while (System.currentTimeMillis() < until) {
+            boolean playing = false;
+            while (System.currentTimeMillis() < until && !playing) {
+                Message msg;
                 try {
-                    Message msg = receive();
-                    if (msg != null && NS_HEARTBEAT.equals(msg.namespace)) {
-                        send(msg.source, NS_HEARTBEAT,
-                                new JSONObject().put("type", "PONG"));
-                    }
-                    if (msg != null && NS_MEDIA.equals(msg.namespace)) {
-                        Log.i(TAG, "cast media status " + msg.payload);
-                        break;
-                    }
+                    msg = receive();
                 } catch (java.net.SocketTimeoutException ignored) {
-                    break;
+                    continue;
+                }
+                if (msg == null) continue;
+                if (NS_HEARTBEAT.equals(msg.namespace)) {
+                    send(msg.source, NS_HEARTBEAT,
+                            new JSONObject().put("type", "PONG"));
+                    continue;
+                }
+                if (!NS_MEDIA.equals(msg.namespace)) continue;
+                JSONObject payload = new JSONObject(msg.payload);
+                String type = payload.optString("type");
+                if ("LOAD_FAILED".equals(type) || "LOAD_CANCELLED".equals(type)
+                        || "INVALID_REQUEST".equals(type)) {
+                    open = false;
+                    socket.close();
+                    throw new IllegalStateException("receiver rejected LOAD: " + type);
+                }
+                if ("MEDIA_STATUS".equals(type)) {
+                    JSONArray status = payload.optJSONArray("status");
+                    if (status != null) {
+                        for (int i = 0; i < status.length(); i++) {
+                            String state = status.getJSONObject(i)
+                                    .optString("playerState");
+                            Log.i(TAG, "cast playerState=" + state);
+                            if ("PLAYING".equals(state) || "BUFFERING".equals(state)) {
+                                playing = true;
+                            } else if ("IDLE".equals(state)) {
+                                String idle = status.getJSONObject(i)
+                                        .optString("idleReason");
+                                if ("ERROR".equals(idle)) {
+                                    open = false;
+                                    socket.close();
+                                    throw new IllegalStateException(
+                                            "receiver playback error");
+                                }
+                            }
+                        }
+                    }
                 }
             }
             open = false;
             socket.close();
+            if (!playing) {
+                throw new IllegalStateException(
+                        "receiver never reported PLAYING/BUFFERING");
+            }
         }
 
         private static String contentType(String url) {

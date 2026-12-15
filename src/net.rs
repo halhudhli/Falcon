@@ -13,6 +13,27 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// Agent that returns error responses instead of Err, so callers can read
+/// the provider's error body and status code themselves.
+fn agent_status() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(25)))
+        .user_agent("Falcon/1.0 (Android tablet; Rust)")
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+fn error_message(v: &Value, fallback: &str) -> String {
+    v["error"]["message"].as_str()
+        .or_else(|| v["error_description"].as_str())
+        .or_else(|| v["msg"].as_str())
+        .or_else(|| v["message"].as_str())
+        .or_else(|| v["error"].as_str())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 pub fn get_text(url: &str) -> Result<String, String> {
     let mut r = agent().get(url).call().map_err(|e| e.to_string())?;
     r.body_mut().read_to_string().map_err(|e| e.to_string())
@@ -31,13 +52,17 @@ pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Stream health: ranged GET, any 2xx/3xx with bytes counts as alive.
-pub fn check_stream(url: &str) -> bool {
+pub fn check_stream(url: &str, headers: &[(String, String)]) -> bool {
     let cfg = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
         .user_agent("Falcon/1.0")
         .build();
     let a: ureq::Agent = cfg.into();
-    match a.get(url).header("Range", "bytes=0-2047").call() {
+    let mut req = a.get(url).header("Range", "bytes=0-2047");
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("range") { req = req.header(k, v); }
+    }
+    match req.call() {
         Ok(mut r) => {
             let code = r.status().as_u16();
             if !(200..400).contains(&code) {
@@ -68,16 +93,17 @@ const NUVIO_PUBLISHABLE_KEY: &str = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC
 pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> {
     let backend = NUVIO_BACKEND.to_string();
     let key = NUVIO_PUBLISHABLE_KEY.to_string();
-    let mut r = agent()
+    let mut r = agent_status()
         .post(format!("{backend}/auth/v1/token?grant_type=password"))
         .header("apikey", &key)
         .header("Authorization", format!("Bearer {key}"))
         .header("Content-Type", "application/json")
         .send_json(json!({"email": email, "password": password}))
         .map_err(|e| format!("فشل تسجيل الدخول: {e}"))?;
+    let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
     let access = v["access_token"].as_str().ok_or_else(|| {
-        v["error_description"].as_str().or(v["msg"].as_str()).unwrap_or("بيانات الدخول غير صحيحة").to_string()
+        format!("فشل تسجيل الدخول ({status}): {}", error_message(&v, "بيانات الدخول غير صحيحة"))
     })?;
     Ok(NuvioSession {
         backend,
@@ -91,13 +117,18 @@ pub fn nuvio_login(email: &str, password: &str) -> Result<NuvioSession, String> 
 
 /// Addon manifest URLs from the owner's Nuvio account (sources via Nuvio only).
 pub fn nuvio_addons(s: &NuvioSession) -> Result<Vec<String>, String> {
-    let mut r = agent()
+    let mut r = agent_status()
         .get(format!("{}/rest/v1/addons?select=url,sort_order&profile_id=eq.1&order=sort_order.asc", s.backend))
         .header("apikey", &s.publishable_key)
         .header("Authorization", format!("Bearer {}", s.access_token))
         .call()
         .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if !(200..300).contains(&status) {
+        // Status-prefixed so the caller refreshes only on 401/403.
+        return Err(format!("{status}: {}", error_message(&v, "تعذّر جلب إضافات Nuvio")));
+    }
     let mut out = Vec::new();
     if let Some(rows) = v.as_array() {
         for row in rows {
@@ -136,6 +167,7 @@ pub struct AddonInfo {
     pub name: String,
     pub manifest_url: String,
     pub base: String,
+    pub query: String, // manifest URL query (config), appended to every request
     pub resources: Vec<(String, Vec<String>, Vec<String>)>,
     pub types: Vec<String>,
     pub prefixes: Vec<String>,
@@ -164,6 +196,14 @@ fn str_list(v: &Value) -> Vec<String> {
 fn addon_base(manifest: &str) -> String {
     let no_query = manifest.split('?').next().unwrap_or(manifest);
     no_query.trim_end_matches("/manifest.json").trim_end_matches('/').to_string()
+}
+
+fn addon_url(addon: &AddonInfo, path: &str) -> String {
+    if addon.query.is_empty() {
+        format!("{}{path}", addon.base)
+    } else {
+        format!("{}{path}?{}", addon.base, addon.query)
+    }
 }
 
 fn enc(s: &str) -> String {
@@ -221,6 +261,7 @@ pub fn fetch_addons(urls: &[String]) -> (Vec<AddonInfo>, Vec<String>) {
                 Ok(AddonInfo {
                     name: v["name"].as_str().unwrap_or("إضافة").into(),
                     base: addon_base(&manifest_url),
+                    query: manifest_url.split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default(),
                     manifest_url,
                     resources,
                     types: str_list(&v["types"]),
@@ -293,6 +334,9 @@ fn preview_title(m: &Value, fallback_type: &str, addon_name: &str) -> Option<Tit
         episodes: Vec::new(),
         progress: 0.0,
         upcoming: String::new(),
+        last_watched: 0,
+        resume_secs: 0.0,
+        resume_video_id: String::new(),
     })
 }
 
@@ -307,7 +351,7 @@ pub fn addon_catalogue(addons: &[AddonInfo]) -> (Vec<Title>, Vec<(String, Vec<i3
     let jobs: Vec<_> = defs.iter().cloned().map(|def| {
         let addon = addons[def.addon].clone();
         move || {
-            let url = format!("{}/catalog/{}/{}.json", addon.base, def.typ, enc(&def.id));
+            let url = addon_url(&addon, &format!("/catalog/{}/{}.json", def.typ, enc(&def.id)));
             let titles = get_json(&url).ok()
                 .and_then(|v| v["metas"].as_array().cloned())
                 .map(|rows| rows.iter().take(40)
@@ -348,8 +392,8 @@ pub fn addon_search(addons: &[AddonInfo], q: &str) -> Vec<Title> {
         let addon = addons[def.addon].clone();
         let q = q.to_string();
         move || {
-            let url = format!("{}/catalog/{}/{}/search={}.json",
-                addon.base, def.typ, enc(&def.id), enc(&q));
+            let url = addon_url(&addon, &format!("/catalog/{}/{}/search={}.json",
+                def.typ, enc(&def.id), enc(&q)));
             get_json(&url).ok()
                 .and_then(|v| v["metas"].as_array().cloned())
                 .map(|rows| rows.iter().take(25)
@@ -369,15 +413,25 @@ pub fn addon_search(addons: &[AddonInfo], q: &str) -> Vec<Title> {
 /// Enrich a title from the first addon that serves its meta: real
 /// episodes with video ids, cast, directors, runtime, artwork.
 pub fn addon_meta(addons: &[AddonInfo], title: &mut Title) -> bool {
-    let typ = if title.kind == "movie" { "movie" } else { "series" };
+    let typ = title.kind; // movie | series | anime, requested as-is
     let id = if title.content_id.is_empty() { title.imdb.clone() } else { title.content_id.clone() };
     if id.is_empty() { return false; }
     for addon in addons.iter().filter(|a| a.serves("meta", typ, &id)) {
-        let url = format!("{}/meta/{}/{}.json", addon.base, typ, enc(&id));
+        let url = addon_url(addon, &format!("/meta/{}/{}.json", typ, enc(&id)));
         let Ok(v) = get_json(&url) else { continue };
         let m = &v["meta"];
         if m.is_null() { continue; }
+        // An empty meta (no episodes/cast/story/art) is not an answer:
+        // keep asking the next addon instead of stopping here.
+        let useful = m["videos"].as_array().is_some_and(|a| !a.is_empty())
+            || !str_list(&m["cast"]).is_empty()
+            || m["description"].as_str().is_some_and(|d| !d.is_empty())
+            || m["poster"].as_str().is_some_and(|d| !d.is_empty())
+            || m["background"].as_str().is_some_and(|d| !d.is_empty());
+        if !useful { continue; }
         if let Some(p) = preview_title(m, typ, &addon.name) {
+            title.kind = p.kind;
+            if title.name.is_empty() || title.name == title.content_id { title.name = p.name; }
             if title.story.is_empty() { title.story = p.story; }
             if title.poster.is_empty() { title.poster = p.poster; }
             if title.background.is_empty() { title.background = p.background; }
@@ -468,20 +522,30 @@ fn parse_stream(addon_name: &str, st: &Value) -> Option<Source> {
 
 /// Streams from every addon serving this video, in parallel, best first:
 /// quality, then cached, then Arabic, then size.
-pub fn addon_streams(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<Source> {
+/// Returns (playable sources, count of infoHash/externalUrl-only streams
+/// that cannot play in-app, so the UI can say so honestly).
+pub fn addon_streams(addons: &[AddonInfo], typ: &str, video_id: &str) -> (Vec<Source>, usize) {
     let serving: Vec<AddonInfo> = addons.iter()
         .filter(|a| a.serves("stream", typ, video_id)).cloned().collect();
     let jobs: Vec<_> = serving.into_iter().map(|addon| {
         let (typ, video_id) = (typ.to_string(), video_id.to_string());
         move || {
-            let url = format!("{}/stream/{}/{}.json", addon.base, typ, enc(&video_id));
-            get_json(&url).ok()
+            let url = addon_url(&addon, &format!("/stream/{}/{}.json", typ, enc(&video_id)));
+            let rows = get_json(&url).ok()
                 .and_then(|v| v["streams"].as_array().cloned())
-                .map(|rows| rows.iter().filter_map(|st| parse_stream(&addon.name, st)).collect::<Vec<_>>())
-                .unwrap_or_default()
+                .unwrap_or_default();
+            let unplayable = rows.iter().filter(|st| {
+                st["url"].as_str().is_none_or(|u| !u.starts_with("http"))
+                    && (st["infoHash"].as_str().is_some_and(|h| !h.is_empty())
+                        || st["externalUrl"].as_str().is_some_and(|u| !u.is_empty()))
+            }).count();
+            (rows.iter().filter_map(|st| parse_stream(&addon.name, st)).collect::<Vec<_>>(),
+             unplayable)
         }
     }).collect();
-    let mut out: Vec<Source> = parallel(jobs).into_iter().flatten().collect();
+    let results = parallel(jobs);
+    let unplayable: usize = results.iter().map(|(_, n)| *n).sum();
+    let mut out: Vec<Source> = results.into_iter().flat_map(|(v, _)| v).collect();
     let rank = |s: &Source| match s.quality.as_str() {
         "2160p" => 0, "1440p" => 1, "1080p" => 2, "720p" => 3, "480p" => 4, _ => 5,
     };
@@ -489,7 +553,7 @@ pub fn addon_streams(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<Sou
         .then(b.cached.cmp(&a.cached))
         .then(b.arabic.cmp(&a.arabic)));
     out.truncate(120);
-    out
+    (out, unplayable)
 }
 
 /// Subtitles from every serving addon: (url, lang, addon). Arabic first.
@@ -499,7 +563,7 @@ pub fn addon_subtitles(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<(
     let jobs: Vec<_> = serving.into_iter().map(|addon| {
         let (typ, video_id) = (typ.to_string(), video_id.to_string());
         move || {
-            let url = format!("{}/subtitles/{}/{}.json", addon.base, typ, enc(&video_id));
+            let url = addon_url(&addon, &format!("/subtitles/{}/{}.json", typ, enc(&video_id)));
             get_json(&url).ok()
                 .and_then(|v| v["subtitles"].as_array().cloned())
                 .map(|rows| rows.iter().filter_map(|s| {
@@ -522,22 +586,26 @@ pub fn addon_subtitles(addons: &[AddonInfo], typ: &str, video_id: &str) -> Vec<(
 /// Refresh a Nuvio session with its refresh token. Returns the new pair.
 pub fn nuvio_refresh(s: &NuvioSession) -> Result<(String, String), String> {
     if s.refresh_token.is_empty() { return Err("لا رمز تجديد محفوظ".into()); }
-    let mut r = agent()
+    let mut r = agent_status()
         .post(format!("{}/auth/v1/token?grant_type=refresh_token", s.backend))
         .header("apikey", &s.publishable_key)
         .header("Authorization", format!("Bearer {}", s.publishable_key))
         .header("Content-Type", "application/json")
         .send_json(json!({"refresh_token": s.refresh_token}))
         .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    let access = v["access_token"].as_str().ok_or("انتهت جلسة Nuvio — يُسجَّل الدخول مجددًا")?;
+    let access = v["access_token"].as_str().ok_or_else(|| {
+        format!("انتهت جلسة Nuvio ({status}): {} — يُسجَّل الدخول مجددًا",
+            error_message(&v, "رمز التجديد غير صالح"))
+    })?;
     Ok((access.to_string(),
         v["refresh_token"].as_str().unwrap_or(&s.refresh_token).to_string()))
 }
 
 /// Continue-watching from the account (profile 1): (content_id, type,
 /// video_id, progress 0..1, last_watched).
-pub fn nuvio_progress(s: &NuvioSession) -> Vec<(String, String, String, f32, i64)> {
+pub fn nuvio_progress(s: &NuvioSession) -> Vec<(String, String, String, f32, i64, f64)> {
     let Ok(mut r) = agent()
         .post(format!("{}/rest/v1/rpc/sync_pull_watch_progress", s.backend))
         .header("apikey", &s.publishable_key)
@@ -549,7 +617,7 @@ pub fn nuvio_progress(s: &NuvioSession) -> Vec<(String, String, String, f32, i64
     let Some(rows) = v.as_array() else { return Vec::new() };
     let num = |row: &Value, k: &str| row[k].as_f64()
         .or_else(|| row[k].as_str().and_then(|x| x.parse().ok())).unwrap_or(0.0);
-    let mut best: std::collections::HashMap<String, (String, String, String, f32, i64)> =
+    let mut best: std::collections::HashMap<String, (String, String, String, f32, i64, f64)> =
         std::collections::HashMap::new();
     for row in rows {
         let (pos, dur) = (num(row, "position"), num(row, "duration"));
@@ -557,10 +625,12 @@ pub fn nuvio_progress(s: &NuvioSession) -> Vec<(String, String, String, f32, i64
         let cid = row["content_id"].as_str().unwrap_or("").to_string();
         if cid.is_empty() { continue; }
         let at = num(row, "last_watched") as i64;
+        // position/duration share a unit; >10000 means milliseconds.
+        let pos_secs = if dur > 10_000.0 { pos / 1000.0 } else { pos };
         let entry = (cid.clone(),
             row["content_type"].as_str().unwrap_or("movie").to_string(),
             row["video_id"].as_str().unwrap_or(&cid).to_string(),
-            (pos / dur) as f32, at);
+            (pos / dur) as f32, at, pos_secs);
         match best.get(&cid) {
             Some(old) if old.4 >= at => {}
             _ => { best.insert(cid, entry); }
@@ -623,6 +693,7 @@ pub fn tmdb_catalogue(key: &str) -> Result<Vec<Title>, String> {
                     episodes: Vec::new(),
                     progress: 0.0,
                     upcoming: if date > "2026-12-15" { date.to_string() } else { String::new() },
+                    last_watched: 0, resume_secs: 0.0, resume_video_id: String::new(),
                 });
             }
         }
@@ -649,38 +720,27 @@ pub fn tmdb_details(key: &str, title: &mut Title) {
         if title.story.is_empty() {
             title.story = v["overview"].as_str().unwrap_or("").to_string();
         }
-        if let Some(gs) = v["genres"].as_array() {
-            title.genres = gs.iter().filter_map(|g| g["name"].as_str()).collect::<Vec<_>>().join(" · ");
+        if title.genres.is_empty() {
+            if let Some(gs) = v["genres"].as_array() {
+                title.genres = gs.iter().filter_map(|g| g["name"].as_str()).collect::<Vec<_>>().join(" · ");
+            }
         }
-        if let Some(cast) = v["credits"]["cast"].as_array() {
+        if title.cast.is_empty() {
+          if let Some(cast) = v["credits"]["cast"].as_array() {
             title.cast = cast
                 .iter()
                 .take(12)
                 .map(|c| (c["name"].as_str().unwrap_or("").into(), c["character"].as_str().unwrap_or("").into()))
                 .collect();
+          }
         }
-        if let Some(co) = v["production_companies"].as_array().and_then(|a| a.first()) {
-            title.studio = co["name"].as_str().unwrap_or("").to_string();
-        }
-        if kind == "tv" {
-            if let Some(seasons) = v["seasons"].as_array() {
-                let count: u32 = seasons
-                    .iter()
-                    .filter(|s| s["season_number"].as_u64().unwrap_or(0) > 0)
-                    .map(|s| s["episode_count"].as_u64().unwrap_or(0) as u32)
-                    .sum();
-                title.episodes = (1..=count.min(200))
-                    .map(|n| crate::data::Episode {
-                        video_id: String::new(), season: 0,
-                        n,
-                        name: format!("الحلقة {n}"),
-                        rating: title.rating,
-                        filler: false,
-                        aired: String::new(),
-                    })
-                    .collect();
+        if title.studio.is_empty() {
+            if let Some(co) = v["production_companies"].as_array().and_then(|a| a.first()) {
+                title.studio = co["name"].as_str().unwrap_or("").to_string();
             }
         }
+        // No fabricated episodes: real episodes (with video ids) come from
+        // addon meta; TMDB season counts alone cannot address a stream.
     }
 }
 
@@ -704,7 +764,10 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
                 name: r["title"].as_str().or(r["name"].as_str()).unwrap_or("").into(),
                 original: r["original_title"].as_str()
                     .or(r["original_name"].as_str()).unwrap_or("").into(),
-                kind: if mt == "movie" { "movie" } else { "series" },
+                kind: if mt == "movie" { "movie" }
+                    else if r["original_language"].as_str() == Some("ja")
+                        && r["genre_ids"].as_array().is_some_and(|g| g.iter().any(|x| x.as_i64() == Some(16)))
+                    { "anime" } else { "series" },
                 year: r["release_date"].as_str().or(r["first_air_date"].as_str())
                     .and_then(|d| d.get(..4)).and_then(|y| y.parse().ok()).unwrap_or(0),
                 rating: r["vote_average"].as_f64().unwrap_or(0.0) as f32,
@@ -718,6 +781,7 @@ pub fn tmdb_search(key: &str, q: &str) -> Result<Vec<Title>, String> {
                 logo: String::new(), content_id: String::new(), source: "TMDB".into(),
                 cast: Vec::new(), studio: String::new(), episodes: Vec::new(),
                 progress: 0.0, upcoming: String::new(),
+                last_watched: 0, resume_secs: 0.0, resume_video_id: String::new(),
             });
         }
     }
@@ -731,13 +795,38 @@ pub fn iptv_country(code: &str) -> Result<Vec<Channel>, String> {
     Ok(parse_m3u(&text))
 }
 
+fn set_header(headers: &mut Vec<(String, String)>, key: &str, value: &str) {
+    let (key, value) = (key.trim(), value.trim());
+    if key.is_empty() || value.is_empty() { return; }
+    if let Some(slot) = headers.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+        slot.1 = value.to_string();
+    } else {
+        headers.push((key.to_string(), value.to_string()));
+    }
+}
+
 pub fn parse_m3u(text: &str) -> Vec<Channel> {
     let mut out = Vec::new();
     let mut cur = Channel::default();
     for line in text.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("#EXTINF:") {
+        if let Some(rest) = line.strip_prefix("#EXTVLCOPT:") {
+            // e.g. #EXTVLCOPT:http-referrer=https://… / http-user-agent=…
+            if let Some((k, v)) = rest.split_once('=') {
+                let key = match k.trim().to_lowercase().as_str() {
+                    "http-referrer" | "http-referer" => "Referer",
+                    "http-user-agent" => "User-Agent",
+                    _ => "",
+                };
+                if !key.is_empty() { set_header(&mut cur.headers, key, v); }
+            }
+        } else if let Some(rest) = line.strip_prefix("#EXTINF:") {
+            // EXTVLCOPT may precede EXTINF; keep its headers.
+            let pending = if cur.name.is_empty() {
+                std::mem::take(&mut cur.headers)
+            } else { Vec::new() };
             cur = Channel::default();
+            cur.headers = pending;
             cur.name = rest.rsplit(',').next().unwrap_or("").trim().to_string();
             for attr in ["tvg-id", "tvg-logo", "group-title"] {
                 if let Some(pos) = rest.find(&format!("{attr}=\"")) {
@@ -749,6 +838,15 @@ pub fn parse_m3u(text: &str) -> Vec<Channel> {
                             "tvg-logo" => cur.logo = val,
                             _ => cur.group = val,
                         }
+                    }
+                }
+            }
+            for (attr, key) in [("http-referrer", "Referer"), ("http-referer", "Referer"),
+                                ("http-user-agent", "User-Agent")] {
+                if let Some(pos) = rest.find(&format!("{attr}=\"")) {
+                    let tail = &rest[pos + attr.len() + 2..];
+                    if let Some(end) = tail.find('"') {
+                        set_header(&mut cur.headers, key, &tail[..end]);
                     }
                 }
             }
@@ -766,7 +864,9 @@ pub fn parse_m3u(text: &str) -> Vec<Channel> {
 }
 
 /// Minimal XMLTV now/next parser for a user-supplied guide URL (.xml or .xml.gz).
-pub fn epg_now_next(url: &str) -> Result<Vec<(String, String, String)>, String> {
+/// (channel, title, start, stop) with raw XMLTV timestamps; the caller
+/// picks now/next by actual start/stop against the current time.
+pub fn epg_now_next(url: &str) -> Result<Vec<(String, String, String, String)>, String> {
     let bytes = get_bytes(url)?;
     let text = if url.ends_with(".gz") {
         let mut s = String::new();
@@ -775,7 +875,6 @@ pub fn epg_now_next(url: &str) -> Result<Vec<(String, String, String)>, String> 
     } else {
         String::from_utf8_lossy(&bytes).into_owned()
     };
-    // (channel, title, start) — caller picks now/next by order per channel.
     let mut out = Vec::new();
     for chunk in text.split("<programme ").skip(1).take(4000) {
         let attr = |name: &str| -> String {
@@ -790,7 +889,7 @@ pub fn epg_now_next(url: &str) -> Result<Vec<(String, String, String)>, String> 
             .and_then(|t| t.split('<').next())
             .unwrap_or("")
             .to_string();
-        out.push((attr("channel"), title, attr("start")));
+        out.push((attr("channel"), title, attr("start"), attr("stop")));
     }
     Ok(out)
 }
@@ -858,18 +957,21 @@ pub fn deezer_tracks(query: Option<&str>) -> Result<Vec<Track>, String> {
 
 // ---------------- Gemini — Falcon assistant (owner's key) ----------------
 pub fn gemini_ask(key: &str, prompt: &str) -> Result<String, String> {
-    let mut r = agent()
-        .post(format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}"
-        ))
+    let mut r = agent_status()
+        .post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent")
         .header("Content-Type", "application/json")
+        .header("x-goog-api-key", key)
         .send_json(json!({"contents": [{"parts": [{"text": prompt}]}]}))
         .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    Ok(v["candidates"][0]["content"]["parts"][0]["text"]
+    if !(200..300).contains(&status) {
+        return Err(format!("Gemini ({status}): {}", error_message(&v, "رفض الطلب")));
+    }
+    v["candidates"][0]["content"]["parts"][0]["text"]
         .as_str()
-        .unwrap_or("لا رد من مساعد Falcon")
-        .to_string())
+        .map(|t| t.to_string())
+        .ok_or_else(|| error_message(&v, "لا رد من مساعد Falcon"))
 }
 
 // ---------------- YouTube keyless (Stream Tube experience, MIT) ----------------
@@ -927,16 +1029,6 @@ pub fn youtube_trending() -> Result<Vec<(String, String, String)>, String> {
 // The owner's SIMKL_CLIENT_ID comes from the same registration Mawj uses
 // (AUTH V1 PIN flow: GET /oauth/pin, poll /oauth/pin/{code}). AUTH V2
 // registrations refuse V1, so V2 device flow is tried as a fallback.
-fn agent_status() -> ureq::Agent {
-    // Parse error bodies ourselves (polling answers 400 while pending).
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(25)))
-        .user_agent("Falcon/1.0 (Android tablet; Rust)")
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
 fn simkl_params(client_id: &str) -> String {
     format!("client_id={client_id}&app-name=falcon&app-version=1.0")
 }
@@ -1042,9 +1134,10 @@ pub fn simkl_sync(client_id: &str, token: &str) -> Result<String, String> {
         return Err(format!("رفض Simkl المزامنة ({status}) — يُعاد الربط برمز جهاز"));
     }
     let count = |k: &str| v[k].as_array().map(|a| a.len()).unwrap_or(0);
+    let (movies, shows, anime) = (count("movies"), count("shows"), count("anime"));
     Ok(format!(
-        "اكتملت مزامنة Simkl: أفلام {} · مسلسلات {} · أنمي {}",
-        count("movies"), count("shows"), count("anime")
+        "قُرئت مكتبة Simkl (عدّ فقط، لم تُدمج في مكتبة Falcon بعد): المجموع {} — أفلام {movies} · مسلسلات {shows} · أنمي {anime}",
+        movies + shows + anime
     ))
 }
 
@@ -1070,7 +1163,12 @@ fn mdblist_count(v: &Value) -> usize {
     if let Some(a) = v.as_array() {
         return a.len();
     }
-    for k in ["movies", "shows", "items", "watchlist", "watched"] {
+    // Sum every typed array present (movies+shows+anime+episodes);
+    // generic containers are only a fallback to avoid double counting.
+    let typed: usize = ["movies", "shows", "anime", "episodes"].iter()
+        .map(|k| v[k].as_array().map(|a| a.len()).unwrap_or(0)).sum();
+    if typed > 0 { return typed; }
+    for k in ["items", "watchlist", "watched"] {
         if let Some(a) = v[k].as_array() {
             return a.len();
         }
@@ -1087,9 +1185,11 @@ pub fn mdblist_sync(key: &str) -> Result<String, String> {
     let playback = mdblist_get(key, "/sync/playback").map(|v| mdblist_count(&v));
     match (watched, playback) {
         (Ok(w), Ok(p)) => Ok(format!(
-            "اكتملت مزامنة MDBList ({name}): شاهد {w} · قيد المشاهدة {p}"
+            "قُرئت مزامنة MDBList ({name}) (عدّ فقط، لم تُدمج في مكتبة Falcon بعد): شاهد {w} · قيد المشاهدة {p} · المجموع {}",
+            w + p
         )),
-        (Ok(w), Err(_)) => Ok(format!("اكتملت مزامنة MDBList ({name}): شاهد {w}")),
+        (Ok(w), Err(_)) => Ok(format!(
+            "قُرئت مزامنة MDBList ({name}) (عدّ فقط، لم تُدمج في مكتبة Falcon بعد): شاهد {w}")),
         (Err(e), _) => Err(format!("مفتاح MDBList صالح ({name}) لكن تعذّرت قراءة المزامنة: {e}")),
     }
 }
@@ -1105,6 +1205,14 @@ mod tests {
         assert_eq!(chans[0].name, "Channel A");
         assert_eq!(chans[0].tvg_id, "A.sa");
         assert_eq!(chans[1].group, "Sport");
+    }
+    #[test]
+    fn parses_m3u_headers() {
+        let text = "#EXTM3U\n#EXTINF:-1 http-referrer=\"https://ref.example\" http-user-agent=\"UA/1\",A\n#EXTVLCOPT:http-user-agent=UA/2\nhttps://x/a.m3u8\n";
+        let chans = parse_m3u(text);
+        assert_eq!(chans.len(), 1);
+        assert!(chans[0].headers.iter().any(|(k, v)| k == "Referer" && v == "https://ref.example"));
+        assert!(chans[0].headers.iter().any(|(k, v)| k == "User-Agent" && v == "UA/2"));
     }
 }
 

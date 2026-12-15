@@ -54,7 +54,9 @@ javac -source 17 -target 17 \
   -cp "$PLATFORM/android.jar:$MPV_DIR/classes.jar:$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
   -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java \
   android/java/com/halhudhli/falcon/BugReport.java \
-  android/java/com/halhudhli/falcon/CastClient.java
+  android/java/com/halhudhli/falcon/CastClient.java \
+  android/java/com/halhudhli/falcon/SecureStore.java \
+  android/java/com/halhudhli/falcon/ExitReasons.java
 "$BT/d8" --release --min-api 26 --output "$OUT/dex" \
   $(find "$OUT/classes" -name '*.class') \
   "$MPV_DIR/classes.jar" "$MPV_DIR/kotlin-stdlib-2.3.0.jar" \

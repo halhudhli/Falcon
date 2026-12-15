@@ -144,6 +144,12 @@ struct State {
     player_segments: String,
     player_headers: String,
     player_subs: String,
+    player_start: f64,
+    current_video_id: String,
+    gen_sources: u64,
+    gen_search: u64,
+    gen_channels: u64,
+    sport_at: Option<Instant>,
     player_title: String,
     player_audio: bool,
     player_playing: bool,
@@ -153,6 +159,14 @@ struct State {
     music_playing: bool,
     poster_bytes: HashMap<String, Vec<u8>>,
     diag: String,
+    /// Why keys/session could not be stored encrypted, if that happened.
+    /// Non-empty means nothing secret was written in clear text.
+    secure_note: String,
+    /// A keys_enc blob exists on disk but could not be decrypted at
+    /// restore; persist must carry it over untouched instead of wiping it.
+    secure_blob_kept: bool,
+    last_exit: String,
+    last_exit_abnormal: bool,
     identity: i32,
     counters: HashMap<String, u64>,
     started: Option<Instant>,
@@ -165,84 +179,192 @@ fn bump(st: &Shared, key: &str) {
     *s.counters.entry(key.to_string()).or_insert(0) += 1;
 }
 
-fn persist(st: &Shared) {
-    let s = st.lock().unwrap_or_else(|e| e.into_inner());
-    let v = json!({
-        "toggles": s.toggles,
-        "keys": s.keys,
-        "pins": s.pins,
-        "library": s.library.iter().collect::<Vec<_>>(),
-        "history": s.history,
-        "profile": s.profile,
-        "identity": s.identity,
+/// Serializes falcon.json writes so concurrent persists cannot interleave
+/// the tmp file or resurrect a stale keys_enc blob.
+static PERSIST_LOCK: Mutex<()> = Mutex::new(());
+
+/// The only secret-bearing payload: in-app keys (TMDB/Gemini/Simkl/
+/// MDBList/YouTube/EPG/Simkl token) plus the Nuvio session. It is stored
+/// solely as the AES/GCM keys_enc blob (Android Keystore, SecureStore);
+/// falcon.json never carries a key or session token in clear text.
+fn secret_payload(s: &State) -> String {
+    let keys: serde_json::Map<String, Value> = s.keys.iter()
+        .filter(|(_, v)| !v.trim().is_empty())
+        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .collect();
+    json!({
+        "keys": keys,
         "nuvio": s.nuvio.as_ref().map(|n| json!({
             "backend": n.backend, "key": n.publishable_key,
             "access": n.access_token, "refresh": n.refresh_token,
             "user": n.user_id, "email": n.email,
         })),
-        "addons": s.addons,
-        "downloads": s.downloads.iter().map(|d| json!({
-            "name": d.name, "url": d.url, "path": d.path,
-            "done": d.done, "total": d.total, "finished": d.finished,
-        })).collect::<Vec<_>>(),
-    });
-    let _ = std::fs::write(data_dir().join("falcon.json"), v.to_string());
+    }).to_string()
+}
+
+/// Previous keys_enc blob from disk, to carry over when encryption fails
+/// or an undecryptable blob must not be wiped by an unrelated persist.
+fn previous_keys_enc() -> Option<Value> {
+    let text = std::fs::read_to_string(data_dir().join("falcon.json")).ok()?;
+    let old: Value = serde_json::from_str(&text).ok()?;
+    old.get("keys_enc").filter(|b| b.is_string()).cloned()
+}
+
+/// Returns false when secrets exist but could not be encrypted; in that
+/// case they are kept in memory only (plus any previous blob untouched),
+/// never written in clear text, and secure_note says so.
+fn persist(st: &Shared) -> bool {
+    let _guard = PERSIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut v, payload, has_secrets, blob_kept) = {
+        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+        let v = json!({
+            "toggles": s.toggles,
+            "pins": s.pins,
+            "library": s.library.iter().collect::<Vec<_>>(),
+            "history": s.history,
+            "profile": s.profile,
+            "identity": s.identity,
+            "addons": s.addons,
+            "downloads": s.downloads.iter().map(|d| json!({
+                "name": d.name, "url": d.url, "path": d.path,
+                "done": d.done, "total": d.total, "finished": d.finished,
+                "headers": d.headers,
+            })).collect::<Vec<_>>(),
+        });
+        let has_secrets = s.keys.values().any(|k| !k.trim().is_empty())
+            || s.nuvio.is_some();
+        (v, secret_payload(&s), has_secrets, s.secure_blob_kept)
+    };
+    let mut secure_ok = true;
+    if has_secrets {
+        match platform::secure_encrypt(&payload) {
+            Some(blob) => {
+                v["keys_enc"] = Value::String(blob);
+                let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                s.secure_note.clear();
+                s.secure_blob_kept = false;
+            }
+            None => {
+                secure_ok = false;
+                let preserved = previous_keys_enc();
+                if let Some(old) = &preserved {
+                    v["keys_enc"] = old.clone();
+                }
+                st.lock().unwrap_or_else(|e| e.into_inner()).secure_note = if preserved.is_some() {
+                    "تعذّر تشفير المفاتيح بـAndroid Keystore — لم تُحفظ التغييرات الجديدة ولم يُكتب شيء نصًا صريحًا؛ تبقى النسخة المشفرة السابقة كما هي".into()
+                } else {
+                    "تعذّر تشفير المفاتيح بـAndroid Keystore — لم تُحفظ المفاتيح ولا جلسة Nuvio نصًا صريحًا؛ تبقى في الذاكرة لهذه الجلسة فقط".into()
+                };
+            }
+        }
+    } else if blob_kept {
+        // Nothing new to store, but an undecryptable blob is on disk:
+        // carry it over so a transient Keystore failure cannot erase it.
+        if let Some(old) = previous_keys_enc() {
+            v["keys_enc"] = old;
+        }
+    } else {
+        st.lock().unwrap_or_else(|e| e.into_inner()).secure_note.clear();
+    }
+    // Atomic write: tmp file + rename, never a torn falcon.json.
+    let dir = data_dir();
+    let tmp = dir.join("falcon.json.tmp");
+    if std::fs::write(&tmp, v.to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("falcon.json"));
+    }
+    secure_ok
 }
 
 fn restore(st: &Shared) {
     let Ok(text) = std::fs::read_to_string(data_dir().join("falcon.json")) else { return };
     let Ok(v) = serde_json::from_str::<Value>(&text) else { return };
-    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(o) = v["toggles"].as_object() {
-        for (k, val) in o {
-            s.toggles.insert(k.clone(), val.as_bool().unwrap_or(false));
+    // Secrets come from the encrypted blob. A legacy file with clear-text
+    // "keys"/"nuvio" is read once, then immediately re-saved encrypted
+    // (persist strips the clear text even if encryption then fails).
+    let legacy_plain = v["keys"].is_object() || v["nuvio"].is_object();
+    let mut secret: Option<Value> = None;
+    let mut secure_note = String::new();
+    let mut blob_kept = false;
+    if let Some(blob) = v["keys_enc"].as_str() {
+        match platform::secure_decrypt(blob)
+            .and_then(|plain| serde_json::from_str::<Value>(&plain).ok()) {
+            Some(inner) => secret = Some(inner),
+            None => {
+                blob_kept = true;
+                secure_note = "تعذّر فك تشفير المفاتيح المحفوظة بـAndroid Keystore — لم تُقرأ أي مفاتيح صريحة؛ تُعاد كتابة المفاتيح في الإعدادات عند الحاجة".into();
+            }
         }
     }
-    if let Some(o) = v["keys"].as_object() {
-        for (k, val) in o {
-            s.keys.insert(k.clone(), val.as_str().unwrap_or("").into());
+    // Encrypted payload and legacy file share the keys/nuvio shape.
+    let src = secret.as_ref().unwrap_or(&v);
+    {
+        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        s.secure_note = secure_note;
+        s.secure_blob_kept = blob_kept;
+        if let Some(o) = v["toggles"].as_object() {
+            for (k, val) in o {
+                s.toggles.insert(k.clone(), val.as_bool().unwrap_or(false));
+            }
+        }
+        if let Some(o) = src["keys"].as_object() {
+            for (k, val) in o {
+                let val = val.as_str().unwrap_or("");
+                if !val.is_empty() { s.keys.insert(k.clone(), val.into()); }
+            }
+        }
+        if let Some(o) = v["pins"].as_object() {
+            for (k, val) in o {
+                s.pins.insert(k.clone(), val.as_str().unwrap_or("").into());
+            }
+        }
+        if let Some(a) = v["library"].as_array() {
+            s.library = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
+        }
+        if let Some(a) = v["history"].as_array() {
+            s.history = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
+        }
+        s.profile = v["profile"].as_str().unwrap_or("").into();
+        s.identity = v["identity"].as_i64().unwrap_or(0).clamp(0, 4) as i32;
+        if src["nuvio"].is_object() {
+            let n = &src["nuvio"];
+            let session = net::NuvioSession {
+                backend: n["backend"].as_str().unwrap_or("").into(),
+                publishable_key: n["key"].as_str().unwrap_or("").into(),
+                access_token: n["access"].as_str().unwrap_or("").into(),
+                refresh_token: n["refresh"].as_str().unwrap_or("").into(),
+                user_id: n["user"].as_str().unwrap_or("").into(),
+                email: n["email"].as_str().unwrap_or("").into(),
+            };
+            // An empty-field session is not a login.
+            if !session.backend.is_empty() && !session.publishable_key.is_empty()
+                && !session.access_token.is_empty() && !session.refresh_token.is_empty()
+                && !session.user_id.is_empty() {
+                s.nuvio = Some(session);
+            }
+        }
+        if let Some(a) = v["addons"].as_array() {
+            s.addons = a.iter().filter_map(|x| x.as_str().map(|t| t.to_string())).collect();
+        }
+        if let Some(a) = v["downloads"].as_array() {
+            s.downloads = a
+                .iter()
+                .map(|d| Download {
+                    name: d["name"].as_str().unwrap_or("").into(),
+                    url: d["url"].as_str().unwrap_or("").into(),
+                    path: d["path"].as_str().unwrap_or("").into(),
+                    done: d["done"].as_u64().unwrap_or(0),
+                    total: d["total"].as_u64().unwrap_or(0),
+                    running: false,
+                    finished: d["finished"].as_bool().unwrap_or(false),
+                    headers: d["headers"].as_array().map(|rows| rows.iter()
+                        .filter_map(|r| Some((r[0].as_str()?.to_string(), r[1].as_str()?.to_string())))
+                        .collect()).unwrap_or_default(),
+                })
+                .collect();
         }
     }
-    if let Some(o) = v["pins"].as_object() {
-        for (k, val) in o {
-            s.pins.insert(k.clone(), val.as_str().unwrap_or("").into());
-        }
-    }
-    if let Some(a) = v["library"].as_array() {
-        s.library = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
-    }
-    if let Some(a) = v["history"].as_array() {
-        s.history = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
-    }
-    s.profile = v["profile"].as_str().unwrap_or("").into();
-    s.identity = v["identity"].as_i64().unwrap_or(0).clamp(0, 4) as i32;
-    if v["nuvio"].is_object() {
-        let n = &v["nuvio"];
-        s.nuvio = Some(net::NuvioSession {
-            backend: n["backend"].as_str().unwrap_or("").into(),
-            publishable_key: n["key"].as_str().unwrap_or("").into(),
-            access_token: n["access"].as_str().unwrap_or("").into(),
-            refresh_token: n["refresh"].as_str().unwrap_or("").into(),
-            user_id: n["user"].as_str().unwrap_or("").into(),
-            email: n["email"].as_str().unwrap_or("").into(),
-        });
-    }
-    if let Some(a) = v["addons"].as_array() {
-        s.addons = a.iter().filter_map(|x| x.as_str().map(|t| t.to_string())).collect();
-    }
-    if let Some(a) = v["downloads"].as_array() {
-        s.downloads = a
-            .iter()
-            .map(|d| Download {
-                name: d["name"].as_str().unwrap_or("").into(),
-                url: d["url"].as_str().unwrap_or("").into(),
-                path: d["path"].as_str().unwrap_or("").into(),
-                done: d["done"].as_u64().unwrap_or(0),
-                total: d["total"].as_u64().unwrap_or(0),
-                running: false,
-                finished: d["finished"].as_bool().unwrap_or(false),
-            })
-            .collect();
+    if legacy_plain {
+        persist(st);
     }
 }
 
@@ -255,6 +377,7 @@ const TOGGLES: &[(&str, &str, &str, bool)] = &[
     ("live_health", "فحص صحة القنوات", "يُفحص البث تلقائيًا وتُخفى القنوات المعطلة", true),
     ("skip_intro", "تخطي المقدمات", "زر تخطي عند توفر بيانات المقدمة", true),
     ("downloads_resume", "استئناف التنزيلات", "إكمال التنزيل من حيث توقف", true),
+    ("legacy_vo", "مسار المشغّل القديم", "تشغيله يمرر مسار العرض القديم للمشغّل عند كل تشغيل، ويُستخدم عند تعطل المسار الجديد", false),
 ];
 
 fn toggle_on(s: &State, key: &str) -> bool {
@@ -276,13 +399,74 @@ fn key_on(s: &State, name: &str) -> bool {
 }
 
 /// Effective key value: empty when the switch is off, so the feature
-/// stays disabled even though the stored key remains saved.
+/// stays disabled even though the stored key remains saved. Keys exist
+/// only from in-app entry; nothing is baked in at build time.
 fn effective_key(s: &State, name: &str) -> String {
-    if key_on(s, name) {
-        s.keys.get(name).cloned().unwrap_or_default()
-    } else {
-        String::new()
+    if !key_on(s, name) {
+        return String::new();
     }
+    s.keys.get(name).cloned().unwrap_or_default()
+}
+
+/// Full diagnostics text (page 26, copy-diag, share-diag): lengths only
+/// for keys, never values; last-exit reason and any Keystore failure
+/// are stated plainly.
+fn build_diag(s: &State) -> String {
+    let up = s.started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+    let counters: Vec<String> = s.counters.iter()
+        .map(|(k, v)| format!("{k}: {v}")).collect();
+    let secure = if s.secure_note.is_empty() {
+        "المفاتيح وجلسة Nuvio: مشفرة بـAndroid Keystore ‏(AES/GCM) في keys_enc، ولا تُحفظ نصًا صريحًا".to_string()
+    } else {
+        format!("تنبيه التشفير: {}", s.secure_note)
+    };
+    let exit = if s.last_exit.is_empty() {
+        "آخر إغلاق: لا سجل متاح من النظام (يتطلب Android 11 فأحدث)".to_string()
+    } else {
+        s.last_exit.clone()
+    };
+    format!(
+        "المنصة: Rust + Slint (Femtovg) + مشغّل أندرويد الأصلي\nالهدف: ١٢٠ إطارًا فأكثر، حركة تحويل وشفافية فقط، صفوف افتراضية\nزمن الجلسة: {up} ثانية\nالكتالوج: {} عملًا ({})\nالقنوات: {} · الإضافات: {} · التنزيلات: {}\nعدادات الشبكة: {}\nالمفاتيح: أطوال فقط — TMDB {} · Gemini {} · Simkl {} · MDBList {} · YouTube {}\n{secure}\n{exit}",
+        s.catalogue.len(),
+        s.catalogue_source.clone(),
+        s.channels.len(),
+        s.addons.len(),
+        s.downloads.len(),
+        if counters.is_empty() { "لا طلبات بعد".into() } else { counters.join(" · ") },
+        effective_key(s, "tmdb").len(),
+        effective_key(s, "gemini").len(),
+        effective_key(s, "simkl").len(),
+        effective_key(s, "mdblist").len(),
+        effective_key(s, "youtube").len(),
+    )
+}
+
+/// Genre tokens split on both separators used by TMDB (·) and addons (،).
+fn genre_tokens(genres: &str) -> Vec<String> {
+    genres.split(|c| c == '·' || c == '،' || c == ',')
+        .map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect()
+}
+
+fn genre_match(genres: &str, want: &str) -> bool {
+    let want = want.trim();
+    genre_tokens(genres).iter().any(|g| {
+        g == want
+            || (want == "حركة" && g == "أكشن")
+            || (want == "أكشن" && g == "حركة")
+    })
+}
+
+/// True when a YouTube result title actually names the work/song, so the
+/// first search hit is never played blind.
+fn yt_title_matches(needle: &str, result_title: &str) -> bool {
+    let norm = |t: &str| t.to_lowercase().chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    let (n, r) = (norm(needle), norm(result_title));
+    if n.is_empty() || r.is_empty() { return false; }
+    if r.contains(&n) { return true; }
+    let words: Vec<&str> = n.split_whitespace().filter(|w| w.chars().count() > 2).collect();
+    !words.is_empty() && words.iter().all(|w| r.split_whitespace().any(|x| x == *w))
 }
 
 fn poster_image(bytes: &[u8]) -> Option<Image> {
@@ -332,8 +516,11 @@ fn find_title<'a>(s: &'a State, id: i32) -> Option<&'a Title> {
 }
 
 fn refresh_home(ui: &AppWindow, st: &Shared) {
-    let s = st.lock().unwrap_or_else(|e| e.into_inner());
-    let hero = find_title(&s, s.hero).or_else(|| s.catalogue.first());
+    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+    // s.hero always names the hero actually displayed.
+    s.hero = find_title(&s, s.hero).map(|t| t.id)
+        .or_else(|| s.catalogue.first().map(|t| t.id)).unwrap_or(0);
+    let hero = find_title(&s, s.hero);
     if let Some(h) = hero {
         ui.set_hero_title(h.name.clone().into());
         ui.set_hero_meta(format!("{} · {} · ★ {:.1}", h.year, h.genres, h.rating).into());
@@ -363,12 +550,10 @@ fn refresh_home(ui: &AppWindow, st: &Shared) {
         title: title.into(),
         items: model(items),
     };
-    let cont: Vec<Item> = s
-        .catalogue
-        .iter()
-        .filter(|t| t.progress > 0.0)
-        .map(|t| to_item(&s, t))
-        .collect();
+    let mut cont_titles: Vec<&Title> = s.catalogue.iter()
+        .filter(|t| t.progress > 0.0).collect();
+    cont_titles.sort_by_key(|t| std::cmp::Reverse(t.last_watched));
+    let cont: Vec<Item> = cont_titles.iter().map(|t| to_item(&s, t)).collect();
     let mut top: Vec<&Title> = s.catalogue.iter().collect();
     top.sort_by(|a, b| b.rating.partial_cmp(&a.rating).unwrap_or(std::cmp::Ordering::Equal));
     let mut rows = Vec::new();
@@ -415,7 +600,8 @@ fn refresh_selected(ui: &AppWindow, st: &Shared) {
         else { "يُجرَّب لمن يعشق هذا النوع تحديدًا." }
     ).into());
     ui.set_suggestions(model(s.catalogue.iter()
-        .filter(|x| x.id != t.id && x.genres.split('،').any(|g| t.genres.contains(g.trim())))
+        .filter(|x| x.id != t.id
+            && genre_tokens(&t.genres).iter().any(|g| genre_match(&x.genres, g)))
         .take(10).map(|x| to_item(&s, x)).collect::<Vec<_>>()));
     ui.set_sel_hue(Color::from_rgb_u8((t.hue >> 16) as u8, (t.hue >> 8) as u8, t.hue as u8));
     let p = s.poster_bytes.get(&t.background).or_else(|| s.poster_bytes.get(&t.poster)).and_then(|b| poster_image(b));
@@ -602,7 +788,7 @@ fn refresh_simple(ui: &AppWindow, st: &Shared) {
     for id in s.library.iter().chain(s.history.iter()) {
         if let Some(t) = find_title(&s, *id) {
             for (i, g) in genres.iter().enumerate() {
-                if t.genres.contains(g) {
+                if genre_match(&t.genres, g) {
                     counts[i] += 1.0;
                 }
             }
@@ -715,6 +901,7 @@ fn fetch_posters(st: &Shared, weak: slint::Weak<AppWindow>) {
 fn fetch_tmdb(st: &Shared, weak: slint::Weak<AppWindow>) {
     let key = effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb");
     if key.is_empty() {
+        spawn_ui(weak, move |ui| ui.set_busy(false));
         return;
     }
     let st2 = st.clone();
@@ -764,38 +951,58 @@ fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
             user_id: n.user_id.clone(), email: n.email.clone(),
         }))
     };
-    if urls.is_empty() { return; }
+    if urls.is_empty() {
+        spawn_ui(weak, move |ui| {
+            ui.set_busy(false);
+            ui.set_status("لا إضافات محفوظة في حساب Nuvio — يُسجَّل الدخول لتُسحب إضافات الحساب".into());
+        });
+        return;
+    }
     let st2 = st.clone();
     std::thread::spawn(move || {
-        // Refresh an expired Nuvio session once, then re-pull addon URLs.
+        // Refresh only on an auth rejection (401/403), never on any error.
         let mut urls = urls;
         let mut session = session;
+        let mut note = String::new();
         if let Some(sess) = &session {
-            if net::nuvio_addons(sess).is_err() {
-                if let Ok((access, refresh)) = net::nuvio_refresh(sess) {
-                    let fresh = net::NuvioSession {
-                        backend: sess.backend.clone(),
-                        publishable_key: sess.publishable_key.clone(),
-                        access_token: access, refresh_token: refresh,
-                        user_id: sess.user_id.clone(), email: sess.email.clone(),
-                    };
-                    if let Ok(fresh_urls) = net::nuvio_addons(&fresh) {
-                        urls = fresh_urls;
-                        {
-                            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                            s.addons = urls.clone();
-                            s.nuvio = Some(net::NuvioSession {
-                                backend: fresh.backend.clone(),
-                                publishable_key: fresh.publishable_key.clone(),
-                                access_token: fresh.access_token.clone(),
-                                refresh_token: fresh.refresh_token.clone(),
-                                user_id: fresh.user_id.clone(), email: fresh.email.clone(),
-                            });
+            match net::nuvio_addons(sess) {
+                Ok(fresh_urls) => { if !fresh_urls.is_empty() { urls = fresh_urls; } }
+                Err(e) if e.starts_with("401:") || e.starts_with("403:") => {
+                    match net::nuvio_refresh(sess) {
+                        Ok((access, refresh)) => {
+                            let fresh = net::NuvioSession {
+                                backend: sess.backend.clone(),
+                                publishable_key: sess.publishable_key.clone(),
+                                access_token: access, refresh_token: refresh,
+                                user_id: sess.user_id.clone(), email: sess.email.clone(),
+                            };
+                            // Save the rotated tokens immediately, before
+                            // any further request can fail and lose them.
+                            {
+                                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                                s.nuvio = Some(net::NuvioSession {
+                                    backend: fresh.backend.clone(),
+                                    publishable_key: fresh.publishable_key.clone(),
+                                    access_token: fresh.access_token.clone(),
+                                    refresh_token: fresh.refresh_token.clone(),
+                                    user_id: fresh.user_id.clone(), email: fresh.email.clone(),
+                                });
+                            }
+                            persist(&st2);
+                            match net::nuvio_addons(&fresh) {
+                                Ok(fresh_urls) => {
+                                    if !fresh_urls.is_empty() { urls = fresh_urls; }
+                                    st2.lock().unwrap_or_else(|e| e.into_inner()).addons = urls.clone();
+                                    persist(&st2);
+                                }
+                                Err(e2) => note = format!(" · تعذّر تحديث قائمة الإضافات: {e2}"),
+                            }
+                            session = Some(fresh);
                         }
-                        persist(&st2);
-                        session = Some(fresh);
+                        Err(e2) => note = format!(" · تعذّر تجديد جلسة Nuvio: {e2}"),
                     }
                 }
+                Err(e) => note = format!(" · تعذّر تحديث قائمة الإضافات: {e}"),
             }
         }
         let (addons, failed) = net::fetch_addons(&urls);
@@ -805,7 +1012,7 @@ fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
         let n_titles = titles.len();
         {
             let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-            s.addon_infos = addons;
+            s.addon_infos = addons.clone();
             for t in titles {
                 if let Some(existing) = s.catalogue.iter_mut().find(|x| x.id == t.id) {
                     *existing = t;
@@ -814,19 +1021,61 @@ fn fetch_addon_catalogue(st: &Shared, weak: slint::Weak<AppWindow>) {
                 }
             }
             s.home_rows_data = rows;
-            for (cid, _typ, _vid, frac, _at) in &progress {
+            let mut placeholders: Vec<Title> = Vec::new();
+            for (cid, typ, vid, frac, at, pos_secs) in &progress {
                 if let Some(t) = s.catalogue.iter_mut()
                     .find(|t| &t.content_id == cid || &t.imdb == cid) {
                     t.progress = *frac;
+                    t.last_watched = *at;
+                    t.resume_secs = *pos_secs;
+                    t.resume_video_id = vid.clone();
+                } else {
+                    // Never silently drop continue-watching: a temporary
+                    // title from the content id, enriched by addon meta.
+                    placeholders.push(Title {
+                        id: {
+                            let mut h: u64 = 0xcbf29ce484222325;
+                            for b in format!("{typ}:{cid}").bytes() {
+                                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                            }
+                            (h % 900_000_000) as i32 + 1
+                        },
+                        name: cid.clone(), original: String::new(),
+                        kind: match typ.as_str() {
+                            "movie" => "movie", "anime" => "anime", _ => "series",
+                        },
+                        year: 0, rating: 0.0, genres: String::new(),
+                        story: String::new(), hue: 0x1c2438,
+                        imdb: if cid.starts_with("tt") { cid.clone() } else { String::new() },
+                        tmdb_id: 0, poster: String::new(), background: String::new(),
+                        logo: String::new(), content_id: cid.clone(),
+                        source: "متابعة المشاهدة".into(), cast: Vec::new(),
+                        studio: String::new(), episodes: Vec::new(),
+                        progress: *frac, upcoming: String::new(),
+                        last_watched: *at, resume_secs: *pos_secs,
+                        resume_video_id: vid.clone(),
+                    });
                 }
             }
+            drop(s);
+            for mut t in placeholders {
+                net::addon_meta(&addons, &mut t);
+                if t.name == t.content_id {
+                    t.name = format!("عمل قيد المشاهدة ({})", t.content_id);
+                }
+                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                if !s.catalogue.iter().any(|x| x.id == t.id) {
+                    s.catalogue.push(t);
+                }
+            }
+            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
             if s.hero == 0 || find_title(&s, s.hero).is_none() {
                 s.hero = s.home_rows_data.first()
                     .and_then(|(_, ids)| ids.first().copied())
                     .or_else(|| s.catalogue.first().map(|t| t.id)).unwrap_or(0);
             }
             s.catalogue_source = format!(
-                "سحب فعلي من {n_addons} إضافة في حساب Nuvio · {answered} كتالوجًا أجاب · {n_titles} عملًا{}",
+                "سحب فعلي من {n_addons} إضافة في حساب Nuvio · {answered} كتالوجًا أجاب · {n_titles} عملًا{}{note}",
                 if failed.is_empty() { String::new() }
                 else { format!(" · تعذّرت {} إضافة", failed.len()) });
         }
@@ -853,15 +1102,21 @@ fn fetch_channels(st: &Shared, weak: slint::Weak<AppWindow>, country: &str) {
         "الكل" => "",
         _ => "sa",
     };
-    {
+    let gen = {
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
         s.country = country.to_string();
-    }
+        s.gen_channels += 1;
+        s.gen_channels
+    };
     let st2 = st.clone();
     std::thread::spawn(move || match net::iptv_country(code) {
         Ok(chans) => {
             let n = chans.len();
-            st2.lock().unwrap_or_else(|e| e.into_inner()).channels = chans;
+            {
+                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                if s.gen_channels != gen { return; } // stale reply
+                s.channels = chans;
+            }
             bump(&st2, "iptv");
             let st3 = st2.clone();
             spawn_ui(weak, move |ui| {
@@ -870,29 +1125,34 @@ fn fetch_channels(st: &Shared, weak: slint::Weak<AppWindow>, country: &str) {
                 refresh_channels(&ui, &st3);
             });
         }
-        Err(e) => spawn_ui(weak, move |ui| {
-            ui.set_busy(false);
-            ui.set_status(format!("تعذر جلب القنوات: {e}").into());
-        }),
+        Err(e) => {
+            if st2.lock().unwrap_or_else(|e| e.into_inner()).gen_channels != gen { return; }
+            spawn_ui(weak, move |ui| {
+                ui.set_busy(false);
+                ui.set_status(format!("تعذر جلب القنوات: {e}").into());
+            })
+        }
     });
 }
 
 fn health_check(st: &Shared, weak: slint::Weak<AppWindow>) {
-    let urls: Vec<(usize, String)> = {
+    let urls: Vec<(String, Vec<(String, String)>)> = {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
-        s.channels.iter().enumerate().take(80).map(|(i, c)| (i, c.url.clone())).collect()
+        s.channels.iter().take(80).map(|c| (c.url.clone(), c.headers.clone())).collect()
     };
     let st2 = st.clone();
     std::thread::spawn(move || {
-        let chunks: Vec<Vec<(usize, String)>> = urls.chunks(10).map(|c| c.to_vec()).collect();
+        let chunks: Vec<Vec<(String, Vec<(String, String)>)>> =
+            urls.chunks(10).map(|c| c.to_vec()).collect();
         let mut handles = Vec::new();
         for chunk in chunks {
             let st3 = st2.clone();
             handles.push(std::thread::spawn(move || {
-                for (i, url) in chunk {
-                    let ok = net::check_stream(&url);
+                for (url, headers) in chunk {
+                    let ok = net::check_stream(&url, &headers);
+                    // Verdict binds to the URL, never to a stale index.
                     let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(c) = s.channels.get_mut(i) {
+                    for c in s.channels.iter_mut().filter(|c| c.url == url) {
                         c.health = Some(ok);
                     }
                 }
@@ -922,7 +1182,10 @@ fn fetch_sports(st: &Shared, weak: slint::Weak<AppWindow>, league: &str) {
     let st2 = st.clone();
     std::thread::spawn(move || match net::espn_scores(&path) {
         Ok(m) => {
-            st2.lock().unwrap_or_else(|e| e.into_inner()).matches = m;
+            let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+            s.matches = m;
+            s.sport_at = Some(Instant::now());
+            drop(s);
             bump(&st2, "espn");
             let st3 = st2.clone();
             spawn_ui(weak, move |ui| {
@@ -957,16 +1220,24 @@ fn fetch_music(st: &Shared, weak: slint::Weak<AppWindow>, query: Option<String>)
 }
 
 fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
-    let (addons, title, ep, season, tmdb_key) = {
-        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+    let (addons, title, ep, season, tmdb_key, gen) = {
+        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        s.gen_sources += 1;
         (s.addon_infos.clone(),
          find_title(&s, s.selected).cloned(),
          s.episode.max(1), s.season.max(1),
-         effective_key(&s, "tmdb"))
+         effective_key(&s, "tmdb"),
+         s.gen_sources)
+    };
+    let Some(mut title) = title else {
+        spawn_ui(weak, move |ui| {
+            ui.set_busy(false);
+            ui.set_status("لا عمل محدد لجلب مصادره".into());
+        });
+        return;
     };
     let st2 = st.clone();
     std::thread::spawn(move || {
-        let Some(mut title) = title else { return };
         if addons.is_empty() {
             spawn_ui(weak, move |ui| {
                 ui.set_busy(false);
@@ -974,13 +1245,14 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
             });
             return;
         }
-        // Real meta first: episodes carry the exact video ids addons serve.
-        net::addon_meta(&addons, &mut title);
-        if title.imdb.is_empty() && !tmdb_key.is_empty() && title.tmdb_id > 0 {
+        // TMDB details first (imdb id, Arabic story/cast), then addon meta
+        // for real episodes with the exact video ids addons serve.
+        if !tmdb_key.is_empty() && title.tmdb_id > 0 {
             net::tmdb_details(&tmdb_key, &mut title);
             if title.content_id.is_empty() { title.content_id = title.imdb.clone(); }
         }
-        let typ = if title.kind == "movie" { "movie" } else { "series" };
+        net::addon_meta(&addons, &mut title);
+        let typ = title.kind; // anime stays anime in meta/stream/subtitles
         let video_id = if typ == "movie" {
             if title.content_id.is_empty() { title.imdb.clone() } else { title.content_id.clone() }
         } else {
@@ -1000,16 +1272,22 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
             });
             return;
         }
-        let sources = net::addon_streams(&addons, typ, &video_id);
+        let (sources, unplayable) = net::addon_streams(&addons, typ, &video_id);
         let subs = net::addon_subtitles(&addons, typ, &video_id);
         let (n, n_subs, n_addons) = (sources.len(), subs.len(), addons.len());
         {
             let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+            if s.gen_sources != gen || s.selected != title.id { return; } // stale
             if let Some(slot) = s.catalogue.iter_mut().find(|x| x.id == title.id) {
-                let progress = slot.progress;
+                let (progress, last_watched, resume_secs, resume_video_id) =
+                    (slot.progress, slot.last_watched, slot.resume_secs, slot.resume_video_id.clone());
                 *slot = title.clone();
                 slot.progress = progress;
+                slot.last_watched = last_watched;
+                slot.resume_secs = resume_secs;
+                slot.resume_video_id = resume_video_id;
             }
+            s.current_video_id = video_id.clone();
             s.sources = sources;
             s.subtitles = subs;
         }
@@ -1017,8 +1295,12 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
         let st3 = st2.clone();
         spawn_ui(weak, move |ui| {
             ui.set_busy(false);
-            ui.set_status(if n == 0 {
-                format!("سُئلت {n_addons} إضافة ولم ترجع مصادر لهذا العمل — قد يحتاج مصدرًا مدفوعًا أو لم يصدر بعد.")
+            ui.set_status(if n == 0 && unplayable > 0 {
+                format!("رجع {unplayable} مصدرًا بصيغة infoHash/رابط خارجي لا تُشغَّل داخل التطبيق، ولا مصدر مباشر لهذا العمل")
+            } else if n == 0 {
+                format!("سُئلت {n_addons} إضافة ولم ترجع أي مصدر لهذا العمل — قد لم يصدر بعد أو لا تغطيه الإضافات")
+            } else if unplayable > 0 {
+                format!("جُلب {n} مصدرًا مباشرًا و{n_subs} ترجمة، و{unplayable} مصدر infoHash/خارجي لا يُشغَّل داخل التطبيق")
             } else {
                 format!("جُلب {n} مصدرًا و{n_subs} ترجمة فعليًا من إضافات Nuvio")
             }.into());
@@ -1029,19 +1311,20 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
 
 // ---------------- downloads (resumable) ----------------
 fn start_download(st: &Shared, weak: slint::Weak<AppWindow>, idx: usize) {
-    let (url, path, done) = {
+    let (url, path, done, headers) = {
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
         let Some(d) = s.downloads.get_mut(idx) else { return };
         if d.running || d.finished {
             return;
         }
         d.running = true;
-        let out = (d.url.clone(), d.path.clone(), d.done);
+        let out = (d.url.clone(), d.path.clone(), d.done, d.headers.clone());
         let flag = Arc::new(AtomicBool::new(true));
         s.dl_flags.insert(idx, flag);
         out
     };
-    let flag = st.lock().unwrap_or_else(|e| e.into_inner()).dl_flags.get(&idx).cloned().unwrap();
+    let Some(flag) = st.lock().unwrap_or_else(|e| e.into_inner()).dl_flags.get(&idx).cloned()
+    else { return };
     let st2 = st.clone();
     std::thread::spawn(move || {
         let result = (|| -> Result<(), String> {
@@ -1051,6 +1334,9 @@ fn start_download(st: &Shared, weak: slint::Weak<AppWindow>, idx: usize) {
                 .build()
                 .into();
             let mut req = agent.get(&url);
+            for (k, v) in &headers {
+                if !k.eq_ignore_ascii_case("range") { req = req.header(k, v); }
+            }
             if done > 0 {
                 req = req.header("Range", format!("bytes={done}-"));
             }
@@ -1134,7 +1420,7 @@ mod platform {
         let act_ptr = *ACTIVITY.lock().unwrap_or_else(|e| e.into_inner());
         if let (Some(vm), Some(act)) = (vm_ptr, act_ptr) {
             unsafe {
-                let vm = jni::JavaVM::from_raw(vm as *mut jni::sys::JavaVM).unwrap();
+                let Ok(vm) = jni::JavaVM::from_raw(vm as *mut jni::sys::JavaVM) else { return };
                 if let Ok(mut env) = vm.attach_current_thread() {
                     let activity = jni::objects::JObject::from_raw(act as jni::sys::jobject);
                     f(&mut env, &activity);
@@ -1144,56 +1430,71 @@ mod platform {
         }
     }
 
-    pub fn play(url: &str, title: &str, audio: bool) { play_segments(url, title, audio, "", "", "") }
+    /// Audio previews use the native engine, where the video-output path
+    /// does not apply, so legacy_vo is always off here.
+    pub fn play(url: &str, title: &str, audio: bool) { play_segments(url, title, audio, "", "", "", 0.0, false) }
 
-    pub fn play_segments(url: &str, title: &str, audio: bool, segments: &str, headers: &str, subs: &str) {
-        let (url, title, segments, headers, subs) = (url.to_string(), title.to_string(), segments.to_string(), headers.to_string(), subs.to_string());
+    pub fn play_segments(url: &str, title: &str, audio: bool, segments: &str, headers: &str, subs: &str, start_secs: f64, legacy_vo: bool) {
+        // JNI strings cannot hold NUL; strip it instead of unwrapping.
+        let clean = |t: &str| t.replace('\0', "");
+        let (url, title, segments, headers, subs) =
+            (clean(url), clean(title), clean(segments), clean(headers), clean(subs));
         with_env(|env, activity| {
-            let cls = env.find_class("com/halhudhli/falcon/PlayerActivity");
-            let Ok(cls) = cls else { return };
-            let intent_cls = env.find_class("android/content/Intent").unwrap();
-            let intent = env
-                .new_object(&intent_cls, "(Landroid/content/Context;Ljava/lang/Class;)V", &[
-                    jni::objects::JValue::Object(activity),
-                    jni::objects::JValue::Object(&cls),
-                ])
-                .unwrap();
+            let Ok(cls) = env.find_class("com/halhudhli/falcon/PlayerActivity") else { return };
+            let Ok(intent_cls) = env.find_class("android/content/Intent") else { return };
+            let Ok(intent) = env.new_object(&intent_cls, "(Landroid/content/Context;Ljava/lang/Class;)V", &[
+                jni::objects::JValue::Object(activity),
+                jni::objects::JValue::Object(&cls),
+            ]) else { return };
             for (k, v) in [("url", url.as_str()), ("title", title.as_str()), ("segments", segments.as_str()), ("headers", headers.as_str()), ("subtitles", subs.as_str()), ("engine", if audio { "native" } else { "mpv" })] {
-                let jk = env.new_string(k).unwrap();
-                let jv = env.new_string(v).unwrap();
+                let (Ok(jk), Ok(jv)) = (env.new_string(k), env.new_string(v)) else { return };
                 let _ = env.call_method(&intent, "putExtra",
                     "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
                     &[jni::objects::JValue::Object(&jk), jni::objects::JValue::Object(&jv)]);
             }
-            let jk = env.new_string("audio").unwrap();
-            let _ = env.call_method(&intent, "putExtra",
-                "(Ljava/lang/String;Z)Landroid/content/Intent;",
-                &[jni::objects::JValue::Object(&jk), jni::objects::JValue::Bool(audio as u8)]);
+            if let Ok(jk) = env.new_string("audio") {
+                let _ = env.call_method(&intent, "putExtra",
+                    "(Ljava/lang/String;Z)Landroid/content/Intent;",
+                    &[jni::objects::JValue::Object(&jk), jni::objects::JValue::Bool(audio as u8)]);
+            }
+            // Settings toggle "legacy_vo" (default off): the player reads
+            // this extra to pick the old video-output path.
+            if let Ok(jk) = env.new_string("legacy_vo") {
+                let _ = env.call_method(&intent, "putExtra",
+                    "(Ljava/lang/String;Z)Landroid/content/Intent;",
+                    &[jni::objects::JValue::Object(&jk), jni::objects::JValue::Bool(legacy_vo as u8)]);
+            }
+            if let Ok(jk) = env.new_string("start") {
+                let _ = env.call_method(&intent, "putExtra",
+                    "(Ljava/lang/String;D)Landroid/content/Intent;",
+                    &[jni::objects::JValue::Object(&jk), jni::objects::JValue::Double(start_secs)]);
+            }
             let _ = env.call_method(activity, "startActivity",
                 "(Landroid/content/Intent;)V", &[jni::objects::JValue::Object(&intent)]);
         });
     }
 
     pub fn open_url(url: &str) {
-        let url = url.to_string();
+        let url = url.replace('\0', "");
         with_env(|env, activity| {
-            let uri_cls = env.find_class("android/net/Uri").unwrap();
-            let jurl = env.new_string(&url).unwrap();
-            let uri = env.call_static_method(&uri_cls, "parse",
+            let Ok(uri_cls) = env.find_class("android/net/Uri") else { return };
+            let Ok(jurl) = env.new_string(&url) else { return };
+            let Ok(uri) = env.call_static_method(&uri_cls, "parse",
                 "(Ljava/lang/String;)Landroid/net/Uri;",
-                &[jni::objects::JValue::Object(&jurl)]).unwrap().l().unwrap();
-            let intent_cls = env.find_class("android/content/Intent").unwrap();
-            let action = env.new_string("android.intent.action.VIEW").unwrap();
-            let intent = env.new_object(&intent_cls,
+                &[jni::objects::JValue::Object(&jurl)]).and_then(|v| v.l()) else { return };
+            let Ok(intent_cls) = env.find_class("android/content/Intent") else { return };
+            let Ok(action) = env.new_string("android.intent.action.VIEW") else { return };
+            let Ok(intent) = env.new_object(&intent_cls,
                 "(Ljava/lang/String;Landroid/net/Uri;)V",
-                &[jni::objects::JValue::Object(&action), jni::objects::JValue::Object(&uri)]).unwrap();
+                &[jni::objects::JValue::Object(&action), jni::objects::JValue::Object(&uri)])
+                else { return };
             let _ = env.call_method(activity, "startActivity",
                 "(Landroid/content/Intent;)V", &[jni::objects::JValue::Object(&intent)]);
         });
     }
 
     pub fn cast(url: &str, title: &str) {
-        let (url, title) = (url.to_string(), title.to_string());
+        let (url, title) = (url.replace('\0', ""), title.replace('\0', ""));
         with_env(|env, activity| {
             if let Ok(cls) = env.find_class("com/halhudhli/falcon/CastClient") {
                 if let (Ok(jurl), Ok(jtitle)) = (env.new_string(&url), env.new_string(&title)) {
@@ -1218,7 +1519,7 @@ mod platform {
     }
 
     pub fn share(text: &str) {
-        let text = text.to_string();
+        let text = text.replace('\0', "");
         with_env(|env, activity| {
             if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
                 if let Ok(jt) = env.new_string(&text) {
@@ -1241,49 +1542,113 @@ mod platform {
         });
     }
 
-    pub fn player_control(method: &str) {
+    /// SecureStore (Android Keystore AES/GCM). None on any failure; the
+    /// caller must then refuse clear-text storage, never fall back.
+    pub fn secure_encrypt(plain: &str) -> Option<String> { secure_call("encrypt", plain) }
+    pub fn secure_decrypt(blob: &str) -> Option<String> { secure_call("decrypt", blob) }
+
+    fn secure_call(method: &str, arg: &str) -> Option<String> {
+        let arg = arg.replace('\0', "");
         let method = method.to_string();
+        let mut out: Option<String> = None;
+        with_env(|env, _activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/SecureStore") {
+                if let Ok(jarg) = env.new_string(&arg) {
+                    if let Ok(v) = env.call_static_method(&cls, &method,
+                        "(Ljava/lang/String;)Ljava/lang/String;",
+                        &[jni::objects::JValue::Object(&jarg)]) {
+                        if let Ok(obj) = v.l() {
+                            if !obj.is_null() {
+                                let js = jni::objects::JString::from(obj);
+                                if let Ok(s) = env.get_string(&js) {
+                                    out = Some(String::from(s));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        out.filter(|s| !s.is_empty())
+    }
+
+    /// "abnormal\n<arabic>" / "normal\n<arabic>" from ExitReasons, or
+    /// None when the system has no record (pre-API-30 or first launch).
+    pub fn last_exit() -> Option<String> {
+        let mut out: Option<String> = None;
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/ExitReasons") {
+                if let Ok(v) = env.call_static_method(&cls, "lastExit",
+                    "(Landroid/content/Context;)Ljava/lang/String;",
+                    &[jni::objects::JValue::Object(activity)]) {
+                    if let Ok(obj) = v.l() {
+                        if !obj.is_null() {
+                            let js = jni::objects::JString::from(obj);
+                            if let Ok(s) = env.get_string(&js) {
+                                out = Some(String::from(s));
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        out.filter(|s| !s.is_empty())
+    }
+
+    pub fn copy_text(text: &str) -> bool {
+        let text = text.replace('\0', "");
+        let mut done = false;
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/ExitReasons") {
+                if let Ok(jt) = env.new_string(&text) {
+                    if let Ok(v) = env.call_static_method(&cls, "copyText",
+                        "(Landroid/content/Context;Ljava/lang/String;)Z",
+                        &[jni::objects::JValue::Object(activity),
+                          jni::objects::JValue::Object(&jt)]) {
+                        done = v.z().unwrap_or(false);
+                    }
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        done
+    }
+
+    /// True only when a PlayerActivity instance actually received it.
+    pub fn player_control(method: &str) -> bool {
+        let method = method.to_string();
+        let mut delivered = false;
         with_env(|env, _| {
             if let Ok(cls) = env.find_class("com/halhudhli/falcon/PlayerActivity") {
-                let _ = env.call_static_method(&cls, &method, "()V", &[]);
+                if let Ok(active) = env.call_static_method(&cls, "hasInstance", "()Z", &[])
+                    .and_then(|v| v.z()) {
+                    if active {
+                        delivered = env.call_static_method(&cls, &method, "()V", &[]).is_ok();
+                    }
+                }
             }
         });
+        delivered
     }
 }
 
 #[cfg(not(target_os = "android"))]
 mod platform {
     pub fn play(_url: &str, _title: &str, _audio: bool) {}
-    pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str, _h: &str, _b: &str) {}
+    pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str, _h: &str, _b: &str, _start: f64, _legacy_vo: bool) {}
+    // No Android Keystore off-device: encryption honestly unavailable, so
+    // persist refuses clear-text secrets there too.
+    pub fn secure_encrypt(_plain: &str) -> Option<String> { None }
+    pub fn secure_decrypt(_blob: &str) -> Option<String> { None }
+    pub fn last_exit() -> Option<String> { None }
+    pub fn copy_text(_text: &str) -> bool { false }
     pub fn open_url(_url: &str) {}
-    pub fn player_control(_method: &str) {}
-    pub fn request_media() {
-        with_env(|env, activity| {
-            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
-                let _ = env.call_static_method(&cls, "requestMediaPermission",
-                    "(Landroid/app/Activity;)V",
-                    &[jni::objects::JValue::Object(activity)]);
-            }
-        });
-    }
-
-    pub fn share(text: &str) {
-        let text = text.to_string();
-        with_env(|env, activity| {
-            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
-                if let Ok(jt) = env.new_string(&text) {
-                    let _ = env.call_static_method(&cls, "shareText",
-                        "(Landroid/app/Activity;Ljava/lang/String;)V",
-                        &[jni::objects::JValue::Object(activity),
-                          jni::objects::JValue::Object(&jt)]);
-                }
-            }
-        });
-    }
-
-    pub fn bug_report() {}
+    pub fn player_control(_method: &str) -> bool { false }
     pub fn cast(_url: &str, _title: &str) {}
     pub fn share(_text: &str) {}
+    pub fn bug_report() {}
     pub fn request_media() {}
 }
 
@@ -1294,6 +1659,7 @@ fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: Str
         s.player_segments = String::new();
         s.player_headers = String::new();
         s.player_subs = String::new();
+        s.player_start = 0.0;
         s.player_title = title.clone();
         s.player_audio = audio;
         s.player_playing = false;
@@ -1364,6 +1730,26 @@ fn scan_files(st: &Shared) -> usize {
 
 const PROFILES: &[&str] = &["Zoro"];
 
+/// Opening a title always starts clean: no stale sources/subtitles/OST,
+/// season/episode reset, in-flight source replies invalidated, and the
+/// history entry is persisted immediately.
+fn open_title_state(st: &Shared, id: i32) {
+    {
+        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        s.selected = id;
+        s.season = 1;
+        s.episode = 1;
+        s.sources.clear();
+        s.subtitles.clear();
+        s.ost.clear();
+        s.current_video_id.clear();
+        s.gen_sources += 1;
+        s.history.retain(|x| *x != id);
+        s.history.push(id);
+    }
+    persist(st);
+}
+
 fn run_app() {
     log_stage("run_app: creating window");
     let ui = match AppWindow::new() {
@@ -1387,29 +1773,29 @@ fn run_app() {
         ..Default::default()
     }));
     restore(&st);
-    {
-        // Build-time keys (CI secrets) fill only empty slots; manual entry wins.
-        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-        for (slot, baked) in [
-            ("gemini", env!("FALCON_GEMINI_KEY")),
-            ("simkl", env!("FALCON_SIMKL_KEY")),
-            ("mdblist", env!("FALCON_MDBLIST_KEY")),
-        ] {
-            if s.keys.get(slot).map(|k| k.is_empty()).unwrap_or(true) && !baked.is_empty() {
-                s.keys.insert(slot.into(), baked.into());
-            }
+    // Why the previous process ended (API 30+). An abnormal exit opens
+    // the diagnostics page (26) first thing after the splash, below.
+    if let Some(raw) = platform::last_exit() {
+        if let Some((flag, text)) = raw.split_once('\n') {
+            let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+            s.last_exit = text.to_string();
+            s.last_exit_abnormal = flag == "abnormal";
+            log_stage(&format!("last exit abnormal={}", s.last_exit_abnormal));
         }
     }
     {
-        let s = st.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        let diag = build_diag(&s);
+        s.diag = diag;
         ui.set_identity(s.identity);
         log_stage(&format!("identity active: {}", s.identity));
         ui.set_profiles(model(PROFILES.iter().map(|p| slint::SharedString::from(*p)).collect::<Vec<_>>()));
+        // All keys are in-app only now; fields show what is stored
+        // (masked in the UI), blank means none, clearing erases on save.
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
-        // Injected keys are never shown in fields; blank means injected/manual none.
-        ui.set_key_gemini("".into());
-        ui.set_key_simkl("".into());
-        ui.set_key_mdblist("".into());
+        ui.set_key_gemini(s.keys.get("gemini").cloned().unwrap_or_default().into());
+        ui.set_key_simkl(s.keys.get("simkl").cloned().unwrap_or_default().into());
+        ui.set_key_mdblist(s.keys.get("mdblist").cloned().unwrap_or_default().into());
         ui.set_key_youtube(s.keys.get("youtube").cloned().unwrap_or_default().into());
         ui.set_epg_url(s.keys.get("epg").cloned().unwrap_or_default().into());
     }
@@ -1430,10 +1816,22 @@ fn run_app() {
         let st2 = st.clone();
         splash.start(TimerMode::SingleShot, Duration::from_millis(1600), move || {
             if let Some(ui) = weak.upgrade() {
-                let has_session = st2.lock().unwrap_or_else(|e| e.into_inner()).nuvio.is_some();
-                ui.set_page(if has_session { 2 } else { 1 });
-                if has_session {
-                    ui.set_status("جلسة Nuvio محفوظة — يُختار الملف الشخصي".into());
+                let (has_session, abnormal, secure_note) = {
+                    let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.nuvio.is_some(), s.last_exit_abnormal, s.secure_note.clone())
+                };
+                if abnormal {
+                    // Diagnostics first: reason, copy and share live there.
+                    ui.set_page(26);
+                    refresh_simple(&ui, &st2);
+                    ui.set_status("آخر إغلاق كان غير طبيعي — سبب الإغلاق ظاهر في التشخيص ويُنسخ أو يُشارك من هناك".into());
+                } else {
+                    ui.set_page(if has_session { 2 } else { 1 });
+                    if !secure_note.is_empty() {
+                        ui.set_status(secure_note.into());
+                    } else if has_session {
+                        ui.set_status("جلسة Nuvio محفوظة — يُختار الملف الشخصي".into());
+                    }
                 }
             }
         });
@@ -1480,7 +1878,12 @@ fn run_app() {
                     } else {
                         refresh_channels(&ui, &st2);
                     }
-                    if st2.lock().unwrap_or_else(|e| e.into_inner()).matches.is_empty() {
+                    let sport_stale = {
+                        let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                        s.matches.is_empty()
+                            || s.sport_at.is_none_or(|t| t.elapsed() > Duration::from_secs(300))
+                    };
+                    if sport_stale {
                         fetch_sports(&st2, ui.as_weak(), "كرة القدم");
                     }
                 }
@@ -1503,22 +1906,8 @@ fn run_app() {
                 21 | 19 | 20 | 18 | 25 => refresh_simple(&ui, &st2),
                 26 => {
                     let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                    let up = s.started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
-                    let counters: Vec<String> = s.counters.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-                    s.diag = format!(
-                        "المنصة: Rust + Slint (Femtovg) + مشغّل أندرويد الأصلي\nالهدف: ١٢٠ إطارًا فأكثر، حركة تحويل وشفافية فقط، صفوف افتراضية\nزمن الجلسة: {up} ثانية\nالكتالوج: {} عملًا ({})\nالقنوات: {} · الإضافات: {} · التنزيلات: {}\nعدادات الشبكة: {}\nالمفاتيح: أطوال فقط — TMDB {} · Gemini {} · Simkl {} · MDBList {} · YouTube {}",
-                        s.catalogue.len(),
-                        s.catalogue_source.clone(),
-                        s.channels.len(),
-                        s.addons.len(),
-                        s.downloads.len(),
-                        if counters.is_empty() { "لا طلبات بعد".into() } else { counters.join(" · ") },
-                        s.keys.get("tmdb").map(|k| k.len()).unwrap_or(0),
-                        s.keys.get("gemini").map(|k| k.len()).unwrap_or(0),
-                        s.keys.get("simkl").map(|k| k.len()).unwrap_or(0),
-                        s.keys.get("mdblist").map(|k| k.len()).unwrap_or(0),
-                        s.keys.get("youtube").map(|k| k.len()).unwrap_or(0),
-                    );
+                    let diag = build_diag(&s);
+                    s.diag = diag;
                     drop(s);
                     refresh_simple(&ui, &st2);
                 }
@@ -1543,14 +1932,8 @@ fn run_app() {
         let st2 = st.clone();
         ui.on_open_item(move |id| {
             let Some(ui) = weak.upgrade() else { return };
-            {
-                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                s.selected = id;
-                s.episode = 1;
-                if !s.history.contains(&id) {
-                    s.history.push(id);
-                }
-            }
+            open_title_state(&st2, id);
+            ui.set_busy(false);
             ui.set_chapter(0);
             refresh_selected(&ui, &st2);
             ui.set_page(9);
@@ -1558,18 +1941,29 @@ fn run_app() {
             let st3 = st2.clone();
             let weak2 = ui.as_weak();
             std::thread::spawn(move || {
-                let (addons, title) = {
+                let (addons, title, tmdb_key) = {
                     let s = st3.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.addon_infos.clone(), find_title(&s, id).cloned())
+                    (s.addon_infos.clone(), find_title(&s, id).cloned(),
+                     effective_key(&s, "tmdb"))
                 };
                 if let Some(mut t) = title {
+                    if !tmdb_key.is_empty() && t.tmdb_id > 0 {
+                        net::tmdb_details(&tmdb_key, &mut t);
+                        if t.content_id.is_empty() { t.content_id = t.imdb.clone(); }
+                    }
                     if net::addon_meta(&addons, &mut t) {
                         {
                             let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                            if s.selected != id { return; }
                             if let Some(slot) = s.catalogue.iter_mut().find(|x| x.id == id) {
-                                let progress = slot.progress;
+                                let (progress, last_watched, resume_secs, resume_video_id) =
+                                    (slot.progress, slot.last_watched, slot.resume_secs,
+                                     slot.resume_video_id.clone());
                                 *slot = t;
                                 slot.progress = progress;
+                                slot.last_watched = last_watched;
+                                slot.resume_secs = resume_secs;
+                                slot.resume_video_id = resume_video_id;
                             }
                         }
                         let st4 = st3.clone();
@@ -1676,13 +2070,20 @@ fn run_app() {
             let Some(ui) = weak.upgrade() else { return };
             let q = q.to_string();
             if q.trim().len() < 2 {
-                let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                ui.set_busy(false);
+                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                s.gen_search += 1;
                 ui.set_search_items(model(s.catalogue.iter().take(30)
                     .map(|t| to_item(&s, t)).collect()));
                 ui.set_status(s.catalogue_source.clone().into());
                 return;
             }
             ui.set_busy(true);
+            let gen = {
+                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                s.gen_search += 1;
+                s.gen_search
+            };
             let st3 = st2.clone();
             let weak2 = ui.as_weak();
             std::thread::spawn(move || {
@@ -1703,6 +2104,7 @@ fn run_app() {
                 }
                 {
                     let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.gen_search != gen { return; } // stale reply
                     for t in &found {
                         if !s.catalogue.iter().any(|x| x.id == t.id) {
                             s.catalogue.push(t.clone());
@@ -1745,21 +2147,44 @@ fn run_app() {
                     fetch_sources(&st2, ui.as_weak());
                 }
                 11 => {
-                    let src = st2.lock().unwrap_or_else(|e| e.into_inner()).sources.get(id as usize).cloned();
+                    let (src, subs, title, resume) = {
+                        let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                        let t = find_title(&s, s.selected);
+                        let resume = t.map(|t| {
+                            if t.resume_video_id.is_empty()
+                                || t.resume_video_id == s.current_video_id {
+                                t.resume_secs
+                            } else { 0.0 }
+                        }).unwrap_or(0.0);
+                        (s.sources.get(id as usize).cloned(),
+                         s.subtitles.clone(),
+                         t.map(|t| t.name.clone()).unwrap_or_default(),
+                         resume)
+                    };
                     if let Some(src) = src {
-                        let title = {
-                            let s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                            find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default()
-                        };
+                        let headers = src.headers.iter()
+                            .map(|(k, v)| format!("{k}: {v}"))
+                            .collect::<Vec<_>>().join("\n");
+                        // subtitles already sorted Arabic-first in net.rs
+                        let sub_urls = subs.iter().map(|(u, _, _)| u.clone())
+                            .collect::<Vec<_>>().join("\n");
                         open_player(&ui, &st2, src.url, title,
                             format!("{} · {}", src.name, src.title), false);
+                        let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                        s.player_headers = headers;
+                        s.player_subs = sub_urls;
+                        s.player_start = resume;
                     }
                 }
                 13 => {
                     let ch = st2.lock().unwrap_or_else(|e| e.into_inner()).channels.get(id as usize).cloned();
                     if let Some(ch) = ch {
+                        let headers = ch.headers.iter()
+                            .map(|(k, v)| format!("{k}: {v}"))
+                            .collect::<Vec<_>>().join("\n");
                         open_player(&ui, &st2, ch.url, ch.name.clone(),
                             format!("بث مباشر · {}", ch.group), false);
+                        st2.lock().unwrap_or_else(|e| e.into_inner()).player_headers = headers;
                     }
                 }
                 14 => {
@@ -1840,7 +2265,8 @@ fn run_app() {
                                 let weak = ui.as_weak();
                                 std::thread::spawn(move || {
                                     let found = net::youtube_search(&q)
-                                        .ok().and_then(|v| v.into_iter().next());
+                                        .ok().and_then(|v| v.into_iter()
+                                            .find(|(t, _, _)| yt_title_matches(&label, t)));
                                     match found {
                                         Some((t, ch, vid)) => {
                                             let segs = net::sponsor_segments(&vid);
@@ -1863,7 +2289,7 @@ fn run_app() {
                                         }
                                         None => spawn_ui(weak, move |ui| {
                                             ui.set_busy(false);
-                                            ui.set_status("لا نتيجة يوتيوب لهذه الأغنية".into());
+                                            ui.set_status("لا نتيجة يوتيوب تطابق اسم هذه الأغنية".into());
                                         }),
                                     }
                                 });
@@ -1902,7 +2328,8 @@ fn run_app() {
                     refresh_simple(&ui, &st2);
                 }
                 19 | 20 => {
-                    st2.lock().unwrap_or_else(|e| e.into_inner()).selected = id;
+                    open_title_state(&st2, id);
+                    ui.set_busy(false);
                     ui.set_chapter(0);
                     refresh_selected(&ui, &st2);
                     ui.set_page(9);
@@ -1932,6 +2359,44 @@ fn run_app() {
     }
     drop(splash);
     drop(ticker);
+}
+
+/// Page-12 controls must not claim success without a live player.
+fn control_or_toast(ui: &AppWindow, method: &str, ok_msg: &str) -> bool {
+    if platform::player_control(method) {
+        if !ok_msg.is_empty() { toast(ui, ok_msg); }
+        true
+    } else {
+        toast(ui, "لا مشغّل نشط حاليًا — يُفتح التشغيل بملء الشاشة أولًا");
+        false
+    }
+}
+
+/// XMLTV timestamp "20261215220000 +0300" -> unix seconds.
+fn xmltv_epoch(t: &str) -> Option<i64> {
+    let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 14 { return None; }
+    let num = |a: usize, b: usize| digits[a..b].parse::<i64>().ok();
+    let (y, mo, d, h, mi, sec) = (num(0,4)?, num(4,6)?, num(6,8)?,
+                                  num(8,10)?, num(10,12)?, num(12,14)?);
+    let days = {
+        let y = if mo <= 2 { y - 1 } else { y };
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = y - era * 400;
+        let mp = (mo + 9) % 12;
+        era * 146097 + yoe * 365 + yoe / 4 - yoe / 100
+            + (153 * mp + 2) / 5 + d - 1 - 719468
+    };
+    let mut epoch = days * 86400 + h * 3600 + mi * 60 + sec;
+    if let Some(tz) = t.split_whitespace().nth(1) {
+        if tz.len() == 5 && tz.is_ascii() {
+            let sign = if tz.starts_with('-') { -1 } else { 1 };
+            let th: i64 = tz[1..3].parse().ok()?;
+            let tm: i64 = tz[3..5].parse().ok()?;
+            epoch -= sign * (th * 3600 + tm * 60);
+        }
+    }
+    Some(epoch)
 }
 
 fn register_actions(ui: &AppWindow, st: &Shared) {
@@ -1976,23 +2441,35 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 let weak2 = ui.as_weak();
                 std::thread::spawn(move || match net::nuvio_login(email.trim(), &pass) {
                     Ok(session) => {
-                        let addons = net::nuvio_addons(&session).unwrap_or_default();
-                        let n = addons.len();
+                        let addons_result = net::nuvio_addons(&session);
                         {
                             let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
                             s.nuvio = Some(session);
-                            s.addons = addons;
+                            if let Ok(addons) = &addons_result {
+                                s.addons = addons.clone();
+                            }
                         }
                         persist(&st2);
                         bump(&st2, "nuvio");
-                        let st4 = st2.clone();
-                        let weak3 = weak2.clone();
-                        spawn_ui(weak2, move |ui| {
-                            ui.set_busy(true);
-                            ui.set_status(format!("سُجّل الدخول — تُسحب كتالوجات {n} إضافة فعليًا…").into());
-                            ui.set_page(2);
-                        });
-                        fetch_addon_catalogue(&st4, weak3);
+                        match addons_result {
+                            Ok(addons) => {
+                                let n = addons.len();
+                                let st4 = st2.clone();
+                                let weak3 = weak2.clone();
+                                spawn_ui(weak2, move |ui| {
+                                    ui.set_busy(true);
+                                    ui.set_status(format!("سُجّل الدخول — تُسحب كتالوجات {n} إضافة فعليًا…").into());
+                                    ui.set_page(2);
+                                });
+                                fetch_addon_catalogue(&st4, weak3);
+                            }
+                            Err(e) => spawn_ui(weak2, move |ui| {
+                                ui.set_busy(false);
+                                ui.set_page(2);
+                                ui.set_status(format!(
+                                    "سُجّل الدخول لكن تعذّر جلب إضافات الحساب: {e}").into());
+                            }),
+                        }
                     }
                     Err(e) => spawn_ui(weak2, move |ui| {
                         ui.set_busy(false);
@@ -2023,7 +2500,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     toast(&ui, "يُسجَّل الدخول إلى Nuvio أولًا لتُسحب الإضافات فعليًا");
                     return;
                 }
-                st.lock().unwrap_or_else(|e| e.into_inner()).selected = id;
+                if cmd != "hero-list" { open_title_state(&st, id); }
+                else { st.lock().unwrap_or_else(|e| e.into_inner()).selected = id; }
                 if cmd == "hero-list" {
                     toggle_library(&ui, &st, id);
                 } else {
@@ -2049,7 +2527,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "sel-download" => {
                 let src = st.lock().unwrap_or_else(|e| e.into_inner()).sources.first().cloned();
                 match src {
-                    Some(src) => add_download(&ui, &st, src.url),
+                    Some(src) => add_download(&ui, &st, src.url, src.headers),
                     None => {
                         ui.set_chapter(1);
                         ui.set_busy(true);
@@ -2068,7 +2546,9 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "trailer" => {
                 let (name, _key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default(),
+                    (find_title(&s, s.selected).map(|t| {
+                        if t.original.is_empty() { t.name.clone() } else { t.original.clone() }
+                    }).unwrap_or_default(),
                      s.keys.get("youtube").cloned().unwrap_or_default(), key_on(&s, "youtube"))
                 };
                 if !on {
@@ -2079,7 +2559,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     let weak2 = ui.as_weak();
                     std::thread::spawn(move || {
                         let found = net::youtube_search(&format!("{name} trailer"))
-                            .ok().and_then(|v| v.into_iter().next());
+                            .ok().and_then(|v| v.into_iter()
+                                .find(|(t, _, _)| yt_title_matches(&name, t)));
                         match found {
                             Some((t, ch, vid)) => match net::youtube_hls(&vid) {
                                 Ok(hls) => spawn_ui(weak2, move |ui| {
@@ -2094,7 +2575,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                             },
                             None => spawn_ui(weak2, move |ui| {
                                 ui.set_busy(false);
-                                ui.set_status("لا مقطع متاح لهذا العمل".into());
+                                ui.set_status("لا مقطع يوتيوب يطابق اسم هذا العمل".into());
                             }),
                         }
                     });
@@ -2106,7 +2587,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     find_title(&s, s.selected).map(|t| t.genres.clone()).unwrap_or_default()
                 };
-                let first = genres.split('·').next().unwrap_or("").trim().to_string();
+                let first = genre_tokens(&genres).into_iter().next().unwrap_or_default();
                 ui.set_search_text(first.clone().into());
                 ui.invoke_search_changed(first.into());
             }
@@ -2121,7 +2602,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ui.set_grid_items(model(
                     s.catalogue
                         .iter()
-                        .filter(|t| t.kind == kind && (arg == "الكل" || t.genres.contains(&arg)))
+                        .filter(|t| t.kind == kind && (arg == "الكل" || genre_match(&t.genres, &arg)))
                         .map(|t| to_item(&s, t))
                         .collect(),
                 ));
@@ -2180,16 +2661,17 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 fetch_sources(&st, ui.as_weak());
             }
             "play-external" => {
-                let (url, title, audio, segments, headers, subs) = {
+                let (url, title, audio, segments, headers, subs, start, legacy_vo) = {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.player_playing = true;
-                    (s.player_url.clone(), s.player_title.clone(), s.player_audio, s.player_segments.clone(), s.player_headers.clone(), s.player_subs.clone())
+                    let legacy_vo = toggle_on(&s, "legacy_vo");
+                    (s.player_url.clone(), s.player_title.clone(), s.player_audio, s.player_segments.clone(), s.player_headers.clone(), s.player_subs.clone(), s.player_start, legacy_vo)
                 };
                 ui.set_player_playing(true);
                 if url.is_empty() {
                     toast(&ui, "لا مصدر محدد بعد");
                 } else {
-                    platform::play_segments(&url, &title, audio, &segments, &headers, &subs);
+                    platform::play_segments(&url, &title, audio, &segments, &headers, &subs, start, legacy_vo);
                 }
             }
             "cast" => {
@@ -2204,21 +2686,21 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 }
             }
             "player-toggle" => {
-                let playing = {
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    s.player_playing = !s.player_playing;
-                    s.player_playing
-                };
-                ui.set_player_playing(playing);
-                platform::player_control(if playing { "resumePlayback" } else { "pausePlayback" });
+                let playing = !st.lock().unwrap_or_else(|e| e.into_inner()).player_playing;
+                if control_or_toast(&ui,
+                    if playing { "resumePlayback" } else { "pausePlayback" }, "") {
+                    st.lock().unwrap_or_else(|e| e.into_inner()).player_playing = playing;
+                    ui.set_player_playing(playing);
+                }
             }
             "seek-back" | "seek-fwd" => {
-                platform::player_control(if cmd == "seek-fwd" { "seekForward" } else { "seekBack" });
-                toast(&ui, if cmd == "seek-fwd" { "قُدّم ١٠ ثوانٍ" } else { "رُجع ١٠ ثوانٍ" });
+                control_or_toast(&ui,
+                    if cmd == "seek-fwd" { "seekForward" } else { "seekBack" },
+                    if cmd == "seek-fwd" { "قُدّم ١٠ ثوانٍ" } else { "رُجع ١٠ ثوانٍ" });
             }
-            "sub-size" => { platform::player_control("cycleSubtitleSize"); }
-            "sub-delay" => { platform::player_control("cycleSubtitleDelay"); }
-            "sub-bg" => { platform::player_control("cycleSubtitleBackground"); }
+            "sub-size" => { control_or_toast(&ui, "cycleSubtitleSize", ""); }
+            "sub-delay" => { control_or_toast(&ui, "cycleSubtitleDelay", ""); }
+            "sub-bg" => { control_or_toast(&ui, "cycleSubtitleBackground", ""); }
             "yt-title" => {
                 let name = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
@@ -2229,27 +2711,14 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 ui.set_page(16);
                 ui.set_status("يُبحث عن مقاطع هذا العمل في يوتيوب بلا إعلانات".into());
             }
-            "subtitles" => {
-                platform::player_control("cycleSubtitle");
-                toast(&ui, "بُدّلت الترجمة في المشغّل");
-            }
-            "audio" => {
-                platform::player_control("cycleAudio");
-                toast(&ui, "بُدّل المسار الصوتي في المشغّل");
-            }
-            "speed" => {
-                platform::player_control("cycleSpeed");
-                toast(&ui, "بُدّلت سرعة التشغيل في المشغّل");
-            }
-            "sleep" => {
-                platform::player_control("cycleSleepTimer");
-                toast(&ui, "مؤقّت النوم: ٤٥ دقيقة، ولمسة أخرى تلغيه");
-            }
+            "subtitles" => { control_or_toast(&ui, "cycleSubtitle", "بُدّلت الترجمة في المشغّل"); }
+            "audio" => { control_or_toast(&ui, "cycleAudio", "بُدّل المسار الصوتي في المشغّل"); }
+            "speed" => { control_or_toast(&ui, "cycleSpeed", "بُدّلت سرعة التشغيل في المشغّل"); }
+            "sleep" => { control_or_toast(&ui, "cycleSleepTimer", "مؤقّت النوم: ٤٥ دقيقة، ولمسة أخرى تلغيه"); }
             "skip-intro" => {
                 let on = toggle_on(&st.lock().unwrap_or_else(|e| e.into_inner()), "skip_intro");
                 if on {
-                    platform::player_control("skipIntro");
-                    toast(&ui, "تُخطيت المقدمة");
+                    control_or_toast(&ui, "skipIntro", "تُخطيت المقدمة");
                 } else {
                     toast(&ui, "تخطي المقدمات متوقف في الإعدادات");
                 }
@@ -2281,17 +2750,36 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 fetch_sources(&st, ui.as_weak());
             }
             "player-download" => {
-                let url = st.lock().unwrap_or_else(|e| e.into_inner()).player_url.clone();
+                let (url, headers) = {
+                    let s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let headers = s.player_headers.lines().filter_map(|l| {
+                        l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                    }).collect();
+                    (s.player_url.clone(), headers)
+                };
                 if url.starts_with("http") {
-                    add_download(&ui, &st, url);
+                    add_download(&ui, &st, url, headers);
                 } else {
                     toast(&ui, "هذا المصدر محلي أو بث مباشر لا يُنزَّل");
                 }
             }
             "companion-ask" | "companion-search" => {
+                let question = if cmd == "companion-search" {
+                    ui.get_search_text().to_string()
+                } else {
+                    ui.get_companion_text().to_string()
+                };
+                if question.trim().is_empty() {
+                    ui.set_status(if cmd == "companion-search" {
+                        "يُكتب وصف العمل المطلوب أولًا"
+                    } else {
+                        "يُكتب السؤال أولًا"
+                    }.into());
+                    return;
+                }
                 let (key, enabled) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.keys.get("gemini").cloned().unwrap_or_default(), key_on(&s, "gemini"))
+                    (effective_key(&s, "gemini"), key_on(&s, "gemini"))
                 };
                 if key.is_empty() {
                     ui.set_status("مساعد Falcon يحتاج مفتاح Gemini — يُدخل في الإعدادات فيُفعَّل فورًا".into());
@@ -2305,7 +2793,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     return;
                 }
                 let q = if cmd == "companion-search" {
-                    format!("اقترح أعمالًا تناسب هذا الوصف، بالعربية وباختصار: {}", ui.get_search_text())
+                    format!("اقترح أعمالًا تناسب هذا الوصف، بالعربية وباختصار: {question}")
                 } else {
                     // On the title/player pages the assistant knows the current
                     // work and answers in its context, like Mawj's companion.
@@ -2317,9 +2805,9 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     };
                     let page = ui.get_page();
                     if (page == 9 || page == 12) && !ctx.is_empty() {
-                        format!("أنت مساعد Falcon. {ctx}\nأجب عن سؤال المستخدم عن هذا العمل تحديدًا، بالعربية الفصحى وباختصار ودون حرق للأحداث: {}", ui.get_companion_text())
+                        format!("أنت مساعد Falcon. {ctx}\nأجب عن سؤال المستخدم عن هذا العمل تحديدًا، بالعربية الفصحى وباختصار ودون حرق للأحداث: {}", question)
                     } else {
-                        format!("أجب بالعربية الفصحى وباختصار دون حرق للأحداث: {}", ui.get_companion_text())
+                        format!("أجب بالعربية الفصحى وباختصار دون حرق للأحداث: {}", question)
                     }
                 };
                 ui.set_busy(true);
@@ -2362,18 +2850,33 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 let weak2 = ui.as_weak();
                 std::thread::spawn(move || match net::epg_now_next(&url) {
                     Ok(rows) => {
-                        let mut by_channel: HashMap<String, Vec<String>> = HashMap::new();
-                        for (ch, title, _) in rows {
-                            by_channel.entry(ch).or_default().push(title);
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64).unwrap_or(0);
+                        // (start, stop, title) per channel, chosen by time.
+                        let mut by_channel: HashMap<String, Vec<(i64, i64, String)>> =
+                            HashMap::new();
+                        for (ch, title, start, stop) in rows {
+                            if let Some(start) = xmltv_epoch(&start) {
+                                let stop = xmltv_epoch(&stop).unwrap_or(start + 3600);
+                                by_channel.entry(ch).or_default().push((start, stop, title));
+                            }
                         }
                         let mut matched = 0;
                         {
                             let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
                             for c in s.channels.iter_mut() {
-                                if let Some(titles) = by_channel.get(&c.tvg_id) {
-                                    c.now = titles.first().cloned().unwrap_or_default();
-                                    c.next = titles.get(1).cloned().unwrap_or_default();
-                                    matched += 1;
+                                if let Some(progs) = by_channel.get(&c.tvg_id) {
+                                    let mut sorted = progs.clone();
+                                    sorted.sort_by_key(|p| p.0);
+                                    let current = sorted.iter()
+                                        .find(|p| p.0 <= now && now < p.1);
+                                    let upcoming = sorted.iter().find(|p| p.0 > now);
+                                    if current.is_some() || upcoming.is_some() {
+                                        c.now = current.map(|p| p.2.clone()).unwrap_or_default();
+                                        c.next = upcoming.map(|p| p.2.clone()).unwrap_or_default();
+                                        matched += 1;
+                                    }
                                 }
                             }
                         }
@@ -2407,13 +2910,12 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 fetch_music(&st, ui.as_weak(), q);
             }
             "music-toggle" => {
-                let playing = {
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    s.music_playing = !s.music_playing;
-                    s.music_playing
-                };
-                ui.set_music_playing(playing);
-                platform::player_control(if playing { "resumePlayback" } else { "pausePlayback" });
+                let playing = !st.lock().unwrap_or_else(|e| e.into_inner()).music_playing;
+                if control_or_toast(&ui,
+                    if playing { "resumePlayback" } else { "pausePlayback" }, "") {
+                    st.lock().unwrap_or_else(|e| e.into_inner()).music_playing = playing;
+                    ui.set_music_playing(playing);
+                }
             }
             "yt-search" => {
                 let q = ui.get_search_text().to_string();
@@ -2479,7 +2981,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "dl-add" => {
                 let url = ui.get_dl_url().to_string();
                 if url.starts_with("http") {
-                    add_download(&ui, &st, url);
+                    add_download(&ui, &st, url, Vec::new());
                 } else {
                     ui.set_status("يُلصق رابط تنزيل مباشر يبدأ بـ http".into());
                 }
@@ -2502,18 +3004,23 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "save-keys" => {
                 {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    s.keys.insert("tmdb".into(), ui.get_key_tmdb().trim().into());
-                    // Blank = keep injected/existing; never erase or persist injected values from fields.
-                    for (slot, val) in [("gemini", ui.get_key_gemini()), ("simkl", ui.get_key_simkl()), ("mdblist", ui.get_key_mdblist())] {
-                        let v = val.trim();
-                        if !v.is_empty() { s.keys.insert(slot.into(), v.into()); }
+                    // Fields show stored values, so blank erases that key.
+                    for (slot, val) in [
+                        ("tmdb", ui.get_key_tmdb()), ("gemini", ui.get_key_gemini()),
+                        ("simkl", ui.get_key_simkl()), ("mdblist", ui.get_key_mdblist()),
+                        ("youtube", ui.get_key_youtube()), ("epg", ui.get_epg_url()),
+                    ] {
+                        s.keys.insert(slot.into(), val.trim().into());
                     }
-                    s.keys.insert("youtube".into(), ui.get_key_youtube().trim().into());
-                    s.keys.insert("epg".into(), ui.get_epg_url().trim().into());
                 }
-                persist(&st);
+                let secure_ok = persist(&st);
                 ui.set_busy(true);
-                ui.set_status("حُفظت المفاتيح على الجهاز وستُتحقق عند أول استخدام".into());
+                if secure_ok {
+                    ui.set_status("حُفظت المفاتيح مشفرة على الجهاز وستُتحقق عند أول استخدام".into());
+                } else {
+                    let note = st.lock().unwrap_or_else(|e| e.into_inner()).secure_note.clone();
+                    ui.set_status(note.into());
+                }
                 fetch_tmdb(&st, ui.as_weak());
                 if effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb").is_empty() {
                     ui.set_busy(false);
@@ -2522,7 +3029,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "link-simkl" => {
                 let (id, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.keys.get("simkl").cloned().unwrap_or_default(), key_on(&s, "simkl"))
+                    (effective_key(&s, "simkl"), key_on(&s, "simkl"))
                 };
                 if !on {
                     ui.set_status("Simkl متوقف من زر تشغيله في الإعدادات".into());
@@ -2559,7 +3066,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "sync-simkl" => {
                 let (id, token, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.keys.get("simkl").cloned().unwrap_or_default(),
+                    (effective_key(&s, "simkl"),
                      s.keys.get("simkl_token").cloned().unwrap_or_default(),
                      key_on(&s, "simkl"))
                 };
@@ -2585,7 +3092,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             "sync-mdblist" => {
                 let (key, on) = {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.keys.get("mdblist").cloned().unwrap_or_default(), key_on(&s, "mdblist"))
+                    (effective_key(&s, "mdblist"), key_on(&s, "mdblist"))
                 };
                 if !on {
                     ui.set_status("MDBList متوقف من زر تشغيله في الإعدادات".into());
@@ -2606,6 +3113,52 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     });
                 }
             }
+            "back" => {
+                // Visible back button (detail pages): logical parent page,
+                // never an exit. Settings subpages return to the hub (25),
+                // detail/source/player unwind 12 -> 11 -> 9 -> home (4).
+                let target = match ui.get_page() {
+                    12 => 11,
+                    11 => 9,
+                    14 => 13,
+                    15 | 16 | 17 | 18 | 21 | 26 | 27 | 28 | 29 | 30 => 25,
+                    2 | 3 => 1,
+                    _ => 4,
+                };
+                ui.set_page(target);
+                ui.set_status("".into());
+                match target {
+                    4 => refresh_home(&ui, &st),
+                    9 => refresh_selected(&ui, &st),
+                    13 => refresh_channels(&ui, &st),
+                    25 | 26 => refresh_simple(&ui, &st),
+                    _ => {}
+                }
+            }
+            "copy-diag" => {
+                let text = {
+                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let diag = build_diag(&s);
+                    s.diag = diag.clone();
+                    diag
+                };
+                refresh_simple(&ui, &st);
+                if platform::copy_text(&text) {
+                    toast(&ui, "نُسخ تقرير التشخيص وسبب آخر إغلاق");
+                } else {
+                    toast(&ui, "تعذّر النسخ على هذا الجهاز — يُستخدم زر المشاركة");
+                }
+            }
+            "share-diag" => {
+                let text = {
+                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let diag = build_diag(&s);
+                    s.diag = diag.clone();
+                    diag
+                };
+                refresh_simple(&ui, &st);
+                platform::share(&text);
+            }
             "bug-report" => {
                 platform::bug_report();
                 toast(&ui, "تُلتقط لقطة وتُفتح ورقة المشاركة");
@@ -2619,7 +3172,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 let weak2 = ui.as_weak();
                 std::thread::spawn(move || {
                     let t0 = Instant::now();
-                    let ok = net::check_stream("https://www.gstatic.com/generate_204");
+                    let ok = net::check_stream("https://www.gstatic.com/generate_204", &[]);
                     let ms = t0.elapsed().as_millis();
                     spawn_ui(weak2, move |ui| {
                         ui.set_busy(false);
@@ -2677,7 +3230,7 @@ fn toggle_library(ui: &AppWindow, st: &Shared, id: i32) {
     toast(ui, if added { "أُضيف إلى قائمتي" } else { "أُزيل من قائمتي" });
 }
 
-fn add_download(ui: &AppWindow, st: &Shared, url: String) {
+fn add_download(ui: &AppWindow, st: &Shared, url: String, headers: Vec<(String, String)>) {
     let low = url.to_lowercase();
     if low.contains(".m3u8") || low.contains(".mpd") {
         toast(ui, "هذا بث HLS/DASH لا يُنزَّل كملف — يُختار مصدر ملف مباشر");
@@ -2708,6 +3261,7 @@ fn add_download(ui: &AppWindow, st: &Shared, url: String) {
             total: 0,
             running: false,
             finished: false,
+            headers,
         });
         s.downloads.len() - 1
     };
