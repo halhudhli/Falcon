@@ -18,3 +18,8 @@ iptv-org (channel lists), ESPN public scoreboard, Deezer (chart/search and
 Bundled: Slint (GPL-3.0 / royalty-free / commercial tri-license), ureq,
 serde_json, flate2, image, jni — see Cargo.lock. Fonts: Noto Kufi Arabic and
 Noto Sans Arabic (SIL OFL 1.1).
+
+Bundled player: libmpv + FFmpeg via mpv-android-lib 0.1.1
+(io.github.aryan447:mpv-android-lib-android, Maven Central), GPL-3.0-or-later,
+with cacert.pem and subfont.ttf assets. Kotlin stdlib / coroutines / atomicfu
+(Apache-2.0) for its wrapper. The platform VideoView remains as fallback.
