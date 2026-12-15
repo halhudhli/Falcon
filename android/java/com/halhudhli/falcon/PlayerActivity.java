@@ -11,6 +11,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.MediaController;
 import android.widget.TextView;
@@ -131,6 +132,19 @@ public class PlayerActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+
+        Button cast = new Button(this);
+        cast.setText("بث Chromecast");
+        cast.setTextColor(Color.rgb(20, 16, 5));
+        cast.setBackgroundColor(Color.rgb(212, 175, 55));
+        FrameLayout.LayoutParams castParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        castParams.gravity = Gravity.TOP | Gravity.START;
+        castParams.setMargins(36, 36, 36, 36);
+        cast.setLayoutParams(castParams);
+        cast.setOnClickListener(v -> CastClient.pickAndCast(this, url, title));
+        root.addView(cast);
 
         if (audioOnly) {
             startAudio();
@@ -308,7 +322,7 @@ public class PlayerActivity extends Activity {
 
     private void startAudio() {
         TextView big = new TextView(this);
-        big.setText("🎵\n" + title);
+        big.setText(title);
         big.setTextColor(Color.rgb(244, 236, 216));
         big.setTextSize(30);
         big.setGravity(Gravity.CENTER);
