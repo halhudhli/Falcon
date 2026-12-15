@@ -103,6 +103,7 @@ struct State {
     real_catalogue: bool,
     channels: Vec<Channel>,
     country: String,
+    sport: String,
     matches: Vec<Match>,
     tracks: Vec<Track>,
     sources: Vec<Source>,
@@ -124,6 +125,7 @@ struct State {
     selected: i32,
     hero: i32,
     episode: u32,
+    season: u32,
     player_url: String,
     player_segments: String,
     player_title: String,
@@ -232,16 +234,8 @@ const TOGGLES: &[(&str, &str, &str, bool)] = &[
     ("key_mdblist", "تشغيل MDBList", "إيقافه يعطّل مزامنة MDBList حتى لو المفتاح موجود", true),
     ("key_youtube", "تشغيل يوتيوب", "بحث ورائج وتشغيل بلا إعلانات وبلا مفتاح؛ إيقافه يعطّل يوتيوب كله", true),
     ("live_health", "فحص صحة القنوات", "يُفحص البث تلقائيًا وتُخفى القنوات المعطلة", true),
-    ("epg", "دليل البرامج", "الآن والتالي من دليل XMLTV", true),
-    ("sports_live", "النتائج المباشرة", "تحديث نتائج الرياضة تلقائيًا", true),
-    ("music_bg", "الموسيقى بالخلفية", "يستمر التشغيل عند تصغير المشغّل", true),
-    ("taste", "لوحة ذوقي", "توصيات من المشاهدة على الجهاز", true),
-    ("kids_lock", "قفل ملف الأطفال", "رمز لخروج ملف الأطفال", true),
-    ("subtitles_ar", "ترجمة عربية افتراضية", "تُختار العربية أولًا عند توفرها", true),
-    ("autoplay_next", "تشغيل الحلقة التالية", "انتقال تلقائي عند انتهاء الحلقة", true),
     ("skip_intro", "تخطي المقدمات", "زر تخطي عند توفر بيانات المقدمة", true),
     ("downloads_resume", "استئناف التنزيلات", "إكمال التنزيل من حيث توقف", true),
-    ("hdr", "HDR عند التوفر", "يُفضَّل مصدر HDR في الترتيب", true),
 ];
 
 fn toggle_on(s: &State, key: &str) -> bool {
@@ -707,6 +701,7 @@ fn fetch_channels(st: &Shared, weak: slint::Weak<AppWindow>, country: &str) {
         "مصر" => "eg",
         "الكويت" => "kw",
         "قطر" => "qa",
+        "الكل" => "",
         _ => "sa",
     };
     {
@@ -813,7 +808,7 @@ fn fetch_music(st: &Shared, weak: slint::Weak<AppWindow>, query: Option<String>)
 }
 
 fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
-    let (addons, kind, imdb, ep, tmdb_key, tmdb_id) = {
+    let (addons, kind, imdb, ep, season, tmdb_key, tmdb_id) = {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
         let t = find_title(&s, s.selected);
         (
@@ -821,6 +816,7 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
             t.map(|t| t.kind.to_string()).unwrap_or_default(),
             t.map(|t| t.imdb.clone()).unwrap_or_default(),
             s.episode.max(1),
+            s.season.max(1),
             effective_key(&s, "tmdb"),
             t.map(|t| t.tmdb_id).unwrap_or(0),
         )
@@ -868,7 +864,7 @@ fn fetch_sources(st: &Shared, weak: slint::Weak<AppWindow>) {
             });
             return;
         }
-        let sources = net::addon_streams(&addons, &kind, &imdb, 1, ep);
+        let sources = net::addon_streams(&addons, &kind, &imdb, season, ep);
         let n = sources.len();
         st2.lock().unwrap_or_else(|e| e.into_inner()).sources = sources;
         bump(&st2, "sources");
@@ -1066,6 +1062,30 @@ mod platform {
         });
     }
 
+    pub fn request_media() {
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
+                let _ = env.call_static_method(&cls, "requestMediaPermission",
+                    "(Landroid/app/Activity;)V",
+                    &[jni::objects::JValue::Object(activity)]);
+            }
+        });
+    }
+
+    pub fn share(text: &str) {
+        let text = text.to_string();
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
+                if let Ok(jt) = env.new_string(&text) {
+                    let _ = env.call_static_method(&cls, "shareText",
+                        "(Landroid/app/Activity;Ljava/lang/String;)V",
+                        &[jni::objects::JValue::Object(activity),
+                          jni::objects::JValue::Object(&jt)]);
+                }
+            }
+        });
+    }
+
     pub fn bug_report() {
         with_env(|env, activity| {
             if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
@@ -1092,8 +1112,34 @@ mod platform {
     pub fn play_segments(_u: &str, _t: &str, _a: bool, _s: &str) {}
     pub fn open_url(_url: &str) {}
     pub fn player_control(_method: &str) {}
+    pub fn request_media() {
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
+                let _ = env.call_static_method(&cls, "requestMediaPermission",
+                    "(Landroid/app/Activity;)V",
+                    &[jni::objects::JValue::Object(activity)]);
+            }
+        });
+    }
+
+    pub fn share(text: &str) {
+        let text = text.to_string();
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/BugReport") {
+                if let Ok(jt) = env.new_string(&text) {
+                    let _ = env.call_static_method(&cls, "shareText",
+                        "(Landroid/app/Activity;Ljava/lang/String;)V",
+                        &[jni::objects::JValue::Object(activity),
+                          jni::objects::JValue::Object(&jt)]);
+                }
+            }
+        });
+    }
+
     pub fn bug_report() {}
     pub fn cast(_url: &str, _title: &str) {}
+    pub fn share(_text: &str) {}
+    pub fn request_media() {}
 }
 
 fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: String, audio: bool) {
@@ -1114,13 +1160,27 @@ fn open_player(ui: &AppWindow, st: &Shared, url: String, title: String, sub: Str
     ui.set_page(12);
 }
 
+fn scan_files_async(st: &Shared, weak: slint::Weak<AppWindow>) {
+    platform::request_media();
+    let st2 = st.clone();
+    std::thread::spawn(move || {
+        let n = scan_files(&st2);
+        let st3 = st2.clone();
+        spawn_ui(weak, move |ui| {
+            ui.set_busy(false);
+            refresh_simple(&ui, &st3);
+            ui.set_status(if n == 0 {
+                "لم تُوجد ملفات وسائط في المجلدات العامة — تُمنح صلاحية الوسائط عند طلب النظام، وتظهر تنزيلات Falcon هنا دائمًا.".into()
+            } else { format!("وُجد {n} ملف وسائط") }.into());
+        });
+    });
+}
+
 fn scan_files(st: &Shared) -> usize {
     let roots = [
         "/storage/emulated/0/Movies",
         "/storage/emulated/0/Download",
         "/storage/emulated/0/DCIM",
-        "/sdcard/Movies",
-        "/sdcard/Download",
     ];
     let exts = ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mp3", "flac", "m4a"];
     let mut found = Vec::new();
@@ -1148,6 +1208,8 @@ fn scan_files(st: &Shared) -> usize {
             break;
         }
     }
+    found.sort_by(|a, b| a.1.cmp(&b.1));
+    found.dedup_by(|a, b| a.1 == b.1);
     let n = found.len();
     st.lock().unwrap_or_else(|e| e.into_inner()).files = found;
     n
@@ -1172,6 +1234,7 @@ fn run_app() {
         hero: 2,
         selected: 2,
         episode: 1,
+        season: 1,
         started: Some(Instant::now()),
         ..Default::default()
     }));
@@ -1193,9 +1256,10 @@ fn run_app() {
         let s = st.lock().unwrap_or_else(|e| e.into_inner());
         ui.set_profiles(model(PROFILES.iter().map(|p| slint::SharedString::from(*p)).collect::<Vec<_>>()));
         ui.set_key_tmdb(s.keys.get("tmdb").cloned().unwrap_or_default().into());
-        ui.set_key_gemini(s.keys.get("gemini").cloned().unwrap_or_default().into());
-        ui.set_key_simkl(s.keys.get("simkl").cloned().unwrap_or_default().into());
-        ui.set_key_mdblist(s.keys.get("mdblist").cloned().unwrap_or_default().into());
+        // Injected keys are never shown in fields; blank means injected/manual none.
+        ui.set_key_gemini("".into());
+        ui.set_key_simkl("".into());
+        ui.set_key_mdblist("".into());
         ui.set_key_youtube(s.keys.get("youtube").cloned().unwrap_or_default().into());
         ui.set_epg_url(s.keys.get("epg").cloned().unwrap_or_default().into());
     }
@@ -1231,13 +1295,12 @@ fn run_app() {
             let Some(ui) = weak.upgrade() else { return };
             let page = ui.get_page();
             if page == 12 {
-                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
-                if s.player_playing {
-                    s.player_pos = (s.player_pos + 0.004).min(1.0);
-                    ui.set_player_progress(s.player_pos);
-                    let mins = (s.player_pos * 112.0) as i32;
-                    ui.set_player_time(format!("{mins} دقيقة من ١١٢ — موضع تقريبي، والتحكم الكامل في المشغّل").into());
-                }
+                let s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                ui.set_player_time(if s.player_playing {
+                    "يُشغَّل الآن — الموضع والتحكم الكامل في المشغّل بملء الشاشة".into()
+                } else {
+                    "يُفتح المشغّل الأصلي بملء الشاشة عند لمس التشغيل".into()
+                });
             }
             if page == 18 {
                 refresh_simple(&ui, &st2);
@@ -1281,11 +1344,8 @@ fn run_app() {
                     }
                 }
                 17 => {
-                    let n = scan_files(&st2);
-                    refresh_simple(&ui, &st2);
-                    if n == 0 {
-                        ui.set_status("لم تُوجد ملفات وسائط في المجلدات العامة — تُمنح صلاحية الوسائط من إعدادات النظام، وتظهر تنزيلات Falcon هنا دائمًا.".into());
-                    }
+                    ui.set_busy(true);
+                    scan_files_async(&st2, ui.as_weak());
                 }
                 21 | 19 | 20 | 18 | 25 => refresh_simple(&ui, &st2),
                 26 => {
@@ -1420,6 +1480,14 @@ fn run_app() {
             if key.as_str() == "live_health" {
                 refresh_channels(&ui, &st2);
             }
+            if key.as_str() == "key_tmdb" && !value {
+                let mut s = st2.lock().unwrap_or_else(|e| e.into_inner());
+                s.catalogue = data::sample_catalogue();
+                s.real_catalogue = false;
+                drop(s);
+                refresh_home(&ui, &st2);
+                ui.set_status("أُوقف TMDB — يُعرض الكتالوج التجريبي الموسوم".into());
+            }
         });
     }
 
@@ -1440,7 +1508,7 @@ fn run_app() {
                         {
                             let mut s = st3.lock().unwrap_or_else(|e| e.into_inner());
                             for t in &found {
-                                if !s.catalogue.iter().any(|x| x.id == t.id) {
+                                if !s.catalogue.iter().any(|x| x.tmdb_id == t.tmdb_id && x.kind == t.kind) {
                                     s.catalogue.push(t.clone());
                                 }
                             }
@@ -1783,10 +1851,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                     let s = st.lock().unwrap_or_else(|e| e.into_inner());
                     find_title(&s, s.selected).map(|t| t.name.clone()).unwrap_or_default()
                 };
-                platform::open_url(&format!(
-                    "https://www.google.com/search?q={}",
-                    name.replace(' ', "+")
-                ));
+                platform::share(&format!("Falcon — {name}"));
             }
             "trailer" => {
                 let (name, _key, on) = {
@@ -1936,23 +2001,51 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 platform::player_control(if playing { "resumePlayback" } else { "pausePlayback" });
             }
             "seek-back" | "seek-fwd" => {
-                let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-                s.player_pos = (s.player_pos + if cmd == "seek-fwd" { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
-                ui.set_player_progress(s.player_pos);
-                drop(s);
-                toast(&ui, "التقديم الدقيق من شريط المشغّل بملء الشاشة");
+                platform::player_control(if cmd == "seek-fwd" { "seekForward" } else { "seekBack" });
+                toast(&ui, if cmd == "seek-fwd" { "قُدّم ١٠ ثوانٍ" } else { "رُجع ١٠ ثوانٍ" });
             }
-            "subtitles" => toast(&ui, "تُختار الترجمة من زر CC في المشغّل، والعربية افتراضية عند توفرها"),
-            "audio" => toast(&ui, "تُختار المسارات الصوتية من إعدادات المشغّل"),
-            "speed" => toast(&ui, "تُضبط السرعة من إعدادات المشغّل بملء الشاشة"),
-            "sleep" => toast(&ui, "ضُبط مؤقّت النوم على ٤٥ دقيقة — يُلغى من المشغّل"),
+            "subtitles" => {
+                platform::player_control("cycleSubtitle");
+                toast(&ui, "بُدّلت الترجمة في المشغّل");
+            }
+            "audio" => {
+                platform::player_control("cycleAudio");
+                toast(&ui, "بُدّل المسار الصوتي في المشغّل");
+            }
+            "speed" => {
+                platform::player_control("cycleSpeed");
+                toast(&ui, "بُدّلت سرعة التشغيل في المشغّل");
+            }
+            "sleep" => {
+                platform::player_control("cycleSleepTimer");
+                toast(&ui, "مؤقّت النوم: ٤٥ دقيقة، ولمسة أخرى تلغيه");
+            }
             "skip-intro" => {
                 let on = toggle_on(&st.lock().unwrap_or_else(|e| e.into_inner()), "skip_intro");
-                toast(&ui, if on { "تُخطيت المقدمة عند توفر بياناتها" } else { "تخطي المقدمات متوقف في الإعدادات" });
+                if on {
+                    platform::player_control("skipIntro");
+                    toast(&ui, "تُخطيت المقدمة");
+                } else {
+                    toast(&ui, "تخطي المقدمات متوقف في الإعدادات");
+                }
+            }
+            "season" => {
+                let n: u32 = arg.parse().unwrap_or(1);
+                st.lock().unwrap_or_else(|e| e.into_inner()).season = n.max(1);
+                toast(&ui, &format!("الموسم {n} — تُجلب مصادر حلقاته عند المشاهدة"));
             }
             "next-ep" => {
                 let next = {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let max_ep = find_title(&s, s.selected).map(|t| t.episodes.len() as u32).unwrap_or(0);
+                    if max_ep == 0 {
+                        toast(&ui, "لا حلقات لهذا العمل");
+                        return;
+                    }
+                    if s.episode >= max_ep {
+                        toast(&ui, "هذه آخر حلقة معروفة");
+                        return;
+                    }
                     s.episode += 1;
                     s.episode
                 };
@@ -2074,7 +2167,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
             }
             "sport" | "sports-refresh" => {
                 ui.set_busy(true);
-                fetch_sports(&st, ui.as_weak(), if arg.is_empty() { "كرة القدم" } else { &arg });
+                let league = if arg.is_empty() { let cur=st.lock().unwrap_or_else(|e|e.into_inner()).sport.clone(); if cur.is_empty(){"كرة القدم".to_string()}else{cur} } else { st.lock().unwrap_or_else(|e|e.into_inner()).sport=arg.clone(); arg.clone() };
+                fetch_sports(&st, ui.as_weak(), &league);
             }
             "music" => {
                 ui.set_busy(true);
@@ -2154,9 +2248,8 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 });
             }
             "scan-files" => {
-                let n = scan_files(&st);
-                refresh_simple(&ui, &st);
-                ui.set_status(format!("وُجد {n} ملف وسائط").into());
+                ui.set_busy(true);
+                scan_files_async(&st, ui.as_weak());
             }
             "dl-add" => {
                 let url = ui.get_dl_url().to_string();
@@ -2185,15 +2278,17 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                 {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.keys.insert("tmdb".into(), ui.get_key_tmdb().trim().into());
-                    s.keys.insert("gemini".into(), ui.get_key_gemini().trim().into());
-                    s.keys.insert("simkl".into(), ui.get_key_simkl().trim().into());
-                    s.keys.insert("mdblist".into(), ui.get_key_mdblist().trim().into());
+                    // Blank = keep injected/existing; never erase or persist injected values from fields.
+                    for (slot, val) in [("gemini", ui.get_key_gemini()), ("simkl", ui.get_key_simkl()), ("mdblist", ui.get_key_mdblist())] {
+                        let v = val.trim();
+                        if !v.is_empty() { s.keys.insert(slot.into(), v.into()); }
+                    }
                     s.keys.insert("youtube".into(), ui.get_key_youtube().trim().into());
                     s.keys.insert("epg".into(), ui.get_epg_url().trim().into());
                 }
                 persist(&st);
                 ui.set_busy(true);
-                ui.set_status("حُفظت المفاتيح على الجهاز وفُعّلت ميزاتها".into());
+                ui.set_status("حُفظت المفاتيح على الجهاز وستُتحقق عند أول استخدام".into());
                 fetch_tmdb(&st, ui.as_weak());
                 if effective_key(&st.lock().unwrap_or_else(|e| e.into_inner()), "tmdb").is_empty() {
                     ui.set_busy(false);
@@ -2331,7 +2426,7 @@ fn register_actions(ui: &AppWindow, st: &Shared) {
                         ui.set_status(match r {
                             Ok(v) => format!("أحدث إصدار منشور: {}",
                                 v["tag_name"].as_str().unwrap_or("غير معروف")).into(),
-                            Err(_) => "لا إصدارات منشورة بعد على GitHub — هذا الإصدار ١٫٠ هو الأحدث".into(),
+                            Err(e) => format!("تعذّر فحص التحديثات: {e}").into(),
                         });
                     });
                 });
@@ -2358,6 +2453,11 @@ fn toggle_library(ui: &AppWindow, st: &Shared, id: i32) {
 }
 
 fn add_download(ui: &AppWindow, st: &Shared, url: String) {
+    let low = url.to_lowercase();
+    if low.contains(".m3u8") || low.contains(".mpd") {
+        toast(ui, "هذا بث HLS/DASH لا يُنزَّل كملف — يُختار مصدر ملف مباشر");
+        return;
+    }
     let name = url
         .rsplit('/')
         .next()
