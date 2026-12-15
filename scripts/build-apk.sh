@@ -32,7 +32,8 @@ cargo build --release --target "$TARGET" --lib
 
 mkdir -p "$OUT/classes" "$OUT/dex"
 javac -source 17 -target 17 -cp "$PLATFORM/android.jar" \
-  -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java
+  -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java \
+  android/java/com/halhudhli/falcon/BugReport.java
 "$BT/d8" --release --min-api 26 --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 
 "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
