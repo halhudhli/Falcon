@@ -129,30 +129,30 @@ jobs:
             adb shell input tap 1504 660; sleep 1
             adb shell input tap 1056 836; sleep 4
             adb exec-out screencap -p > shots/04-home.png
-            adb shell input tap 2428 202; sleep 3
+            adb shell input tap 2428 710; sleep 3
             adb exec-out screencap -p > shots/05-movies.png
-            adb shell input tap 2428 530; sleep 5
+            adb shell input tap 2428 1170; sleep 5
             adb exec-out screencap -p > shots/06-live.png
-            adb shell input tap 2428 1350; sleep 3
+            adb shell input tap 2428 1302; sleep 3
             adb exec-out screencap -p > shots/07-settings.png
             # identities tour: settings banner -> picker -> apply all five
-            adb shell input tap 1140 372; sleep 3
+            adb shell input tap 1140 412; sleep 3
             adb exec-out screencap -p > shots/07b-identities.png
-            adb shell input tap 1140 732; sleep 2
+            adb shell input tap 1140 748; sleep 2
             adb exec-out screencap -p > shots/07c-identity-stoop.png
-            adb shell input tap 1140 1148; sleep 2
+            adb shell input tap 1140 1164; sleep 2
             adb exec-out screencap -p > shots/07d-identity-burqa.png
-            adb shell input tap 1140 964; sleep 2
+            adb shell input tap 1140 980; sleep 2
             adb exec-out screencap -p > shots/07e-identity-sky.png
-            adb shell input tap 1140 1196; sleep 2
+            adb shell input tap 1140 1212; sleep 2
             adb exec-out screencap -p > shots/07f-identity-strings.png
-            adb shell input tap 1140 1428; sleep 2
+            adb shell input tap 1140 1444; sleep 2
             adb exec-out screencap -p > shots/07g-identity-strings-applied.png
-            adb shell input tap 1140 500; sleep 2
+            adb shell input tap 1140 516; sleep 2
             adb exec-out screencap -p > shots/07h-identity-diwan.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; exit 1)
             adb logcat -d > shots/logcat.txt
-            for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat.txt || (echo "IDENTITY $i NOT APPLIED"; grep -i identity shots/logcat.txt; exit 1); done
+            for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat.txt || { echo "IDENTITY $i NOT APPLIED"; grep -i "identity active" shots/logcat.txt; exit 1; }; done
             echo "IDENTITIES_TOUR_OK"
             adb shell input swipe 1400 700 500 700 300; sleep 2
             adb exec-out screencap -p > shots/08-swipe.png
