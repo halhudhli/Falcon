@@ -887,7 +887,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     }
                 }
                 s.persist();
-                s.log(format!("keys saved: {}", s.keys.len()));
+                let n = s.keys.len();
+                s.log(format!("keys saved: {n}"));
             }
             ui.set_keys_state("حُفظت المفاتيح مشفّرة بمخزن مفاتيح الجهاز".into());
             toast(&weak, "حُفظت المفاتيح");
@@ -939,7 +940,8 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         if let Some(cached) = store::cache_read("home") {
             s.rows = rows_from_json(&cached);
             s.index_titles();
-            s.log(format!("cached home rows: {}", s.rows.len()));
+            let n = s.rows.len();
+            s.log(format!("cached home rows: {n}"));
         }
         if let Some(exit) = bridge::last_exit() {
             if let Some((kind, text)) = exit.split_once('\n') {
