@@ -25,6 +25,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: falcon-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: falcon-cargo-
+
       - name: Install Rust Android targets
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
