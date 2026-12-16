@@ -119,34 +119,34 @@ jobs:
             adb exec-out screencap -p > shots/01-login.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
             # guest entry (honest empty home, no demo data)
-            adb shell input tap 1438 1050; sleep 5
+            adb shell input tap 1596 1332; sleep 5
             adb exec-out screencap -p > shots/02-guest-home.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED ON GUEST ENTRY"; exit 1)
             # nav rail: movies, live, settings, diagnostics via settings
-            adb shell input tap 2508 275; sleep 3
+            adb shell input tap 2456 590; sleep 3
             adb exec-out screencap -p > shots/03-movies.png
-            adb shell input tap 2508 497; sleep 6
+            adb shell input tap 2456 1094; sleep 6
             adb exec-out screencap -p > shots/04-live.png
-            adb shell input tap 2508 571; sleep 3
+            adb shell input tap 2456 1262; sleep 3
             adb exec-out screencap -p > shots/05-settings.png
             # identity tour: apply all five from the settings preview
-            # cards (fixed 440x190 row; centres follow each identity's
-            # own navigation placement), then return to identity 0
-            adb shell input tap 1734 253; sleep 3
+            # cards (device px = logical x2; centres follow each
+            # identity's own navigation placement), back to identity 0
+            adb shell input tap 1614 506; sleep 3
             adb exec-out screencap -p > shots/05b-identity-1.png
-            adb shell input tap 1384 337; sleep 3
+            adb shell input tap 1280 674; sleep 3
             adb exec-out screencap -p > shots/05c-identity-2.png
-            adb shell input tap 930 253; sleep 3
+            adb shell input tap 946 506; sleep 3
             adb exec-out screencap -p > shots/05d-identity-3.png
-            adb shell input tap 476 253; sleep 3
+            adb shell input tap 322 506; sleep 3
             adb exec-out screencap -p > shots/05e-identity-4.png
-            adb shell input tap 2292 253; sleep 3
+            adb shell input tap 2259 506; sleep 3
             adb exec-out screencap -p > shots/05f-identity-0.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat-identities.txt
             for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
             echo "IDENTITIES_GATE_OK"
-            adb shell input tap 2508 127; sleep 3
+            adb shell input tap 2456 254; sleep 3
             adb exec-out screencap -p > shots/06-home.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING NAVIGATION"; adb logcat -d > shots/logcat.txt; exit 1)
             # player gate: safe path, headers, subtitles, fd monitor
