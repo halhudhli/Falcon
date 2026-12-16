@@ -1,13 +1,20 @@
-//! Simkl + MDBList sync (read side). Credentials are entered inside the
-//! app only and stored Keystore-encrypted with the other keys; nothing
-//! is baked in. No key / no link => an honest state line, never fake
-//! counts. Simkl links with the PIN flow (client_id from the app, code
-//! approved at simkl.com/pin); the access token is kept as the
-//! `simkl_token` key. MDBList uses its API key directly.
+//! Simkl + MDBList sync (read + write-back). Credentials are entered
+//! inside the app only and stored Keystore-encrypted with the other
+//! keys; nothing is baked in. No key / no link => an honest state
+//! line, never fake counts. Simkl links with the PIN flow (client_id
+//! from the app, code approved at simkl.com/pin); the access token is
+//! kept as the `simkl_token` key. MDBList uses its API key directly.
+//!
+//! Write-back shapes are the documented ones only (checked
+//! 2026-12-16): Simkl `POST /sync/add-to-list` (per-item `to`),
+//! `POST /sync/history`, `POST /sync/history/remove` (api.simkl.org);
+//! MDBList `POST /watchlist/items/{add,remove}` (direct `imdb`/`tmdb`
+//! fields), `POST /sync/watched`, `POST /scrobble/start`
+//! (official apiary blueprint, linaspurinis/api.mdblist.com).
 
 use super::{agent_status, enc, error_message};
 use crate::data::Title;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 #[derive(Clone, Debug, Default)]
 pub struct TrackerSync {
@@ -306,6 +313,294 @@ fn parse_mdblist(lists: &Value, watch: &Value) -> TrackerSync {
     out
 }
 
+// ---------------- Write-back ----------------
+
+/// One user action mirrored to the trackers. Only actions the app
+/// actually has: library add/remove, playback start, mark watched,
+/// playback completion. No rating action exists in the UI, so no
+/// rating write is invented here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackerWrite {
+    /// Added to «مكتبتي» => Simkl plantowatch / MDBList watchlist.
+    Plan,
+    /// Removed from «مكتبتي» => Simkl history/remove (canonical
+    /// un-track) / MDBList watchlist remove.
+    Remove,
+    /// Playback started. Series/anime => Simkl watching; MDBList
+    /// scrobble/start (movie too). A movie is never sent to Simkl
+    /// watching: the server rewrites that to completed.
+    Watching,
+    /// Whole title marked watched (movie, or whole show).
+    WatchedTitle,
+    /// One episode finished (playback completion).
+    WatchedEpisode { season: i64, episode: i64 },
+}
+
+impl TrackerWrite {
+    pub fn label(self) -> &'static str {
+        match self {
+            TrackerWrite::Plan => "إضافة للمكتبة",
+            TrackerWrite::Remove => "إزالة من المكتبة",
+            TrackerWrite::Watching => "بدء تشغيل",
+            TrackerWrite::WatchedTitle => "وسم مشاهَد",
+            TrackerWrite::WatchedEpisode { .. } => "إكمال حلقة",
+        }
+    }
+}
+
+/// External ids a title actually carries: imdb (`tt…` id), tmdb
+/// (`tmdb_id` field or `tmdb:N` id), simkl (`simkl:N` id). Empty map
+/// => the write cannot be addressed and fails honestly.
+fn title_ids(t: &Title) -> Map<String, Value> {
+    let mut ids = Map::new();
+    if t.id.starts_with("tt") {
+        ids.insert("imdb".into(), json!(t.id));
+    }
+    let tmdb = if t.tmdb_id > 0 {
+        t.tmdb_id
+    } else {
+        t.id.strip_prefix("tmdb:")
+            .and_then(|n| n.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
+    if tmdb > 0 {
+        ids.insert("tmdb".into(), json!(tmdb));
+    }
+    if let Some(n) = t
+        .id
+        .strip_prefix("simkl:")
+        .and_then(|n| n.parse::<i64>().ok())
+    {
+        ids.insert("simkl".into(), json!(n));
+    }
+    ids
+}
+
+fn bucket(t: &Title) -> &'static str {
+    match t.typ.as_str() {
+        "movie" => "movies",
+        "anime" => "anime",
+        _ => "shows",
+    }
+}
+
+fn post(url: &str, bearer: &str, body: &Value) -> Result<Value, String> {
+    let mut req = agent_status().post(url);
+    if !bearer.is_empty() {
+        req = req.header("Authorization", format!("Bearer {bearer}"));
+    }
+    let mut r = req.send_json(body).map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let text = r
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| format!("رد غير مفهوم ({status})"))?;
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if status >= 400 {
+        return Err(format!("{status}: {}", error_message(&v, "رُفض الطلب")));
+    }
+    Ok(v)
+}
+
+/// Simkl answers 201 with `added`/`not_found` per type even on
+/// partial failure; a non-empty not_found is a real failure here
+/// (one item per call).
+fn simkl_check(v: &Value) -> Result<(), String> {
+    for key in ["movies", "shows", "anime", "episodes"] {
+        if v["not_found"][key]
+            .as_array()
+            .map(|a| !a.is_empty())
+            .unwrap_or(false)
+        {
+            return Err("لم يعرف Simkl هذا العمل بمعرّفاته".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn simkl_body(t: &Title, action: TrackerWrite) -> Result<(&'static str, Value), String> {
+    let ids = title_ids(t);
+    if ids.is_empty() {
+        return Err("لا معرّف IMDb/TMDB/Simkl لهذا العمل".to_string());
+    }
+    let b = bucket(t);
+    let mut item = Map::new();
+    item.insert("ids".into(), Value::Object(ids));
+    if !t.name.is_empty() {
+        item.insert("title".into(), json!(t.name));
+    }
+    if let Ok(y) = t.year.parse::<i64>() {
+        if y > 0 {
+            item.insert("year".into(), json!(y));
+        }
+    }
+    let path = match action {
+        TrackerWrite::Plan => {
+            item.insert("to".into(), json!("plantowatch"));
+            "sync/add-to-list"
+        }
+        TrackerWrite::Watching => {
+            if b == "movies" {
+                return Err("الفيلم لا يُرسل «قيد المشاهدة» إلى Simkl حتى لا يُختم مكتملًا".into());
+            }
+            item.insert("to".into(), json!("watching"));
+            "sync/add-to-list"
+        }
+        TrackerWrite::Remove => "sync/history/remove",
+        TrackerWrite::WatchedTitle => "sync/history",
+        TrackerWrite::WatchedEpisode { season, episode } => {
+            item.insert(
+                "seasons".into(),
+                json!([{ "number": season, "episodes": [{ "number": episode }] }]),
+            );
+            "sync/history"
+        }
+    };
+    let mut body = Map::new();
+    body.insert(b.into(), json!([Value::Object(item)]));
+    Ok((path, Value::Object(body)))
+}
+
+pub fn simkl_write(
+    client_id: &str,
+    token: &str,
+    t: &Title,
+    action: TrackerWrite,
+) -> Result<(), String> {
+    let (path, body) = simkl_body(t, action)?;
+    let v = post(
+        &format!("{SIMKL}/{path}?{}", simkl_q(client_id)),
+        token,
+        &body,
+    )?;
+    simkl_check(&v)
+}
+
+/// MDBList watchlist bodies carry direct `imdb`/`tmdb` fields (not a
+/// nested ids object); sync/scrobble bodies carry nested `ids`
+/// without the simkl slot.
+fn mdb_ids(t: &Title) -> Map<String, Value> {
+    let mut ids = title_ids(t);
+    ids.remove("simkl");
+    ids
+}
+
+fn mdb_body(
+    t: &Title,
+    action: TrackerWrite,
+    episode: Option<(i64, i64)>,
+    progress_pct: f64,
+) -> Result<(&'static str, Value), String> {
+    let ids = mdb_ids(t);
+    if ids.is_empty() {
+        return Err("لا معرّف IMDb/TMDB لهذا العمل".to_string());
+    }
+    let b = if t.typ == "movie" { "movies" } else { "shows" };
+    match action {
+        TrackerWrite::Plan | TrackerWrite::Remove => {
+            let mut body = Map::new();
+            body.insert(b.into(), json!([Value::Object(ids)]));
+            Ok((
+                if action == TrackerWrite::Plan {
+                    "watchlist/items/add"
+                } else {
+                    "watchlist/items/remove"
+                },
+                Value::Object(body),
+            ))
+        }
+        TrackerWrite::Watching => {
+            let pct = progress_pct.clamp(0.0, 99.0);
+            if t.typ == "movie" {
+                Ok((
+                    "scrobble/start",
+                    json!({ "movie": { "ids": ids }, "progress": pct,
+                            "app_version": env!("CARGO_PKG_VERSION") }),
+                ))
+            } else {
+                let Some((season, ep)) = episode else {
+                    return Err("لا رقم حلقة معروف لبدء تتبّع MDBList".to_string());
+                };
+                Ok((
+                    "scrobble/start",
+                    json!({ "show": { "ids": ids,
+                                      "season": { "number": season,
+                                                  "episode": { "number": ep } } },
+                            "progress": pct,
+                            "app_version": env!("CARGO_PKG_VERSION") }),
+                ))
+            }
+        }
+        TrackerWrite::WatchedTitle | TrackerWrite::WatchedEpisode { .. } => {
+            let mut item = Map::new();
+            item.insert("ids".into(), Value::Object(ids));
+            if let TrackerWrite::WatchedEpisode { season, episode } = action {
+                item.insert(
+                    "seasons".into(),
+                    json!([{ "number": season, "episodes": [{ "number": episode }] }]),
+                );
+            }
+            let mut body = Map::new();
+            body.insert(b.into(), json!([Value::Object(item)]));
+            Ok(("sync/watched", Value::Object(body)))
+        }
+    }
+}
+
+/// MDBList counts: watchlist answers added/existing/not_found,
+/// sync/watched answers updated{...}. All-zero means nothing landed.
+fn mdb_check(action: TrackerWrite, v: &Value) -> Result<(), String> {
+    let count = |obj: &Value| -> i64 {
+        ["movies", "shows", "seasons", "episodes"]
+            .iter()
+            .map(|k| obj[*k].as_i64().unwrap_or(0))
+            .sum()
+    };
+    match action {
+        TrackerWrite::Plan | TrackerWrite::Remove => {
+            if count(&v["not_found"]) > 0 {
+                return Err("لم يعرف MDBList هذا العمل بمعرّفاته".to_string());
+            }
+            if count(&v["added"]) + count(&v["existing"]) + count(&v["removed"]) == 0
+                && v.get("added").is_some()
+            {
+                return Err("لم يُسجَّل شيء في MDBList".to_string());
+            }
+            Ok(())
+        }
+        TrackerWrite::WatchedTitle | TrackerWrite::WatchedEpisode { .. } => {
+            if v.get("updated").is_some() && count(&v["updated"]) == 0 {
+                return Err("لم يُحدَّث شيء في سجل مشاهدة MDBList".to_string());
+            }
+            Ok(())
+        }
+        TrackerWrite::Watching => Ok(()),
+    }
+}
+
+pub fn mdblist_write(
+    key: &str,
+    t: &Title,
+    action: TrackerWrite,
+    episode: Option<(i64, i64)>,
+    progress_pct: f64,
+) -> Result<(), String> {
+    let (path, body) = mdb_body(t, action, episode, progress_pct)?;
+    let v = post(&format!("{MDB}/{path}?apikey={}", enc(key)), "", &body)?;
+    mdb_check(action, &v)
+}
+
+/// Parse `tt123:1:2` (or any `id:season:episode`) video ids.
+pub fn parse_episode(video_id: &str) -> Option<(i64, i64)> {
+    let mut parts = video_id.rsplit(':');
+    let ep: i64 = parts.next()?.parse().ok()?;
+    let season: i64 = parts.next()?.parse().ok()?;
+    if season < 0 || ep < 1 {
+        return None;
+    }
+    Some((season, ep))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +670,121 @@ mod tests {
         let s = parse_mdblist(&json!([]), &json!({"movies": [], "shows": []}));
         assert!(s.line.contains("0 قائمة"), "{}", s.line);
         assert!(s.titles.is_empty());
+    }
+
+    fn title(id: &str, typ: &str) -> Title {
+        Title {
+            id: id.into(),
+            typ: typ.into(),
+            name: "Work".into(),
+            year: "2024".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn simkl_write_bodies() {
+        let (path, body) = simkl_body(&title("tt111", "movie"), TrackerWrite::Plan).unwrap();
+        assert_eq!(path, "sync/add-to-list");
+        assert_eq!(body["movies"][0]["to"], "plantowatch");
+        assert_eq!(body["movies"][0]["ids"]["imdb"], "tt111");
+
+        let (path, body) = simkl_body(&title("tt222", "series"), TrackerWrite::Watching).unwrap();
+        assert_eq!(path, "sync/add-to-list");
+        assert_eq!(body["shows"][0]["to"], "watching");
+
+        // a movie must never go to Simkl as watching (server would
+        // rewrite it to completed)
+        assert!(simkl_body(&title("tt111", "movie"), TrackerWrite::Watching).is_err());
+
+        let (path, body) = simkl_body(
+            &title("tt222", "series"),
+            TrackerWrite::WatchedEpisode { season: 2, episode: 5 },
+        )
+        .unwrap();
+        assert_eq!(path, "sync/history");
+        assert_eq!(body["shows"][0]["seasons"][0]["number"], 2);
+        assert_eq!(body["shows"][0]["seasons"][0]["episodes"][0]["number"], 5);
+
+        let (path, _) = simkl_body(&title("tmdb:42", "movie"), TrackerWrite::Remove).unwrap();
+        assert_eq!(path, "sync/history/remove");
+
+        // no addressable id => honest error, no request built
+        assert!(simkl_body(&title("local-1", "movie"), TrackerWrite::Plan).is_err());
+        assert!(simkl_check(&json!({"added": {"movies": [{}]}, "not_found": {"movies": []}})).is_ok());
+        assert!(simkl_check(&json!({"added": {}, "not_found": {"shows": [{}]}})).is_err());
+    }
+
+    #[test]
+    fn mdblist_write_bodies() {
+        // watchlist: direct imdb/tmdb fields, no nested ids
+        let mut t = title("tt111", "movie");
+        t.tmdb_id = 42;
+        let (path, body) = mdb_body(&t, TrackerWrite::Plan, None, 0.0).unwrap();
+        assert_eq!(path, "watchlist/items/add");
+        assert_eq!(body["movies"][0]["imdb"], "tt111");
+        assert_eq!(body["movies"][0]["tmdb"], 42);
+        assert!(body["movies"][0].get("ids").is_none());
+
+        let (path, _) = mdb_body(&t, TrackerWrite::Remove, None, 0.0).unwrap();
+        assert_eq!(path, "watchlist/items/remove");
+
+        // watched episode: nested ids + seasons/episodes
+        let (path, body) = mdb_body(
+            &title("tt222", "series"),
+            TrackerWrite::WatchedEpisode { season: 1, episode: 3 },
+            None,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(path, "sync/watched");
+        assert_eq!(body["shows"][0]["ids"]["imdb"], "tt222");
+        assert_eq!(body["shows"][0]["seasons"][0]["episodes"][0]["number"], 3);
+
+        // scrobble start: movie shape and episode shape
+        let (path, body) = mdb_body(&t, TrackerWrite::Watching, None, 12.5).unwrap();
+        assert_eq!(path, "scrobble/start");
+        assert_eq!(body["movie"]["ids"]["imdb"], "tt111");
+        assert_eq!(body["progress"], 12.5);
+        let (_, body) = mdb_body(
+            &title("tt222", "anime"),
+            TrackerWrite::Watching,
+            Some((1, 7)),
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(body["show"]["season"]["episode"]["number"], 7);
+        // series scrobble without an episode number is not guessed
+        assert!(mdb_body(&title("tt222", "series"), TrackerWrite::Watching, None, 0.0).is_err());
+        assert!(mdb_body(&title("simkl:9", "movie"), TrackerWrite::Plan, None, 0.0).is_err());
+
+        assert!(mdb_check(
+            TrackerWrite::Plan,
+            &json!({"added": {"movies": 1}, "existing": {}, "not_found": {}})
+        )
+        .is_ok());
+        assert!(mdb_check(
+            TrackerWrite::Plan,
+            &json!({"added": {}, "existing": {}, "not_found": {"movies": 1}})
+        )
+        .is_err());
+        assert!(mdb_check(
+            TrackerWrite::WatchedTitle,
+            &json!({"updated": {"movies": 1}})
+        )
+        .is_ok());
+        assert!(mdb_check(
+            TrackerWrite::WatchedTitle,
+            &json!({"updated": {"movies": 0, "episodes": 0}})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn episode_id_parse() {
+        assert_eq!(parse_episode("tt123:1:2"), Some((1, 2)));
+        assert_eq!(parse_episode("tt123"), None);
+        assert_eq!(parse_episode("tt123:0:1"), Some((0, 1)));
+        assert_eq!(parse_episode(""), None);
     }
 }
