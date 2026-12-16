@@ -38,7 +38,7 @@ export component GoldButton inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
     height: 56px;
-    border-radius: 14px;
+    border-radius: Theme.btn-radius;
     background: enabled ? Theme.gold : Theme.surface-2;
     animate background { duration: Theme.fast; }
     Text {
@@ -60,8 +60,8 @@ export component GhostButton inherits Rectangle {
     in property <string> text;
     callback clicked();
     height: 52px;
-    border-radius: 14px;
-    background: #141822cc;
+    border-radius: Theme.btn-radius;
+    background: Theme.surface.with-alpha(0.8);
     border-width: 1px;
     border-color: Theme.line;
     Text {
@@ -79,8 +79,8 @@ export component Chip inherits Rectangle {
     in property <string> text;
     height: 34px;
     width: label.preferred-width + 28px;
-    border-radius: 17px;
-    background: #0d1017b8;
+    border-radius: Theme.identity == 1 ? 2px : 17px;
+    background: Theme.agate-2.with-alpha(0.72);
     border-width: 1px;
     border-color: Theme.line;
     label := Text {
@@ -90,6 +90,62 @@ export component Chip inherits Rectangle {
         font-size: 15px;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+}
+
+// Identity ornament, drawn never emoji: قصّة منقار ديوان / شفرة
+// انقضاض / شقّ عين برقع / قرص سماء / عقدة خيط. `kind` defaults to
+// the active identity; preview cards pass their own kind + colour.
+export component IdentityMark inherits Rectangle {
+    in property <length> size: 36px;
+    in property <int> kind: Theme.identity;
+    in property <color> mark-color: Theme.gold;
+    width: size;
+    height: size;
+    background: transparent;
+    if kind == 0: Path {
+        width: parent.width;
+        height: parent.height;
+        fill: root.mark-color;
+        commands: "M 36 2 L 8 18 L 36 34 L 26 18 Z";
+    }
+    if kind == 1: Path {
+        width: parent.width;
+        height: parent.height;
+        fill: root.mark-color;
+        commands: "M 2 34 L 34 2 L 26 34 Z";
+    }
+    if kind == 2: Rectangle {
+        x: parent.width * 0.06;
+        y: parent.height * 0.4;
+        width: parent.width * 0.88;
+        height: parent.height * 0.2;
+        border-radius: parent.height * 0.1;
+        background: root.mark-color;
+    }
+    if kind == 3: Rectangle {
+        x: parent.width * 0.18;
+        y: parent.height * 0.18;
+        width: parent.width * 0.64;
+        height: parent.height * 0.64;
+        border-radius: parent.width * 0.32;
+        background: root.mark-color;
+    }
+    if kind == 4: Rectangle {
+        x: parent.width * 0.46;
+        width: parent.width * 0.08;
+        height: parent.height;
+        background: root.mark-color.with-alpha(0.55);
+    }
+    if kind == 4: Rectangle {
+        x: parent.width * 0.3;
+        y: parent.height * 0.3;
+        width: parent.width * 0.4;
+        height: parent.height * 0.4;
+        border-radius: parent.width * 0.2;
+        background: root.mark-color;
+        border-width: 2px;
+        border-color: Theme.agate;
     }
 }
 
@@ -117,8 +173,10 @@ export component CardView inherits Rectangle {
         y: 0;
         width: parent.width;
         height: 252px;
-        border-radius: 16px;
+        border-radius: Theme.card-radius;
         background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
         clip: true;
         Image {
             width: parent.width;
@@ -133,6 +191,12 @@ export component CardView inherits Rectangle {
             width: parent.width * card.progress;
             height: 5px;
             background: Theme.gold;
+        }
+        // identity ornament on every card corner
+        IdentityMark {
+            x: parent.width - 46px;
+            y: 10px;
+            size: 36px;
         }
     }
     Text {
@@ -160,6 +224,7 @@ export component CardView inherits Rectangle {
     }
     TouchArea { clicked => { root.clicked(); } }
 }
+
 
 export component SectionTitle inherits Text {
     color: Theme.ivory;
