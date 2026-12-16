@@ -66,6 +66,13 @@ pub struct State {
     /// Dedup guards: last play-start / completion already mirrored.
     pub tracker_last_play: String,
     pub tracker_last_completion: String,
+    /// Last title-extras summary (collection/facts/providers counts)
+    /// and taste-board summary, for diagnostics.
+    pub extras_line: String,
+    pub taste_line: String,
+    /// Library titles already attempted for TMDB taste enrichment,
+    /// so a failure is not refetched on every library visit.
+    pub taste_attempted: std::collections::HashSet<String>,
     pub current_people: Vec<PersonRef>,
     pub current_companies: Vec<CompanyRef>,
     pub entity: Option<EntityPage>,
@@ -123,6 +130,9 @@ impl State {
             tracker_write_last: String::new(),
             tracker_last_play: String::new(),
             tracker_last_completion: String::new(),
+            extras_line: String::new(),
+            taste_line: String::new(),
+            taste_attempted: std::collections::HashSet::new(),
             current_people: Vec::new(),
             current_companies: Vec::new(),
             entity: None,
