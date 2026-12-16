@@ -1,7 +1,8 @@
 import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+export { Theme } from "theme.slint";
 import { Str } from "strings.slint";
-import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle } from "components.slint";
+import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle, IdentityMark } from "components.slint";
 
 export struct Episode { id: string, label: string, meta: string }
 export struct SourceRow { label: string, detail: string }
@@ -59,7 +60,7 @@ component UpcomingSection inherits VerticalLayout {
     }
     if root.items.length == 0: Rectangle {
         height: 92px;
-        border-radius: 16px;
+        border-radius: Theme.panel-radius;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;
@@ -83,7 +84,7 @@ component UpcomingSection inherits VerticalLayout {
             y: 4px;
             width: 340px;
             height: 152px;
-            border-radius: 16px;
+            border-radius: Theme.panel-radius;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.line;
@@ -121,7 +122,7 @@ component UpcomingSection inherits VerticalLayout {
                 }
                 Rectangle {
                     width: 84px;
-                    border-radius: 12px;
+                    border-radius: Theme.card-radius;
                     background: Theme.surface-2;
                     clip: true;
                     Image {
@@ -161,6 +162,209 @@ component PosterRow inherits VerticalLayout {
             clicked => { root.open(card.id, card.typ); }
         }
     }
+}
+
+
+// One navigation destination; its active ornament is the identity's:
+// beak notch ديوان / blade انقضاض / eye slit برقع / sky disc سماء /
+// thread knot خيوط. Geometry in rail mode matches stage A exactly.
+component NavItem inherits Rectangle {
+    in property <int> p;
+    in property <string> label;
+    in property <int> current;
+    in property <bool> horizontal: false;
+    callback clicked();
+    property <bool> active: current == p
+        || (p == 7 && (current == 9 || current == 10 || current == 13))
+        || (p == 1 && current == 11);
+    height: horizontal ? 64px : 74px;
+    horizontal-stretch: horizontal ? 1 : 0;
+    background: transparent;
+    if Theme.identity == 3 && root.current == root.p: Rectangle {
+        x: (parent.width - 52px) / 2;
+        y: (parent.height - 52px) / 2;
+        width: 52px;
+        height: 52px;
+        border-radius: 26px;
+        background: Theme.gold.with-alpha(0.22);
+        border-width: 1px;
+        border-color: Theme.gold;
+    }
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 8px;
+        y: 4px;
+        border-radius: Theme.identity == 1 ? 2px
+            : Theme.identity == 3 ? 24px : Theme.panel-radius;
+        background: root.active ? Theme.gold.with-alpha(0.15) : transparent;
+        border-width: root.current == root.p ? 1px : 0px;
+        border-color: Theme.gold;
+        animate background { duration: Theme.fast; }
+    }
+    if Theme.identity == 0 && root.current == root.p: Path {
+        x: parent.width - 16px;
+        y: parent.height / 2 - 9px;
+        width: 14px;
+        height: 18px;
+        fill: Theme.gold;
+        commands: "M 14 0 L 0 9 L 14 18 Z";
+    }
+    if Theme.identity == 1 && root.current == root.p: Path {
+        x: parent.width / 2 - 30px;
+        y: parent.height - 15px;
+        width: 60px;
+        height: 11px;
+        fill: Theme.gold;
+        commands: "M 0 11 L 60 0 L 50 11 Z";
+    }
+    if Theme.identity == 2 && root.current == root.p: Rectangle {
+        x: parent.width / 2 - 24px;
+        y: parent.height - 17px;
+        width: 48px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.gold;
+    }
+    if Theme.identity == 4 && root.current == root.p: Rectangle {
+        x: 0px;
+        y: parent.height / 2 - 8px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.gold;
+        border-width: 2px;
+        border-color: Theme.agate;
+    }
+    Text {
+        text: root.label;
+        color: root.current == root.p ? Theme.gold-soft : Theme.ivory;
+        font-family: Theme.body-font;
+        font-size: 17px;
+        font-weight: root.current == root.p ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Preview card for one identity: its own colours, fonts, corner
+// geometry, navigation mock and ornament, so the choice is seen
+// before it is applied. Fixed 440x190 keeps the row deterministic.
+component IdentityCard inherits Rectangle {
+    in property <int> idx;
+    in property <string> name;
+    in property <string> desc;
+    in property <string> fonts;
+    in property <color> bg;
+    in property <color> surf;
+    in property <color> accent;
+    in property <color> ink;
+    in property <color> dim;
+    in property <string> display;
+    in property <string> body;
+    in property <length> rad;
+    callback clicked();
+    property <bool> selected: Theme.identity == idx;
+    width: 440px;
+    height: 190px;
+    border-radius: rad;
+    background: bg;
+    border-width: selected ? 3px : 1px;
+    border-color: selected ? accent : dim.with-alpha(0.55);
+    clip: true;
+    // navigation mock in the identity's own placement
+    if idx == 0: Rectangle {
+        x: parent.width - 30px; width: 30px; height: parent.height;
+        background: root.accent.with-alpha(0.35);
+    }
+    if idx == 1: Rectangle {
+        width: parent.width; height: 24px;
+        background: root.accent.with-alpha(0.35);
+    }
+    if idx == 2: Rectangle {
+        width: 30px; height: parent.height;
+        background: root.accent.with-alpha(0.35);
+    }
+    if idx == 3: Rectangle {
+        y: parent.height - 24px; width: parent.width; height: 24px;
+        background: root.accent.with-alpha(0.35);
+    }
+    if idx == 4: Rectangle {
+        x: 12px; width: 3px; height: parent.height;
+        background: root.accent.with-alpha(0.6);
+    }
+    if idx == 4: Rectangle {
+        x: 6px; y: 34px; width: 15px; height: 15px;
+        border-radius: 7.5px; background: root.accent;
+    }
+    if idx == 4: Rectangle {
+        x: 6px; y: 96px; width: 15px; height: 15px;
+        border-radius: 7.5px; background: root.accent.with-alpha(0.5);
+    }
+    // hero + poster mocks
+    Rectangle {
+        x: 52px; y: 36px; width: 250px; height: 44px;
+        border-radius: root.rad;
+        background: root.surf;
+        border-width: 1px;
+        border-color: root.dim.with-alpha(0.5);
+    }
+    Rectangle {
+        x: 316px; y: 36px; width: 34px; height: 44px;
+        border-radius: root.rad;
+        background: root.surf;
+        border-width: 1px;
+        border-color: root.dim.with-alpha(0.5);
+    }
+    IdentityMark {
+        x: 60px; y: 40px; size: 36px;
+        kind: root.idx;
+        mark-color: root.accent;
+    }
+    Text {
+        x: 20px; y: 88px; width: parent.width - 40px;
+        text: root.name;
+        color: root.ink;
+        font-family: root.display;
+        font-size: 27px;
+        font-weight: 700;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        x: 20px; y: 126px; width: parent.width - 40px;
+        text: root.desc;
+        color: root.dim;
+        font-family: root.body;
+        font-size: 15px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        x: 20px; y: 152px; width: parent.width - 40px;
+        text: root.fonts;
+        color: root.dim;
+        font-family: root.body;
+        font-size: 13px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    if root.selected: Rectangle {
+        x: 14px; y: 12px; width: 92px; height: 30px;
+        border-radius: root.rad;
+        background: root.accent;
+        Text {
+            text: Str.identity-active;
+            color: root.bg;
+            font-family: root.body;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
 }
 
 export component AppWindow inherits Window {
@@ -288,13 +492,22 @@ export component AppWindow inherits Window {
     callback yt-play(int);
     callback play-music(int);
     callback set-yt-enabled(bool);
+    callback set-identity(int);
     callback back();
+
+    // content area beside/above/below the identity's navigation
+    property <length> content-x: Theme.nav-mode == 2 ? 104px : 0px;
+    property <length> content-y: Theme.nav-mode == 1 ? 84px : 0px;
+    property <length> content-w: (Theme.nav-mode == 0 || Theme.nav-mode == 2)
+        ? root.width - 104px : root.width;
+    property <length> content-h: (Theme.nav-mode == 1 || Theme.nav-mode == 3)
+        ? root.height - 84px : root.height;
 
     // ---- living world background: falcon sky over every page ----
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: @linear-gradient(180deg, #0d1220 0%, #080a0e 55%, #05070a 100%);
+        background: @linear-gradient(180deg, Theme.agate-2 0%, Theme.agate 55%, Theme.agate 100%);
     }
     // moon / eye disc
     Rectangle {
@@ -303,9 +516,9 @@ export component AppWindow inherits Window {
         width: parent.height * 0.62;
         height: parent.height * 0.62;
         border-radius: parent.height * 0.31;
-        background: #e9cf7a14;
+        background: Theme.gold-soft.with-alpha(0.08);
         border-width: 1px;
-        border-color: #d4af3726;
+        border-color: Theme.gold.with-alpha(0.15);
     }
     Rectangle {
         x: parent.width * 0.72 + parent.height * 0.24;
@@ -313,7 +526,7 @@ export component AppWindow inherits Window {
         width: parent.height * 0.14;
         height: parent.height * 0.14;
         border-radius: parent.height * 0.07;
-        background: #d4af371f;
+        background: Theme.gold.with-alpha(0.12);
     }
 
     // ================= LOGIN =================
@@ -403,14 +616,28 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ================= NAV RAIL (right, RTL) =================
-    if page >= 1: Rectangle {
-        x: parent.width - 104px;
+    // ================= NAVIGATION (placement per identity) =================
+    // rail modes: ديوان يمين / برقع و خيوط يسار
+    if page >= 1 && (Theme.nav-mode == 0 || Theme.nav-mode == 2): Rectangle {
+        x: Theme.nav-mode == 2 ? 0px : parent.width - 104px;
         width: 104px;
         height: parent.height;
-        background: #0d1017d9;
+        background: Theme.agate-2.with-alpha(0.92);
         border-width: 1px;
         border-color: Theme.line;
+        // hanging cords of the burqa / the taut thread
+        if Theme.identity == 2: Rectangle {
+            x: 14px; width: 2px; height: parent.height;
+            background: Theme.gold.with-alpha(0.18);
+        }
+        if Theme.identity == 2: Rectangle {
+            x: 88px; width: 2px; height: parent.height;
+            background: Theme.gold.with-alpha(0.18);
+        }
+        if Theme.identity == 4: Rectangle {
+            x: 7px; width: 2px; height: parent.height;
+            background: Theme.gold.with-alpha(0.5);
+        }
         VerticalLayout {
             padding-top: 28px;
             padding-bottom: 28px;
@@ -428,40 +655,11 @@ export component AppWindow inherits Window {
                 { p: 5, label: Str.library },
                 { p: 6, label: Str.live },
                 { p: 7, label: Str.settings },
-            ]: Rectangle {
-                height: 74px;
-                background: transparent;
-                Rectangle {
-                    x: 10px;
-                    width: parent.width - 20px;
-                    height: parent.height - 8px;
-                    y: 4px;
-                    border-radius: 18px;
-                    background: root.page == item.p || (item.p == 7 && (root.page == 9 || root.page == 10 || root.page == 13))
-                        || (item.p == 1 && root.page == 11)
-                        ? #d4af3726 : transparent;
-                    border-width: root.page == item.p ? 1px : 0px;
-                    border-color: Theme.gold;
-                    animate background { duration: Theme.fast; }
-                }
-                // beak notch on the active destination
-                if root.page == item.p: Path {
-                    x: parent.width - 16px;
-                    y: parent.height / 2 - 9px;
-                    width: 14px;
-                    height: 18px;
-                    fill: Theme.gold;
-                    commands: "M 14 0 L 0 9 L 14 18 Z";
-                }
-                Text {
-                    text: item.label;
-                    color: root.page == item.p ? Theme.gold-soft : Theme.ivory;
-                    font-size: 17px;
-                    font-weight: root.page == item.p ? 700 : 400;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea { clicked => { root.nav(item.p); } }
+            ]: NavItem {
+                p: item.p;
+                label: item.label;
+                current: root.page;
+                clicked => { root.nav(item.p); }
             }
             Rectangle { vertical-stretch: 1; }
             Text {
@@ -473,19 +671,64 @@ export component AppWindow inherits Window {
             }
         }
     }
+    // bar modes: شفرة انقضاض علوية / شريط سماء سفلي عائم
+    if page >= 1 && (Theme.nav-mode == 1 || Theme.nav-mode == 3): Rectangle {
+        x: Theme.nav-mode == 3 ? 28px : 0px;
+        y: Theme.nav-mode == 1 ? 0px : parent.height - 80px;
+        width: Theme.nav-mode == 3 ? parent.width - 56px : parent.width;
+        height: Theme.nav-mode == 3 ? 72px : 84px;
+        border-radius: Theme.nav-mode == 3 ? 36px : 0px;
+        background: Theme.agate-2.with-alpha(0.94);
+        border-width: 1px;
+        border-color: Theme.line;
+        if Theme.identity == 1: Path {
+            y: parent.height - 10px;
+            width: parent.width;
+            height: 10px;
+            fill: Theme.gold.with-alpha(0.55);
+            commands: "M 0 10 L 2560 0 L 2560 10 Z";
+        }
+        HorizontalLayout {
+            padding-left: 32px;
+            padding-right: 32px;
+            spacing: 8px;
+            alignment: center;
+            // RTL: settings leftmost, home rightmost
+            for item[i] in [
+                { p: 7, label: Str.settings },
+                { p: 6, label: Str.live },
+                { p: 5, label: Str.library },
+                { p: 4, label: Str.series },
+                { p: 3, label: Str.movies },
+                { p: 2, label: Str.discover },
+                { p: 1, label: Str.home },
+            ]: NavItem {
+                p: item.p;
+                label: item.label;
+                current: root.page;
+                horizontal: true;
+                clicked => { root.nav(item.p); }
+            }
+            VerticalLayout {
+                alignment: center;
+                EyeMark { size: 48px; }
+            }
+        }
+    }
 
     // ================= HOME =================
     if page == 1: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             spacing: 26px;
             padding-bottom: 40px;
 
             // hero: the work swallows the screen, title floats on it
             if root.has-hero: Rectangle {
-                height: 560px;
+                height: Theme.hero-h;
                 clip: true;
                 Image {
                     width: parent.width;
@@ -496,13 +739,18 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: @linear-gradient(90deg, #080a0ef2 0%, #080a0e99 45%, #080a0e1a 100%);
+                    background: @linear-gradient(90deg, Theme.agate.with-alpha(0.95) 0%, Theme.agate.with-alpha(0.6) 45%, Theme.agate.with-alpha(0.1) 100%);
                 }
                 Rectangle {
                     y: parent.height - 180px;
                     width: parent.width;
                     height: 180px;
-                    background: @linear-gradient(180deg, #080a0e00 0%, #080a0e 100%);
+                    background: @linear-gradient(180deg, Theme.agate.with-alpha(0) 0%, Theme.agate 100%);
+                }
+                IdentityMark {
+                    x: 40px;
+                    y: parent.height - 112px;
+                    size: 72px;
                 }
                 VerticalLayout {
                     x: 48px;
@@ -609,9 +857,10 @@ export component AppWindow inherits Window {
 
     // ================= DISCOVER / MOVIES / SERIES / LIBRARY (grid) =================
     if page == 2 || page == 3 || page == 4 || page == 5: VerticalLayout {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         padding: 40px;
         spacing: 20px;
         SectionTitle {
@@ -663,9 +912,10 @@ export component AppWindow inherits Window {
 
     // ================= UPCOMING (عرض الكل) =================
     if page == 11: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 40px;
             spacing: 16px;
@@ -697,7 +947,7 @@ export component AppWindow inherits Window {
             }
             for u in root.upcoming: Rectangle {
                 height: 128px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -735,7 +985,7 @@ export component AppWindow inherits Window {
                     }
                     Rectangle {
                         width: 72px;
-                        border-radius: 12px;
+                        border-radius: Theme.card-radius;
                         background: Theme.surface-2;
                         clip: true;
                         Image {
@@ -753,9 +1003,10 @@ export component AppWindow inherits Window {
 
     // ================= TITLE =================
     if page == 8: Rectangle {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         clip: true;
         Image {
             width: parent.width;
@@ -766,7 +1017,7 @@ export component AppWindow inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            background: @linear-gradient(90deg, #080a0ef5 0%, #080a0eb8 52%, #080a0e40 100%);
+            background: @linear-gradient(90deg, Theme.agate.with-alpha(0.96) 0%, Theme.agate.with-alpha(0.72) 52%, Theme.agate.with-alpha(0.25) 100%);
         }
         ScrollView {
             width: parent.width;
@@ -781,6 +1032,10 @@ export component AppWindow inherits Window {
                         text: Str.back;
                         clicked => { root.back(); }
                     }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    IdentityMark { size: 56px; }
                 }
                 Text {
                     text: root.t-name;
@@ -842,8 +1097,8 @@ export component AppWindow inherits Window {
                         x: root.t-people.length * 176px - (i + 1) * 176px;
                         width: 160px;
                         height: 160px;
-                        border-radius: 18px;
-                        background: #141822cc;
+                        border-radius: Theme.panel-radius;
+                        background: Theme.surface.with-alpha(0.8);
                         border-width: 1px;
                         border-color: Theme.line;
                         clip: true;
@@ -897,8 +1152,8 @@ export component AppWindow inherits Window {
                         x: root.t-companies.length * 236px - (i + 1) * 236px;
                         width: 220px;
                         height: 116px;
-                        border-radius: 18px;
-                        background: #141822cc;
+                        border-radius: Theme.panel-radius;
+                        background: Theme.surface.with-alpha(0.8);
                         border-width: 1px;
                         border-color: Theme.line;
                         clip: true;
@@ -948,8 +1203,8 @@ export component AppWindow inherits Window {
                 }
                 for track[i] in root.t-music: Rectangle {
                     height: 76px;
-                    border-radius: 14px;
-                    background: #141822cc;
+                    border-radius: Theme.panel-radius;
+                    background: Theme.surface.with-alpha(0.8);
                     border-width: 1px;
                     border-color: Theme.line;
                     clip: true;
@@ -981,7 +1236,7 @@ export component AppWindow inherits Window {
                             width: 56px;
                             height: 56px;
                             y: 10px;
-                            border-radius: 12px;
+                            border-radius: Theme.card-radius;
                             background: Theme.surface-2;
                             border-width: 1px;
                             border-color: Theme.gold;
@@ -1041,8 +1296,8 @@ export component AppWindow inherits Window {
                 if root.episodes.length > 0: SectionTitle { text: Str.episodes; }
                 for ep in root.episodes: Rectangle {
                     height: 64px;
-                    border-radius: 14px;
-                    background: #141822cc;
+                    border-radius: Theme.panel-radius;
+                    background: Theme.surface.with-alpha(0.8);
                     border-width: 1px;
                     border-color: Theme.line;
                     HorizontalLayout {
@@ -1075,8 +1330,8 @@ export component AppWindow inherits Window {
                 }
                 for src[i] in root.sources: Rectangle {
                     height: 72px;
-                    border-radius: 14px;
-                    background: i == 0 ? #d4af3722 : #141822cc;
+                    border-radius: Theme.panel-radius;
+                    background: i == 0 ? Theme.gold.with-alpha(0.13) : Theme.surface.with-alpha(0.8);
                     border-width: 1px;
                     border-color: i == 0 ? Theme.gold : Theme.line;
                     VerticalLayout {
@@ -1109,9 +1364,10 @@ export component AppWindow inherits Window {
 
     // ================= PERSON / COMPANY =================
     if page == 12: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
@@ -1171,7 +1427,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 230px;
                     height: 310px;
-                    border-radius: 20px;
+                    border-radius: Theme.panel-radius;
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.gold;
@@ -1193,7 +1449,7 @@ export component AppWindow inherits Window {
                 }
             }
             if root.e-needs-key: Rectangle {
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.gold;
@@ -1279,7 +1535,7 @@ export component AppWindow inherits Window {
                     x: root.e-collabs.length * 176px - (i + 1) * 176px;
                     width: 160px;
                     height: 188px;
-                    border-radius: 18px;
+                    border-radius: Theme.panel-radius;
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.line;
@@ -1328,7 +1584,7 @@ export component AppWindow inherits Window {
             if root.e-timeline.length > 0: SectionTitle { text: "المسيرة — خط زمني"; }
             for entry in root.e-timeline: Rectangle {
                 height: 62px;
-                border-radius: 14px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1379,9 +1635,10 @@ export component AppWindow inherits Window {
 
     // ================= LIVE =================
     if page == 6: VerticalLayout {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         padding: 40px;
         spacing: 18px;
         SectionTitle { text: Str.live; }
@@ -1451,7 +1708,7 @@ export component AppWindow inherits Window {
                 y: 4px;
                 width: 340px;
                 height: 152px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: m.live ? 2px : 1px;
                 border-color: m.live ? Theme.gold : Theme.line;
@@ -1509,7 +1766,7 @@ export component AppWindow inherits Window {
                 y: floor(i / 4) * 150px;
                 width: 284px;
                 height: 134px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1547,13 +1804,55 @@ export component AppWindow inherits Window {
 
     // ================= SETTINGS =================
     if page == 7: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
-            SectionTitle { text: Str.settings; }
+            SectionTitle { text: Str.settings; height: 44px; }
+            Text {
+                text: Str.identities;
+                height: 30px;
+                color: Theme.ivory;
+                font-family: Theme.display-font;
+                font-size: 23px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: end;
+                for idc[i] in [
+                    { idx: 4, name: "خيوط مشدودة", desc: "خيط عمودي بعُقد يسارًا", fonts: "Cairo + Almarai", bg: #051114, surf: #10262b, accent: #2fc4a8, ink: #eaf6f2, dim: #9fc4bd, display: "Cairo", body: "Almarai", rad: 12px },
+                    { idx: 3, name: "سماء مقلوبة", desc: "شريط سفلي عائم نهاري", fonts: "Readex Pro + Rubik", bg: #e9f0f7, surf: #ffffff, accent: #d97706, ink: #152433, dim: #51657c, display: "Readex Pro", body: "Rubik", rad: 30px },
+                    { idx: 2, name: "البرقع", desc: "سبوق متدلية يسارًا وشقّ عين", fonts: "El Messiri + Almarai", bg: #100812, surf: #26172c, accent: #c9a7e8, ink: #f7ecf4, dim: #c4a8c2, display: "El Messiri", body: "Almarai", rad: 26px },
+                    { idx: 1, name: "الانقضاض", desc: "شريط شفرة علوي حاد", fonts: "Reem Kufi + Tajawal", bg: #0b0403, surf: #22100b, accent: #ff5a26, ink: #fff0e4, dim: #c9a68f, display: "Reem Kufi", body: "Tajawal", rad: 2px },
+                    { idx: 0, name: "المِجثم والديوان", desc: "مِجثم يمينًا وقصّة منقار", fonts: "Amiri + IBM Plex Sans Arabic", bg: #080a0e, surf: #141822, accent: #d4af37, ink: #f4eee1, dim: #b8b0a0, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 8px },
+                ]: IdentityCard {
+                    idx: idc.idx;
+                    name: idc.name;
+                    desc: idc.desc;
+                    fonts: idc.fonts;
+                    bg: idc.bg;
+                    surf: idc.surf;
+                    accent: idc.accent;
+                    ink: idc.ink;
+                    dim: idc.dim;
+                    display: idc.display;
+                    body: idc.body;
+                    rad: idc.rad;
+                    clicked => { root.set-identity(idc.idx); }
+                }
+            }
+            Text {
+                text: Str.identities-sub;
+                color: Theme.ivory-dim;
+                font-size: 15px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
             Text {
                 text: root.account-line;
                 color: Theme.ivory-dim;
@@ -1562,7 +1861,7 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 height: 92px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1588,7 +1887,7 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 height: 92px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1602,7 +1901,7 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 height: 92px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1633,7 +1932,7 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 height: 80px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1684,7 +1983,7 @@ export component AppWindow inherits Window {
             }
             for a in root.addon-rows: Rectangle {
                 height: 72px;
-                border-radius: 14px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1694,13 +1993,6 @@ export component AppWindow inherits Window {
                     Text { text: a.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; overflow: elide; }
                     Text { text: a.detail; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; overflow: elide; }
                 }
-            }
-            Text {
-                text: Str.frozen-note;
-                color: Theme.ivory-dim;
-                font-size: 16px;
-                horizontal-alignment: right;
-                wrap: word-wrap;
             }
             HorizontalLayout {
                 alignment: end;
@@ -1721,9 +2013,10 @@ export component AppWindow inherits Window {
 
     // ================= KEYS =================
     if page == 10: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
@@ -1786,9 +2079,10 @@ export component AppWindow inherits Window {
 
     // ================= DIAGNOSTICS =================
     if page == 9: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
@@ -1802,8 +2096,8 @@ export component AppWindow inherits Window {
                 SectionTitle { text: Str.diag; }
             }
             if root.exit-text != "": Rectangle {
-                border-radius: 16px;
-                background: #3a1d1acc;
+                border-radius: Theme.panel-radius;
+                background: Theme.danger.with-alpha(0.18);
                 border-width: 1px;
                 border-color: Theme.danger;
                 VerticalLayout {
@@ -1843,9 +2137,10 @@ export component AppWindow inherits Window {
 
     // ================= YOUTUBE (inside settings) =================
     if page == 13: ScrollView {
-        x: 0;
-        width: parent.width - 104px;
-        height: parent.height;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
@@ -1857,7 +2152,7 @@ export component AppWindow inherits Window {
             Text { text: Str.youtube-sub; color: Theme.ivory-dim; font-size: 16px; horizontal-alignment: right; wrap: word-wrap; }
             Rectangle {
                 height: 92px;
-                border-radius: 16px;
+                border-radius: Theme.panel-radius;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -1893,7 +2188,7 @@ export component AppWindow inherits Window {
                 spacing: 14px;
                 for v[i] in root.yt-rows: Rectangle {
                     height: 118px;
-                    border-radius: 16px;
+                    border-radius: Theme.panel-radius;
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.line;
@@ -1910,7 +2205,7 @@ export component AppWindow inherits Window {
                         }
                         Rectangle {
                             width: 160px;
-                            border-radius: 12px;
+                            border-radius: Theme.card-radius;
                             background: Theme.surface-2;
                             clip: true;
                             Image { width: parent.width; height: parent.height; source: v.thumb; image-fit: cover; }
@@ -1924,12 +2219,12 @@ export component AppWindow inherits Window {
 
     // toast
     if root.toast != "": Rectangle {
-        x: (parent.width - 104px - self.width) / 2;
-        y: parent.height - 92px;
+        x: root.content-x + (root.content-w - self.width) / 2;
+        y: root.content-y + root.content-h - 92px;
         width: min(parent.width - 240px, 760px);
         height: 60px;
-        border-radius: 30px;
-        background: #1b2130ee;
+        border-radius: Theme.btn-radius;
+        background: Theme.surface-2.with-alpha(0.93);
         border-width: 1px;
         border-color: Theme.gold;
         Text {
