@@ -161,3 +161,46 @@ pub struct RawAlert {
     pub episode: i64,
     pub source: String, // addon name or TMDB
 }
+
+/// One watch provider for the Saudi region («أين يُعرض»), from TMDB
+/// watch/providers (JustWatch data). `kinds` merges every way the
+/// provider offers the title, e.g. «اشتراك · شراء».
+#[derive(Clone, Debug, Default)]
+pub struct WatchProvider {
+    pub id: i64,
+    pub name: String,
+    pub logo: String,
+    pub kinds: String,
+    pub priority: i64,
+}
+
+/// Phase D title-page extras from real TMDB data only: the work's
+/// collection (ordered parts), verified facts («عن العمل») and
+/// Saudi watch providers («أين يُعرض»). Empty parts stay empty and
+/// the UI hides or honestly notes them; nothing is invented.
+#[derive(Clone, Debug, Default)]
+pub struct TitleExtras {
+    pub collection_name: String,
+    pub collection: Vec<Title>,
+    /// (fact label, value) rows, already in Arabic.
+    pub facts: Vec<(String, String)>,
+    pub providers: Vec<WatchProvider>,
+    /// Honest note for the providers section (attribution, region,
+    /// or why no data is shown).
+    pub providers_note: String,
+    /// Partial-failure note (e.g. collection fetch failed), if any.
+    pub note: String,
+}
+
+/// Taste board («لوحة ذوق») computed from the user's real library,
+/// continue-watching and watched titles. Bars are
+/// (label, fraction of the top bar, title count).
+#[derive(Clone, Debug, Default)]
+pub struct TasteBoard {
+    pub total: usize,
+    pub summary: String,
+    pub note: String,
+    pub genres: Vec<(String, f32, usize)>,
+    pub decades: Vec<(String, f32, usize)>,
+    pub ratings: Vec<(String, f32, usize)>,
+}
