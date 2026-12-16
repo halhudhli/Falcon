@@ -47,6 +47,7 @@ pub struct State {
     pub entity: Option<EntityPage>,
     pub entity_generation: u64,
     pub yt_videos: Vec<crate::net::youtube::Video>,
+    pub music: Vec<crate::net::music::Track>,
     pub yt_enabled: bool,
     pub back_stack: Vec<i32>,
 }
@@ -88,6 +89,7 @@ impl State {
             entity: None,
             entity_generation: 0,
             yt_videos: Vec::new(),
+            music: Vec::new(),
             yt_enabled: true,
             back_stack: Vec::new(),
         }
@@ -189,7 +191,7 @@ pub fn rows_to_json(rows: &[RowData]) -> Value {
             json!({
                 "title": r.title,
                 "titles": r.titles.iter().map(|t| json!({
-                    "id": t.id, "typ": t.typ, "name": t.name,
+                    "id": t.id, "typ": t.typ, "name": t.name, "original": t.original,
                     "poster": t.poster, "background": t.background,
                     "year": t.year, "rating": t.rating,
                     "overview": t.overview, "genres": t.genres,
@@ -211,6 +213,7 @@ pub fn rows_from_json(v: &Value) -> Vec<RowData> {
                         id: t["id"].as_str().unwrap_or("").to_string(),
                         typ: t["typ"].as_str().unwrap_or("movie").to_string(),
                         name: t["name"].as_str().unwrap_or("").to_string(),
+                        original: t["original"].as_str().unwrap_or("").to_string(),
                         poster: t["poster"].as_str().unwrap_or("").to_string(),
                         background: t["background"].as_str().unwrap_or("").to_string(),
                         year: t["year"].as_str().unwrap_or("").to_string(),
