@@ -1,0 +1,236 @@
+package com.halhudhli.falcon;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.res.AssetFileDescriptor;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.ColorDrawable;
+import android.media.MediaPlayer;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+
+/**
+ * Animated home background: the bundled falcon loop (16s, 1280x720,
+ * H.264, silent) played by the platform MediaPlayer (hardware decode,
+ * compositor-only cost, no new library) on a SurfaceView placed
+ * BEHIND the Slint surface. The Slint surface and window are made
+ * translucent and Slint itself paints the poster + identity scrim
+ * above the video, so text stays readable in all five identities
+ * and the poster shows whenever the video is off or not yet playing.
+ *
+ * Playback runs only while Rust reports (home page && setting on)
+ * and the activity is resumed: leaving home, opening the player
+ * activity, or hiding the app pauses it and hides the surface.
+ * The view never takes touches or focus.
+ */
+public final class HomeBg {
+    private static final String TAG = "Falcon";
+    private static final String ASSET = "falcon-home-bg.mp4";
+
+    private static Activity mainActivity;
+    private static SurfaceView videoView;
+    private static MediaPlayer player;
+    private static boolean installed;
+    private static boolean lifecycleHooked;
+    private static boolean desired;      // home page && setting on (from Rust)
+    private static boolean resumed = true;
+    private static boolean surfaceReady;
+    private static boolean prepared;
+    private static volatile boolean playing;
+
+    private HomeBg() {}
+
+    /** Called from Rust (any thread) when home/setting state changes. */
+    public static void setActive(final Activity activity, final boolean active) {
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            mainActivity = activity;
+            desired = active;
+            install(activity);
+            apply();
+        });
+    }
+
+    /** True only while frames are actually being presented. */
+    public static boolean isPlaying() {
+        return playing;
+    }
+
+    private static void install(Activity activity) {
+        if (installed) return;
+        try {
+            Window window = activity.getWindow();
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setFormat(PixelFormat.TRANSLUCENT);
+            View decor = window.getDecorView();
+            decor.setBackgroundColor(Color.TRANSPARENT);
+            ViewGroup content = activity.findViewById(android.R.id.content);
+            if (content == null) {
+                Log.w(TAG, "home bg: no content view, poster only");
+                return;
+            }
+            content.setBackgroundColor(Color.TRANSPARENT);
+
+            // The Slint (NativeActivity) surface: make it translucent
+            // and a media overlay so it composites above the video
+            // surface but below the window (poster/scrim/text).
+            SurfaceView slintView = null;
+            for (int i = 0; i < content.getChildCount(); i++) {
+                View child = content.getChildAt(i);
+                if (child instanceof SurfaceView && child != videoView) {
+                    slintView = (SurfaceView) child;
+                    break;
+                }
+            }
+            if (slintView != null) {
+                slintView.setZOrderMediaOverlay(true);
+                slintView.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+            } else {
+                Log.w(TAG, "home bg: slint surface not found, poster only");
+                return;
+            }
+
+            videoView = new SurfaceView(activity);
+            videoView.setZOrderMediaOverlay(false);
+            videoView.setClickable(false);
+            videoView.setFocusable(false);
+            videoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            videoView.setVisibility(View.GONE);
+            videoView.getHolder().addCallback(new SurfaceHolder.Callback() {
+                @Override public void surfaceCreated(SurfaceHolder holder) {
+                    surfaceReady = true;
+                    ensurePlayer(activity, holder);
+                    apply();
+                }
+                @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int ht) {}
+                @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                    surfaceReady = false;
+                    pausePlayer("surface destroyed");
+                }
+            });
+            // Index 0: behind the Slint surface sibling.
+            content.addView(videoView, 0, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            hookLifecycle(activity);
+            installed = true;
+            Log.i(TAG, "home bg installed (mediaplayer surface behind slint)");
+        } catch (Throwable t) {
+            // Never break the app for a background: Slint poster stays.
+            Log.w(TAG, "home bg install failed, poster only: " + t);
+        }
+    }
+
+    private static void hookLifecycle(Activity activity) {
+        if (lifecycleHooked) return;
+        lifecycleHooked = true;
+        Application app = activity.getApplication();
+        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityPaused(Activity a) {
+                if (a == mainActivity) {
+                    resumed = false;
+                    pausePlayer("activity paused");
+                }
+            }
+            @Override public void onActivityResumed(Activity a) {
+                if (a == mainActivity) {
+                    resumed = true;
+                    apply();
+                }
+            }
+            @Override public void onActivityCreated(Activity a, Bundle b) {}
+            @Override public void onActivityStarted(Activity a) {}
+            @Override public void onActivityStopped(Activity a) {}
+            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+            @Override public void onActivityDestroyed(Activity a) {}
+        });
+    }
+
+    private static void ensurePlayer(Activity activity, SurfaceHolder holder) {
+        try {
+            if (player == null) {
+                player = new MediaPlayer();
+                player.setLooping(true);
+                player.setVolume(0f, 0f);
+                player.setVideoScalingMode(
+                        MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+                player.setOnPreparedListener(mp -> {
+                    prepared = true;
+                    Log.i(TAG, "home bg prepared");
+                    apply();
+                });
+                player.setOnInfoListener((mp, what, extra) -> {
+                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        playing = true;
+                        Log.i(TAG, "home bg first frame");
+                    }
+                    return false;
+                });
+                player.setOnErrorListener((mp, what, extra) -> {
+                    playing = false;
+                    prepared = false;
+                    Log.w(TAG, "home bg player error what=" + what + " extra=" + extra
+                            + ", poster only");
+                    return true;
+                });
+                // Stored (uncompressed) in the APK by build-apk.sh so
+                // the asset fd is seekable for MediaPlayer.
+                AssetFileDescriptor afd = activity.getAssets().openFd(ASSET);
+                player.setDataSource(afd.getFileDescriptor(),
+                        afd.getStartOffset(), afd.getLength());
+                afd.close();
+                player.setSurface(holder.getSurface());
+                player.prepareAsync();
+            } else {
+                player.setSurface(holder.getSurface());
+            }
+        } catch (Throwable t) {
+            playing = false;
+            Log.w(TAG, "home bg player setup failed, poster only: " + t);
+        }
+    }
+
+    /** Reconcile desired/resumed/prepared/surface into play or pause. */
+    private static void apply() {
+        if (!installed || videoView == null) return;
+        if (desired) {
+            if (videoView.getVisibility() != View.VISIBLE) {
+                videoView.setVisibility(View.VISIBLE); // surfaceCreated -> apply
+            }
+            if (resumed && prepared && surfaceReady && player != null) {
+                try {
+                    if (!player.isPlaying()) {
+                        player.start();
+                        Log.i(TAG, "home bg video playing");
+                    }
+                    playing = true;
+                } catch (Throwable t) {
+                    playing = false;
+                    Log.w(TAG, "home bg start failed, poster only: " + t);
+                }
+            }
+        } else {
+            pausePlayer("not on home or setting off");
+            videoView.setVisibility(View.GONE);
+        }
+    }
+
+    private static void pausePlayer(String why) {
+        boolean was = playing;
+        playing = false;
+        if (player != null) {
+            try {
+                if (player.isPlaying()) player.pause();
+            } catch (Throwable ignored) {
+                // Player in a bad state: poster covers the home page.
+            }
+        }
+        if (was) Log.i(TAG, "home bg paused (" + why + ")");
+    }
+}
