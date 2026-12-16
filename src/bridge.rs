@@ -103,6 +103,39 @@ mod android {
         });
     }
 
+    /// Animated home background (HomeBg.java): MediaPlayer surface
+    /// behind Slint, active only on the home page with the setting
+    /// on. Java also pauses it on activity pause (player/hidden).
+    pub fn home_bg_set_active(active: bool) {
+        with_env(|env, activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/HomeBg") {
+                let _ = env.call_static_method(
+                    &cls,
+                    "setActive",
+                    "(Landroid/app/Activity;Z)V",
+                    &[
+                        jni::objects::JValue::Object(activity),
+                        jni::objects::JValue::Bool(active as u8),
+                    ],
+                );
+            }
+            let _ = env.exception_clear();
+        });
+    }
+
+    pub fn home_bg_playing() -> bool {
+        let mut out = false;
+        with_env(|env, _activity| {
+            if let Ok(cls) = env.find_class("com/halhudhli/falcon/HomeBg") {
+                if let Ok(v) = env.call_static_method(&cls, "isPlaying", "()Z", &[]) {
+                    out = v.z().unwrap_or(false);
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        out
+    }
+
     /// SecureStore (Android Keystore AES/GCM). None on any failure; the
     /// caller must then refuse clear-text storage, never fall back.
     pub fn secure_encrypt(plain: &str) -> Option<String> {
@@ -226,6 +259,10 @@ mod android {
 #[cfg(not(target_os = "android"))]
 mod stub {
     pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool, _meta: &str) {}
+    pub fn home_bg_set_active(_active: bool) {}
+    pub fn home_bg_playing() -> bool {
+        false
+    }
     // No Android Keystore off-device: encryption honestly unavailable.
     pub fn secure_encrypt(_plain: &str) -> Option<String> {
         None
