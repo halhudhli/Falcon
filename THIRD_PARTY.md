@@ -10,6 +10,12 @@ Falcon is GPL-3.0. Source is available in this repository.
 - **Tuvora** (`paradox-kush/TuvoraMobile`, GPL-3.0, https://tuvora.co) —
   IPTV (M3U/Xtream/Stalker), EPG, sports centre, Jellyfin/Emby/Plex.
   Tuvora is built on **Nuvio** by NuvioMedia (GPL-3.0).
+- **Stream-Tube-Desktop** (MIT, Avaneesh Inamdar) — functional reference
+  only, no code copied: the ad-free YouTube method (Innertube visionOS
+  client returning HLS with no PO token, iOS fallback, libmpv playback,
+  SponsorBlock auto-skip) rebuilt in Rust in `src/net/youtube.rs`.
+- **SponsorBlock** (sponsor.ajay.app, CC BY-NC-SA 4.0 data) — segment
+  lookup by hashed video-id prefix; segments skipped in the player.
 - **Stremio addon protocol** — manifest/catalog/meta/stream/subtitles
   shapes implemented from the public protocol documentation.
 
@@ -32,5 +38,8 @@ Falcon is GPL-3.0. Source is available in this repository.
   TMDB API but is not endorsed or certified by TMDB; JustWatch
   attribution applies where watch providers are shown).
 - **iptv-org** public channel lists.
+- **YouTube** via Innertube with no key (search, trending order,
+  playback); an optional user-entered YouTube Data API key only upgrades
+  trending to the official most-popular chart. Not endorsed by YouTube.
 - **ESPN** public scoreboard JSON (no key) for the sports centre inside
   the live page: fixtures, live scores and listed broadcasters.
