@@ -970,3 +970,552 @@ mod entity_tests {
     }
 }
 
+
+// ================= Phase D rest: collection, facts, providers =====
+// «سلاسل» (TMDB collection, parts in release order), «عن العمل»
+// (verified facts from the same details response) and «أين يُعرض»
+// (TMDB watch/providers for Saudi Arabia; the data is JustWatch's
+// and is attributed as such wherever it is shown). Owner's in-app
+// key only; absent data stays absent and is noted honestly.
+
+use crate::data::{TitleExtras, WatchProvider};
+
+fn language_ar(code: &str) -> String {
+    match code {
+        "ar" => "العربية",
+        "en" => "الإنجليزية",
+        "ja" => "اليابانية",
+        "ko" => "الكورية",
+        "hi" => "الهندية",
+        "fr" => "الفرنسية",
+        "de" => "الألمانية",
+        "es" => "الإسبانية",
+        "it" => "الإيطالية",
+        "tr" => "التركية",
+        "zh" | "cn" => "الصينية",
+        "ru" => "الروسية",
+        "pt" => "البرتغالية",
+        "ur" => "الأردية",
+        "fa" => "الفارسية",
+        "th" => "التايلاندية",
+        "id" => "الإندونيسية",
+        "nl" => "الهولندية",
+        "sv" => "السويدية",
+        "da" => "الدنماركية",
+        "no" => "النرويجية",
+        "fi" => "الفنلندية",
+        "pl" => "البولندية",
+        other => other,
+    }
+    .to_string()
+}
+
+fn country_ar(code: &str) -> String {
+    match code {
+        "SA" => "السعودية",
+        "AE" => "الإمارات",
+        "KW" => "الكويت",
+        "QA" => "قطر",
+        "BH" => "البحرين",
+        "OM" => "عُمان",
+        "EG" => "مصر",
+        "LB" => "لبنان",
+        "SY" => "سوريا",
+        "JO" => "الأردن",
+        "IQ" => "العراق",
+        "PS" => "فلسطين",
+        "YE" => "اليمن",
+        "MA" => "المغرب",
+        "DZ" => "الجزائر",
+        "TN" => "تونس",
+        "LY" => "ليبيا",
+        "SD" => "السودان",
+        "US" => "الولايات المتحدة",
+        "GB" => "المملكة المتحدة",
+        "CA" => "كندا",
+        "AU" => "أستراليا",
+        "JP" => "اليابان",
+        "KR" => "كوريا الجنوبية",
+        "IN" => "الهند",
+        "FR" => "فرنسا",
+        "DE" => "ألمانيا",
+        "ES" => "إسبانيا",
+        "IT" => "إيطاليا",
+        "TR" => "تركيا",
+        "CN" => "الصين",
+        "HK" => "هونغ كونغ",
+        "TW" => "تايوان",
+        "MX" => "المكسيك",
+        "BR" => "البرازيل",
+        "RU" => "روسيا",
+        "SE" => "السويد",
+        "DK" => "الدنمارك",
+        "NO" => "النرويج",
+        "NL" => "هولندا",
+        "NZ" => "نيوزيلندا",
+        "ZA" => "جنوب أفريقيا",
+        other => other,
+    }
+    .to_string()
+}
+
+fn status_ar(status: &str) -> String {
+    match status {
+        "Released" => "صدر",
+        "Post Production" => "في مرحلة ما بعد الإنتاج",
+        "In Production" => "قيد الإنتاج",
+        "Planned" => "مخطط له",
+        "Rumored" => "إشاعة غير مؤكدة",
+        "Canceled" => "أُلغي",
+        "Returning Series" => "يعرض مواسم جديدة",
+        "Ended" => "انتهى",
+        "Pilot" => "حلقة تجريبية",
+        other => other,
+    }
+    .to_string()
+}
+
+/// TMDB money is whole US dollars; 0 means unknown there, and the
+/// caller omits it rather than printing a fake zero budget.
+pub fn format_money(v: i64) -> String {
+    if v >= 1_000_000_000 {
+        format!("{:.2} مليار دولار", v as f64 / 1_000_000_000.0)
+    } else if v >= 1_000_000 {
+        format!("{:.1} مليون دولار", v as f64 / 1_000_000.0)
+    } else if v >= 1_000 {
+        format!("{:.0} ألف دولار", v as f64 / 1_000.0)
+    } else {
+        format!("{v} دولارًا")
+    }
+}
+
+fn names_of(v: &Value, field: &str) -> Vec<String> {
+    v[field]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x["name"].as_str())
+                .filter(|n| !n.is_empty())
+                .map(|n| n.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Verified facts («عن العمل») from one TMDB details response.
+/// Only fields TMDB actually carries become rows.
+pub fn parse_facts(v: &Value, typ: &str) -> Vec<(String, String)> {
+    let mut facts: Vec<(String, String)> = Vec::new();
+    let mut push = |label: &str, value: String| {
+        if !value.trim().is_empty() {
+            facts.push((label.to_string(), value));
+        }
+    };
+    let original = v["original_title"]
+        .as_str()
+        .or_else(|| v["original_name"].as_str())
+        .unwrap_or("");
+    push("الاسم الأصلي", original.to_string());
+    push(
+        "الشعار",
+        v["tagline"].as_str().unwrap_or("").trim().to_string(),
+    );
+    let status = v["status"].as_str().unwrap_or("");
+    if !status.is_empty() {
+        push("الحالة", status_ar(status));
+    }
+    if typ == "movie" {
+        push(
+            "تاريخ الإصدار",
+            v["release_date"].as_str().unwrap_or("").to_string(),
+        );
+        let runtime = v["runtime"].as_i64().unwrap_or(0);
+        if runtime > 0 {
+            push("المدة", format!("{runtime} دقيقة"));
+        }
+        let budget = v["budget"].as_i64().unwrap_or(0);
+        if budget > 0 {
+            push("الميزانية", format_money(budget));
+        }
+        let revenue = v["revenue"].as_i64().unwrap_or(0);
+        if revenue > 0 {
+            push("الإيرادات", format_money(revenue));
+        }
+        let collection = v["belongs_to_collection"]["name"].as_str().unwrap_or("");
+        push("السلسلة", collection.to_string());
+    } else {
+        push(
+            "أول عرض",
+            v["first_air_date"].as_str().unwrap_or("").to_string(),
+        );
+        push(
+            "آخر عرض",
+            v["last_air_date"].as_str().unwrap_or("").to_string(),
+        );
+        let seasons = v["number_of_seasons"].as_i64().unwrap_or(0);
+        let episodes = v["number_of_episodes"].as_i64().unwrap_or(0);
+        if seasons > 0 || episodes > 0 {
+            push(
+                "المواسم والحلقات",
+                format!("{seasons} موسمًا · {episodes} حلقة"),
+            );
+        }
+        if let Some(run) = v["episode_run_time"].as_array().and_then(|a| a.first()) {
+            if let Some(mins) = run.as_i64().filter(|m| *m > 0) {
+                push("مدة الحلقة", format!("{mins} دقيقة تقريبًا"));
+            }
+        }
+        let creators = names_of(v, "created_by");
+        if !creators.is_empty() {
+            push("الابتكار", creators.join(" · "));
+        }
+        for (field, label) in [
+            ("last_episode_to_air", "آخر حلقة عُرضت"),
+            ("next_episode_to_air", "الحلقة القادمة"),
+        ] {
+            let ep = &v[field];
+            let air = ep["air_date"].as_str().unwrap_or("");
+            if !air.is_empty() {
+                let s = ep["season_number"].as_i64().unwrap_or(0);
+                let e = ep["episode_number"].as_i64().unwrap_or(0);
+                let name = ep["name"].as_str().unwrap_or("");
+                let mut value = format!("الموسم {s} · الحلقة {e} — {air}");
+                if !name.is_empty() {
+                    value = format!("{value} · {name}");
+                }
+                push(label, value);
+            }
+        }
+    }
+    let genres = names_of(v, "genres");
+    if !genres.is_empty() {
+        push("الأنواع", genres.join(" · "));
+    }
+    let vote = v["vote_average"].as_f64().unwrap_or(0.0);
+    let votes = v["vote_count"].as_i64().unwrap_or(0);
+    if vote > 0.0 && votes > 0 {
+        push(
+            "تقييم TMDB",
+            format!("{vote:.1} من 10 · {votes} صوتًا"),
+        );
+    }
+    let lang = v["original_language"].as_str().unwrap_or("");
+    if !lang.is_empty() {
+        push("اللغة الأصلية", language_ar(lang));
+    }
+    let spoken: Vec<String> = v["spoken_languages"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x["iso_639_1"].as_str())
+                .map(language_ar)
+                .collect()
+        })
+        .unwrap_or_default();
+    if spoken.len() > 1 {
+        push("لغات العمل", spoken.join(" · "));
+    }
+    let mut countries: Vec<String> = v["production_countries"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x["iso_3166_1"].as_str())
+                .map(country_ar)
+                .collect()
+        })
+        .unwrap_or_default();
+    if countries.is_empty() {
+        countries = v["origin_country"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str()).map(country_ar).collect())
+            .unwrap_or_default();
+    }
+    if !countries.is_empty() {
+        push("بلد الإنتاج", countries.join(" · "));
+    }
+    let companies = names_of(v, "production_companies");
+    if !companies.is_empty() {
+        push("شركات الإنتاج", companies.join(" · "));
+    }
+    let networks = names_of(v, "networks");
+    if !networks.is_empty() {
+        push("شبكات العرض", networks.join(" · "));
+    }
+    let imdb = v["imdb_id"].as_str().unwrap_or("");
+    push("معرّف IMDb", imdb.to_string());
+    facts
+}
+
+/// Collection parts in release order (undated last), adult parts
+/// dropped, duplicates merged. Returns (collection name, parts).
+pub fn parse_collection(v: &Value) -> (String, Vec<Title>) {
+    let name = v["name"].as_str().unwrap_or("").to_string();
+    let mut parts: Vec<(String, Title)> = Vec::new();
+    if let Some(list) = v["parts"].as_array() {
+        for m in list {
+            if m["adult"].as_bool() == Some(true) {
+                continue;
+            }
+            if let Some(mut t) = to_title(m, "movie") {
+                t.genres = m["genre_ids"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|g| g.as_i64())
+                            .filter_map(genre_name)
+                            .take(3)
+                            .map(|s| s.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if parts.iter().any(|(_, x)| x.id == t.id) {
+                    continue;
+                }
+                let date = m["release_date"].as_str().unwrap_or("").to_string();
+                parts.push((date, t));
+            }
+        }
+    }
+    parts.sort_by(|a, b| {
+        let ka = if a.0.is_empty() { "9999" } else { a.0.as_str() };
+        let kb = if b.0.is_empty() { "9999" } else { b.0.as_str() };
+        ka.cmp(kb).then(a.1.name.cmp(&b.1.name))
+    });
+    parts.truncate(40);
+    (name, parts.into_iter().map(|(_, t)| t).collect())
+}
+
+/// Saudi watch providers from a details response carrying
+/// `watch/providers`. One row per provider, every offer kind merged
+/// («اشتراك · إيجار · شراء»), TMDB display priority order. Empty
+/// when TMDB/JustWatch has no Saudi data for the title.
+pub fn parse_watch_providers(v: &Value) -> Vec<WatchProvider> {
+    let region = &v["watch/providers"]["results"]["SA"];
+    let mut out: Vec<WatchProvider> = Vec::new();
+    for (field, kind) in [
+        ("flatrate", "اشتراك"),
+        ("free", "مجاني"),
+        ("ads", "بإعلانات"),
+        ("rent", "إيجار"),
+        ("buy", "شراء"),
+    ] {
+        if let Some(list) = region[field].as_array() {
+            for p in list {
+                let name = p["provider_name"].as_str().unwrap_or("");
+                if name.is_empty() {
+                    continue;
+                }
+                let id = p["provider_id"].as_i64().unwrap_or(0);
+                if let Some(e) = out
+                    .iter_mut()
+                    .find(|x| (id != 0 && x.id == id) || x.name == name)
+                {
+                    if !e.kinds.split(" · ").any(|k| k == kind) {
+                        e.kinds = format!("{} · {kind}", e.kinds);
+                    }
+                } else {
+                    out.push(WatchProvider {
+                        id,
+                        name: name.to_string(),
+                        logo: poster(&p["logo_path"], "w185"),
+                        kinds: kind.to_string(),
+                        priority: p["display_priority"].as_i64().unwrap_or(999),
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.priority.cmp(&b.priority).then(a.name.cmp(&b.name)));
+    out
+}
+
+/// Light genre/year/rating info for taste-board enrichment of
+/// library titles whose stored copy carries none of it.
+pub fn title_genre_info(key: &str, title: &Title) -> Option<(Vec<String>, String, String)> {
+    let id = resolve_title_id(key, title)?;
+    let kind = if title.typ == "movie" { "movie" } else { "tv" };
+    let v = api(key, &format!("{kind}/{id}")).ok()?;
+    let genres = names_of(&v, "genres");
+    let date = v["release_date"]
+        .as_str()
+        .or_else(|| v["first_air_date"].as_str())
+        .unwrap_or("");
+    let year = date.chars().take(4).collect::<String>();
+    let rating = v["vote_average"]
+        .as_f64()
+        .filter(|r| *r > 0.0)
+        .map(|r| format!("{r:.1}"))
+        .unwrap_or_default();
+    if genres.is_empty() && year.is_empty() && rating.is_empty() {
+        None
+    } else {
+        Some((genres, year, rating))
+    }
+}
+
+/// All phase-D extras for one title in at most two TMDB calls:
+/// details+watch/providers, plus its collection when it has one.
+pub fn title_extras(key: &str, title: &Title) -> Result<TitleExtras, String> {
+    let id = resolve_title_id(key, title)
+        .ok_or_else(|| "لا معرّف TMDB لهذا العمل".to_string())?;
+    let kind = if title.typ == "movie" { "movie" } else { "tv" };
+    let v = api(key, &format!("{kind}/{id}?append_to_response=watch/providers"))?;
+    let mut extras = TitleExtras {
+        facts: parse_facts(&v, &title.typ),
+        providers: parse_watch_providers(&v),
+        ..Default::default()
+    };
+    extras.providers_note = if extras.providers.is_empty() {
+        "لا بيانات موفري مشاهدة للسعودية لهذا العمل في TMDB بعد — بيانات «أين يُعرض» من JustWatch عبر TMDB، وقد تتغير التوفرات".to_string()
+    } else {
+        "موفرو المشاهدة في السعودية — البيانات من JustWatch عبر TMDB، وقد تتغير التوفرات والأسعار".to_string()
+    };
+    if let Some(cid) = v["belongs_to_collection"]["id"].as_i64() {
+        match api(key, &format!("collection/{cid}")) {
+            Ok(cv) => {
+                let (name, parts) = parse_collection(&cv);
+                // A one-part "collection" is just the title itself.
+                if parts.len() > 1 {
+                    extras.collection_name = name;
+                    extras.collection = parts;
+                }
+            }
+            Err(e) => {
+                extras.note =
+                    format!("تعذّر جلب أجزاء السلسلة من TMDB: {e}");
+            }
+        }
+    }
+    Ok(extras)
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn collection_parts_sorted_deduped_adult_dropped() {
+        let v = json!({
+            "name": "سلسلة الاختبار",
+            "parts": [
+                {"id": 3, "title": "الثالث", "release_date": "2012-07-20",
+                 "vote_average": 8.0, "genre_ids": [28]},
+                {"id": 1, "title": "الأول", "release_date": "2005-06-15",
+                 "vote_average": 7.7, "genre_ids": [28, 80]},
+                {"id": 1, "title": "الأول مكرر", "release_date": "2005-06-15"},
+                {"id": 9, "title": "للكبار", "release_date": "2001-01-01", "adult": true},
+                {"id": 4, "title": "قادم بلا تاريخ", "release_date": ""}
+            ]
+        });
+        let (name, parts) = parse_collection(&v);
+        assert_eq!(name, "سلسلة الاختبار");
+        let ids: Vec<i64> = parts.iter().map(|t| t.tmdb_id).collect();
+        assert_eq!(ids, vec![1, 3, 4]);
+        assert_eq!(parts[0].genres, vec!["حركة".to_string(), "جريمة".to_string()]);
+        assert_eq!(parts[0].id, "tmdb:1");
+    }
+
+    #[test]
+    fn facts_movie_money_and_tv_seasons() {
+        let movie = json!({
+            "original_title": "Inception", "status": "Released",
+            "release_date": "2010-07-15", "runtime": 148,
+            "budget": 160000000, "revenue": 825532764,
+            "belongs_to_collection": null,
+            "genres": [{"id": 28, "name": "حركة"}],
+            "vote_average": 8.4, "vote_count": 36000,
+            "original_language": "en",
+            "spoken_languages": [{"iso_639_1": "en"}, {"iso_639_1": "ja"}],
+            "production_countries": [{"iso_3166_1": "US"}, {"iso_3166_1": "GB"}],
+            "production_companies": [{"id": 923, "name": "Legendary Pictures"}],
+            "imdb_id": "tt1375666"
+        });
+        let facts = parse_facts(&movie, "movie");
+        let get = |label: &str| {
+            facts
+                .iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(get("الحالة"), "صدر");
+        assert_eq!(get("الميزانية"), "160.0 مليون دولار");
+        assert_eq!(get("الإيرادات"), "825.5 مليون دولار");
+        assert_eq!(get("اللغة الأصلية"), "الإنجليزية");
+        assert_eq!(get("بلد الإنتاج"), "الولايات المتحدة · المملكة المتحدة");
+        assert_eq!(get("معرّف IMDb"), "tt1375666");
+        assert_eq!(format_money(1_500_000_000), "1.50 مليار دولار");
+
+        // zero budget/revenue in TMDB means unknown: omitted, not faked
+        let unknown = json!({"status": "Planned", "budget": 0, "revenue": 0});
+        let facts = parse_facts(&unknown, "movie");
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].1, "مخطط له");
+
+        let tv = json!({
+            "original_name": "Breaking Bad", "status": "Ended",
+            "first_air_date": "2008-01-20", "last_air_date": "2013-09-29",
+            "number_of_seasons": 5, "number_of_episodes": 62,
+            "episode_run_time": [47],
+            "created_by": [{"id": 66633, "name": "Vince Gilligan"}],
+            "networks": [{"id": 174, "name": "AMC"}],
+            "origin_country": ["US"], "original_language": "en",
+            "last_episode_to_air": {"air_date": "2013-09-29",
+                "season_number": 5, "episode_number": 16, "name": "Felina"}
+        });
+        let facts = parse_facts(&tv, "series");
+        let get = |label: &str| {
+            facts
+                .iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(get("الحالة"), "انتهى");
+        assert_eq!(get("المواسم والحلقات"), "5 موسمًا · 62 حلقة");
+        assert_eq!(get("شبكات العرض"), "AMC");
+        assert!(get("آخر حلقة عُرضت").contains("Felina"));
+        assert_eq!(get("بلد الإنتاج"), "الولايات المتحدة");
+    }
+
+    #[test]
+    fn watch_providers_saudi_merged_and_sorted() {
+        let v = json!({
+            "watch/providers": {"results": {
+                "US": {"flatrate": [{"provider_id": 8, "provider_name": "Netflix",
+                                     "display_priority": 0}]},
+                "SA": {
+                    "link": "https://www.themoviedb.org/movie/27205/watch?locale=SA",
+                    "flatrate": [
+                        {"provider_id": 119, "provider_name": "Amazon Prime Video",
+                         "logo_path": "/prime.jpg", "display_priority": 5},
+                        {"provider_id": 8, "provider_name": "Netflix",
+                         "logo_path": "/netflix.jpg", "display_priority": 1}
+                    ],
+                    "rent": [{"provider_id": 2, "provider_name": "Apple TV",
+                              "display_priority": 3}],
+                    "buy": [
+                        {"provider_id": 2, "provider_name": "Apple TV",
+                         "display_priority": 3},
+                        {"provider_id": 8, "provider_name": "Netflix",
+                         "display_priority": 1}
+                    ]
+                }
+            }}
+        });
+        let providers = parse_watch_providers(&v);
+        assert_eq!(providers.len(), 3);
+        assert_eq!(providers[0].name, "Netflix");
+        assert_eq!(providers[0].kinds, "اشتراك · شراء");
+        assert!(providers[0].logo.contains("/netflix.jpg"));
+        assert_eq!(providers[1].name, "Apple TV");
+        assert_eq!(providers[1].kinds, "إيجار · شراء");
+        // no Saudi region = honestly empty, never another region's data
+        let no_sa = json!({"watch/providers": {"results": {
+            "US": {"flatrate": [{"provider_id": 8, "provider_name": "Netflix"}]}
+        }}});
+        assert!(parse_watch_providers(&no_sa).is_empty());
+        assert!(parse_watch_providers(&json!({})).is_empty());
+    }
+}
