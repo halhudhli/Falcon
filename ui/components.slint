@@ -163,16 +163,30 @@ export struct Row {
     cards: [Card],
 }
 
+// Card geometry follows the identity layout: vertical poster
+// (ديوان/برقع/سماء بأحجام مختلفة), wide landscape blade
+// (انقضاض), or horizontal list row with a small poster and text
+// beside it (خيوط). Title alignment follows the identity too.
 export component CardView inherits Rectangle {
     in property <Card> card;
     callback clicked();
-    width: 168px;
-    height: 300px;
+    width: Theme.card-w;
+    height: Theme.card-h;
     background: transparent;
-    Rectangle {
-        y: 0;
+    // list-row panel (خيوط) / centred soft panel (برقع)
+    if Theme.identity == 4 || Theme.identity == 2: Rectangle {
         width: parent.width;
-        height: 252px;
+        height: parent.height;
+        border-radius: Theme.card-radius;
+        background: Theme.surface.with-alpha(Theme.identity == 4 ? 0.92 : 0.45);
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+    Rectangle {
+        x: Theme.identity == 4 ? parent.width - 84px : 0px;
+        y: 0;
+        width: Theme.identity == 4 ? 84px : parent.width;
+        height: Theme.poster-h;
         border-radius: Theme.card-radius;
         background: Theme.surface;
         border-width: 1px;
@@ -192,44 +206,59 @@ export component CardView inherits Rectangle {
             height: 5px;
             background: Theme.gold;
         }
-        // identity ornament on every card corner
-        IdentityMark {
-            x: parent.width - 46px;
-            y: 10px;
+        // identity ornament: corner ديوان/سماء, blade foot انقضاض,
+        // centred slit برقع; خيوط knot sits on the list row itself
+        if Theme.identity != 4: IdentityMark {
+            x: Theme.identity == 1 ? 10px
+                : Theme.identity == 2 ? (parent.width - 36px) / 2
+                : parent.width - 46px;
+            y: Theme.identity == 1 ? parent.height - 46px : 10px;
             size: 36px;
         }
     }
+    if Theme.identity == 4: IdentityMark {
+        x: 14px;
+        y: 38px;
+        size: 36px;
+    }
     Text {
-        y: 258px;
-        width: parent.width;
+        x: 0;
+        y: Theme.identity == 4 ? 30px : Theme.poster-h + 6px;
+        width: Theme.identity == 4 ? parent.width - 100px : parent.width;
         height: 24px;
         text: card.name;
         color: Theme.ivory;
         font-family: Theme.body-font;
-        font-size: 16px;
+        font-size: Theme.identity == 2 ? 19px : 16px;
         font-weight: 700;
-        horizontal-alignment: right;
+        horizontal-alignment: Theme.identity == 1 ? left
+            : Theme.identity == 2 ? center : right;
         overflow: elide;
     }
     Text {
-        y: 282px;
-        width: parent.width;
+        x: 0;
+        y: Theme.identity == 4 ? 58px : Theme.poster-h + 30px;
+        width: Theme.identity == 4 ? parent.width - 100px : parent.width;
         height: 18px;
         text: card.meta;
         color: Theme.ivory-dim;
         font-family: Theme.body-font;
         font-size: 13px;
-        horizontal-alignment: right;
+        horizontal-alignment: Theme.identity == 1 ? left
+            : Theme.identity == 2 ? center : right;
         overflow: elide;
     }
     TouchArea { clicked => { root.clicked(); } }
 }
 
 
+// Section heading alignment is part of each identity layout:
+// يمين ديوان/سماء/خيوط، يسار شفرة الانقضاض، وسط شقّ البرقع.
 export component SectionTitle inherits Text {
     color: Theme.ivory;
     font-family: Theme.display-font;
-    font-size: 30px;
+    font-size: Theme.section-size;
     font-weight: 700;
-    horizontal-alignment: right;
+    horizontal-alignment: Theme.identity == 1 ? left
+        : Theme.identity == 2 ? center : right;
 }
