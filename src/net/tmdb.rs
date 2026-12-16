@@ -139,6 +139,48 @@ pub fn upcoming(key: &str, today: i64) -> Result<Vec<Upcoming>, String> {
     }
 }
 
+/// Next/last episode air dates of one followed series, for episode
+/// alerts: (label, release days, season, episode). Owner's in-app
+/// key only; an undated episode contributes nothing.
+pub fn parse_episode_air_dates(v: &Value) -> Vec<(String, i64, i64, i64)> {
+    let mut out = Vec::new();
+    for field in ["last_episode_to_air", "next_episode_to_air"] {
+        let ep = &v[field];
+        let Some(days) = ep["air_date"]
+            .as_str()
+            .and_then(super::upcoming::parse_date_days)
+        else {
+            continue;
+        };
+        let season = ep["season_number"].as_i64().unwrap_or(0);
+        let episode = ep["episode_number"].as_i64().unwrap_or(0);
+        let mut label = if season > 0 {
+            format!("الموسم {season} · الحلقة {episode}")
+        } else {
+            format!("الحلقة {episode}")
+        };
+        if let Some(name) = ep["name"].as_str().filter(|n| !n.is_empty()) {
+            label = format!("{label} — {name}");
+        }
+        if episode > 0 && out.iter().any(|(_, _, s, e)| *s == season && *e == episode) {
+            continue;
+        }
+        out.push((label, days, season, episode));
+    }
+    out
+}
+
+pub fn episode_air_dates(key: &str, tmdb_id: i64) -> Vec<(String, i64, i64, i64)> {
+    let url = format!(
+        "https://api.themoviedb.org/3/tv/{tmdb_id}?api_key={}&language=ar-SA",
+        enc(key)
+    );
+    match get_json(&url) {
+        Ok(v) => parse_episode_air_dates(&v),
+        Err(_) => Vec::new(),
+    }
+}
+
 // ================= Phase D: person & company pages =================
 // Mawj depth from real TMDB data only, with the owner's in-app key:
 // biography, chronological career timeline, poster works, hidden
@@ -911,4 +953,20 @@ mod entity_tests {
         assert_eq!(companies[0].kind, "company");
         assert_eq!(companies[1].kind, "network");
     }
+    #[test]
+    fn episode_air_dates_parse() {
+        let v = json!({
+            "last_episode_to_air": {"air_date": "2026-12-15", "season_number": 2,
+                "episode_number": 4, "name": "قبل الأخير"},
+            "next_episode_to_air": {"air_date": "2026-12-22", "season_number": 2,
+                "episode_number": 5, "name": ""}
+        });
+        let out = parse_episode_air_dates(&v);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].0, "الموسم 2 · الحلقة 4 — قبل الأخير");
+        assert_eq!(out[1].2, 2);
+        assert_eq!(out[1].3, 5);
+        assert!(parse_episode_air_dates(&json!({})).is_empty());
+    }
 }
+
