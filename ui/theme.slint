@@ -106,6 +106,49 @@ export global Theme {
         : identity == 3 ? 510px
         : identity == 4 ? 540px : 560px;
 
+    // ---- page layout per identity (not colours only) ----
+    // 0 ديوان: دفتري متوسط، شبكة 6، عناوين يمين بخط سجل
+    // 1 انقضاض: بطاقات أفقية عريضة كثيفة، شبكة 3، عناوين يسار
+    // 2 برقع: بطاقات عمودية كبيرة متباعدة، شبكة 4، عناوين وسط
+    // 3 سماء: بطاقات صغيرة مستديرة كثيفة، شبكة 7
+    // 4 خيوط: قائمة أفقية بملصق صغير ونص، عمودان
+    out property <length> card-w: identity == 1 ? 340px
+        : identity == 2 ? 248px
+        : identity == 3 ? 140px
+        : identity == 4 ? 524px : 168px;
+    out property <length> card-h: identity == 1 ? 228px
+        : identity == 2 ? 408px
+        : identity == 3 ? 252px
+        : identity == 4 ? 112px : 300px;
+    out property <length> poster-h: identity == 1 ? 168px
+        : identity == 2 ? 348px
+        : identity == 3 ? 204px
+        : identity == 4 ? 112px : 252px;
+    out property <length> card-step: identity == 1 ? 356px
+        : identity == 2 ? 264px
+        : identity == 3 ? 152px
+        : identity == 4 ? 540px : 184px;
+    out property <length> row-h: identity == 1 ? 236px
+        : identity == 2 ? 416px
+        : identity == 3 ? 260px
+        : identity == 4 ? 120px : 308px;
+    out property <int> grid-cols: identity == 1 ? 3
+        : identity == 2 ? 4
+        : identity == 3 ? 7
+        : identity == 4 ? 2 : 6;
+    out property <length> grid-row-step: identity == 1 ? 252px
+        : identity == 2 ? 432px
+        : identity == 3 ? 276px
+        : identity == 4 ? 128px : 324px;
+    out property <length> page-pad: identity == 1 ? 32px
+        : identity == 2 ? 64px
+        : identity == 3 ? 40px
+        : identity == 4 ? 56px : 48px;
+    out property <length> section-size: identity == 1 ? 34px
+        : identity == 2 ? 32px
+        : identity == 3 ? 26px
+        : identity == 4 ? 28px : 30px;
+
     // motion tempo per identity (انقضاض أسرع، برقع أهدأ)
     out property <duration> fast: identity == 1 ? 90ms
         : identity == 2 ? 240ms
