@@ -82,6 +82,10 @@ pub struct State {
     pub yt_enabled: bool,
     /// Active identity 0..4 (all five kept, none deleted).
     pub identity: i32,
+    /// Seasonal layer: mode 0 auto (by Riyadh date) / 1 off /
+    /// 2 manual preview; manual season 1..6 (see season_name).
+    pub season_mode: i32,
+    pub season_manual: i32,
     pub back_stack: Vec<i32>,
 }
 
@@ -141,6 +145,8 @@ impl State {
             music: Vec::new(),
             yt_enabled: true,
             identity: 0,
+            season_mode: 0,
+            season_manual: 1,
             back_stack: Vec::new(),
         }
     }
@@ -170,6 +176,8 @@ impl State {
         doc["animated_bg"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
         doc["identity"] = json!(self.identity);
+        doc["season_mode"] = json!(self.season_mode);
+        doc["season_manual"] = json!(self.season_manual);
         doc["alerts_enabled"] = json!(self.alerts_enabled);
         let mut muted: Vec<&String> = self.alerts_muted.iter().collect();
         muted.sort();
@@ -203,6 +211,8 @@ impl State {
         self.animated_bg = doc["animated_bg"].as_bool().unwrap_or(true);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
+        self.season_mode = sanitize_season_mode(doc["season_mode"].as_i64().unwrap_or(0));
+        self.season_manual = sanitize_season(doc["season_manual"].as_i64().unwrap_or(1));
         self.alerts_enabled = doc["alerts_enabled"].as_bool().unwrap_or(false);
         if let Some(list) = doc["alerts_muted"].as_array() {
             self.alerts_muted = list
@@ -322,6 +332,70 @@ pub fn identity_name(i: i32) -> &'static str {
     }
 }
 
+
+/// Seasonal layer over the chosen identity (never replaces it).
+/// Season ids: 0 none, 1 winter, 2 spring, 3 summer, 4 autumn,
+/// 5 Saudi National Day (23 September), 6 Saudi Founding Day
+/// (22 February). Religious occasions are deliberately not given a
+/// decorative automatic theme here; they are left to the general
+/// season of their date rather than risk an unworthy treatment.
+pub fn season_name(i: i32) -> &'static str {
+    match i {
+        1 => "الشتاء",
+        2 => "الربيع",
+        3 => "الصيف",
+        4 => "الخريف",
+        5 => "اليوم الوطني السعودي",
+        6 => "يوم التأسيس السعودي",
+        _ => "دون طبقة موسمية",
+    }
+}
+
+pub fn sanitize_season_mode(v: i64) -> i32 {
+    if (0..=2).contains(&v) { v as i32 } else { 0 }
+}
+
+pub fn sanitize_season(v: i64) -> i32 {
+    if (1..=6).contains(&v) { v as i32 } else { 1 }
+}
+
+/// Automatic season for a Gregorian month/day. The two national
+/// occasions get a dignified week around their day (20-26 September,
+/// 19-25 February) and take priority over the general season.
+pub fn season_for_month_day(month: i64, day: i64) -> i32 {
+    if month == 9 && (20..=26).contains(&day) {
+        return 5;
+    }
+    if month == 2 && (19..=25).contains(&day) {
+        return 6;
+    }
+    match month {
+        12 | 1 | 2 => 1,
+        3 | 4 | 5 => 2,
+        6 | 7 | 8 => 3,
+        _ => 4,
+    }
+}
+
+/// Automatic season for an epoch second, by the Riyadh date
+/// (UTC+3, no DST) so the layer turns over at local midnight.
+pub fn season_for_epoch(epoch: i64) -> i32 {
+    let days = (epoch + 3 * 3600).div_euclid(86400);
+    let (_, month, day) = crate::net::sports::civil_from_days(days);
+    season_for_month_day(month, day)
+}
+
+/// The season actually applied for a mode/manual pair at an epoch:
+/// off applies none, manual applies the chosen preview season,
+/// auto applies the season of the Riyadh date.
+pub fn applied_season(mode: i32, manual: i32, epoch: i64) -> i32 {
+    match mode {
+        1 => 0,
+        2 => sanitize_season(manual as i64),
+        _ => season_for_epoch(epoch),
+    }
+}
+
 #[cfg(test)]
 mod identity_tests {
     use super::*;
@@ -336,5 +410,48 @@ mod identity_tests {
         assert_eq!(sanitize_identity(9), 0);
         assert_eq!(identity_name(0), "المِجثم والديوان");
         assert_eq!(identity_name(3), "سماء مقلوبة");
+    }
+
+    #[test]
+    fn season_from_date_boundaries() {
+        // General seasons by month.
+        assert_eq!(season_for_month_day(12, 17), 1);
+        assert_eq!(season_for_month_day(1, 15), 1);
+        assert_eq!(season_for_month_day(3, 1), 2);
+        assert_eq!(season_for_month_day(5, 31), 2);
+        assert_eq!(season_for_month_day(6, 1), 3);
+        assert_eq!(season_for_month_day(8, 31), 3);
+        assert_eq!(season_for_month_day(9, 1), 4);
+        assert_eq!(season_for_month_day(11, 30), 4);
+        // National Day week (23 September) overrides autumn.
+        assert_eq!(season_for_month_day(9, 19), 4);
+        assert_eq!(season_for_month_day(9, 20), 5);
+        assert_eq!(season_for_month_day(9, 23), 5);
+        assert_eq!(season_for_month_day(9, 26), 5);
+        assert_eq!(season_for_month_day(9, 27), 4);
+        // Founding Day week (22 February) overrides winter.
+        assert_eq!(season_for_month_day(2, 18), 1);
+        assert_eq!(season_for_month_day(2, 19), 6);
+        assert_eq!(season_for_month_day(2, 22), 6);
+        assert_eq!(season_for_month_day(2, 25), 6);
+        assert_eq!(season_for_month_day(2, 26), 1);
+    }
+
+    #[test]
+    fn season_epoch_uses_riyadh_date_and_modes() {
+        // 2026-09-22 22:00 UTC is already 23 September in Riyadh.
+        let epoch = crate::net::sports::days_from_civil(2026, 9, 22) * 86400 + 22 * 3600;
+        assert_eq!(season_for_epoch(epoch), 5);
+        assert_eq!(applied_season(0, 1, epoch), 5);
+        assert_eq!(applied_season(1, 5, epoch), 0);
+        assert_eq!(applied_season(2, 3, epoch), 3);
+        // Corrupt persisted values fall back safely.
+        assert_eq!(sanitize_season_mode(9), 0);
+        assert_eq!(sanitize_season_mode(-1), 0);
+        assert_eq!(sanitize_season(0), 1);
+        assert_eq!(sanitize_season(7), 1);
+        for i in 0..=6 {
+            assert!(!season_name(i).is_empty());
+        }
     }
 }
