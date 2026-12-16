@@ -106,9 +106,41 @@ mod android {
     /// Animated home background (HomeBg.java): MediaPlayer surface
     /// behind Slint, active only on the home page with the setting
     /// on. Java also pauses it on activity pause (player/hidden).
+    /// Load an app class through the activity's class loader:
+    /// JNI FindClass on an attached native thread only sees the
+    /// system loader and silently misses app classes (run #235:
+    /// no Java log at all from HomeBg).
+    fn app_class<'a>(
+        env: &mut jni::JNIEnv<'a>,
+        activity: &jni::objects::JObject,
+        name: &str,
+    ) -> Option<jni::objects::JClass<'a>> {
+        let loader = env
+            .call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
+            .ok()?
+            .l()
+            .ok()?;
+        let jname = env.new_string(name).ok()?;
+        let cls = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[jni::objects::JValue::Object(&jname)],
+            )
+            .ok()?
+            .l()
+            .ok()?;
+        if cls.is_null() {
+            None
+        } else {
+            Some(jni::objects::JClass::from(cls))
+        }
+    }
+
     pub fn home_bg_set_active(active: bool) {
         with_env(|env, activity| {
-            if let Ok(cls) = env.find_class("com/halhudhli/falcon/HomeBg") {
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.HomeBg") {
                 let _ = env.call_static_method(
                     &cls,
                     "setActive",
@@ -125,8 +157,8 @@ mod android {
 
     pub fn home_bg_playing() -> bool {
         let mut out = false;
-        with_env(|env, _activity| {
-            if let Ok(cls) = env.find_class("com/halhudhli/falcon/HomeBg") {
+        with_env(|env, activity| {
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.HomeBg") {
                 if let Ok(v) = env.call_static_method(&cls, "isPlaying", "()Z", &[]) {
                     out = v.z().unwrap_or(false);
                 }
