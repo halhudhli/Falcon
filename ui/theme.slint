@@ -8,6 +8,19 @@
 // (agate = depth, gold = accent/focus only, ivory = text).
 export global Theme {
     in-out property <int> identity: 0;
+    // Seasonal layer over the chosen identity (never replaces it):
+    // 0 none, 1 winter, 2 spring, 3 summer, 4 autumn,
+    // 5 Saudi National Day, 6 Saudi Founding Day. Set from Rust by
+    // date (Riyadh) or the settings switch; only the signal colour
+    // is tinted and a light ornament is drawn (ui/app.slint), so
+    // layout, fonts, navigation and text colours never change.
+    in-out property <int> season: 0;
+    out property <color> season-accent: season == 1 ? #7fd4ff
+        : season == 2 ? #7fe0a8
+        : season == 3 ? #ffd166
+        : season == 4 ? #e08a4c
+        : season == 5 ? #2ea86a
+        : season == 6 ? #c9a227 : #00000000;
     out property <int> nav-mode: identity == 1 ? 1
         : identity == 3 ? 3
         : (identity == 2 || identity == 4) ? 2 : 0;
@@ -42,14 +55,20 @@ export global Theme {
         : identity == 4 ? #9fc4bd : #b8b0a0;
     // accent: gold ديوان / ember شفرة / silver-lilac برقع /
     // sun amber سماء / thread teal خيوط
-    out property <color> gold: identity == 1 ? #ff5a26
+    property <color> identity-gold: identity == 1 ? #ff5a26
         : identity == 2 ? #c9a7e8
         : identity == 3 ? #d97706
         : identity == 4 ? #2fc4a8 : #d4af37;
-    out property <color> gold-soft: identity == 1 ? #ffa06b
+    property <color> identity-gold-soft: identity == 1 ? #ffa06b
         : identity == 2 ? #e3ccff
         : identity == 3 ? #b45309
         : identity == 4 ? #7fe0cd : #e9cf7a;
+    // Signal colour tinted toward the season; the light identity is
+    // tinted less so its dark-on-light text contrast is preserved.
+    out property <color> gold: season == 0 ? identity-gold
+        : identity-gold.mix(season-accent, identity == 3 ? 0.25 : 0.45);
+    out property <color> gold-soft: season == 0 ? identity-gold-soft
+        : identity-gold-soft.mix(season-accent, identity == 3 ? 0.2 : 0.35);
     out property <color> gold-ink: identity == 1 ? #2a0d02
         : identity == 2 ? #1d1030
         : identity == 3 ? #ffffff
