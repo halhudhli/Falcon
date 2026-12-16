@@ -251,6 +251,100 @@ pub fn fetch_matches() -> Result<Vec<Match>, String> {
     Ok(matches)
 }
 
+/// Riyadh wall clock "HH:MM:SS" for the honest last-update line.
+pub fn riyadh_clock(epoch: i64) -> String {
+    let rem = (epoch + 3 * 3600).rem_euclid(86400);
+    format!("{:02}:{:02}:{:02}", rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+/// A match worth auto-refreshing while the live page is open: live
+/// now, kicking off within two hours, or just finished.
+pub fn has_live_or_soon(matches: &[Match], now: i64) -> bool {
+    matches.iter().any(|m| {
+        m.state == "in"
+            || (m.state == "pre" && m.kickoff >= now - 3600 && m.kickoff <= now + 2 * 3600)
+            || (m.state == "post" && m.kickoff >= now - 3 * 3600)
+    })
+}
+
+/// Merge fresh scoreboard rows into the current list by fixture
+/// identity, updating state/clock/score in place; fixtures the fresh
+/// rows do not mention keep their last honest values.
+pub fn merge_matches(current: &[Match], fresh: &[Match]) -> Vec<Match> {
+    let mut out = current.to_vec();
+    for f in fresh {
+        if let Some(m) = out.iter_mut().find(|m| {
+            m.league_code == f.league_code
+                && m.home == f.home
+                && m.away == f.away
+                && m.kickoff == f.kickoff
+        }) {
+            m.state = f.state.clone();
+            m.clock = f.clock.clone();
+            m.home_score = f.home_score.clone();
+            m.away_score = f.away_score.clone();
+            if !f.broadcasts.is_empty() {
+                m.broadcasts = f.broadcasts.clone();
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        let rank = |m: &Match| match m.state.as_str() {
+            "in" => 0,
+            "pre" => 1,
+            _ => 2,
+        };
+        rank(a).cmp(&rank(b)).then(a.kickoff.cmp(&b.kickoff))
+    });
+    out
+}
+
+/// Lightweight periodic refresh while the live page is open: only
+/// the leagues/dates that hold a live or imminent fixture are
+/// re-fetched (not all 8 leagues x 5 days), then merged. Err only
+/// if every needed call fails, so the caller keeps the last scores.
+pub fn refresh_live(current: &[Match]) -> Result<Vec<Match>, String> {
+    let now = now_epoch();
+    let mut jobs: Vec<(String, String, String)> = Vec::new();
+    for m in current {
+        let relevant = m.state == "in"
+            || (m.kickoff >= now - 3 * 3600 && m.kickoff <= now + 2 * 3600);
+        if !relevant {
+            continue;
+        }
+        let (y, mo, d) = civil_from_days(m.kickoff.div_euclid(86400));
+        let job = (
+            m.league_code.clone(),
+            m.league.clone(),
+            format!("{y:04}{mo:02}{d:02}"),
+        );
+        if !jobs.contains(&job) {
+            jobs.push(job);
+        }
+    }
+    if jobs.is_empty() {
+        return Ok(current.to_vec());
+    }
+    let results = parallel_map(jobs, 6, |(code, ar, date)| {
+        let url = format!(
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/{code}/scoreboard?dates={date}"
+        );
+        get_json(&url).map(|v| parse_scoreboard(&v, &code, &ar))
+    });
+    let mut ok = 0usize;
+    let mut fresh: Vec<Match> = Vec::new();
+    for r in results {
+        if let Ok(list) = r {
+            ok += 1;
+            fresh.extend(list);
+        }
+    }
+    if ok == 0 {
+        return Err("تعذّر تحديث النتائج".to_string());
+    }
+    Ok(merge_matches(current, &fresh))
+}
+
 fn norm(s: &str) -> String {
     s.to_lowercase()
         .chars()
@@ -345,6 +439,27 @@ mod tests {
         assert_eq!(riyadh_label(kickoff, kickoff), "اليوم 17:30");
         assert_eq!(riyadh_label(kickoff + 86400, kickoff), "غدًا 17:30");
         assert!(riyadh_label(kickoff + 3 * 86400, kickoff).starts_with("السبت"));
+    }
+
+    #[test]
+    fn live_merge_and_clock() {
+        let mut live = parse_scoreboard(&fixture(), "ksa.1", "دوري روشن السعودي").remove(0);
+        let mut fresh = live.clone();
+        fresh.home_score = "3".to_string();
+        fresh.clock = "78'".to_string();
+        fresh.state = "post".to_string();
+        let merged = merge_matches(&[live.clone()], &[fresh]);
+        assert_eq!(merged[0].home_score, "3");
+        assert_eq!(merged[0].state, "post");
+        // A fixture absent from the fresh rows keeps its last values.
+        let kept = merge_matches(&[live.clone()], &[]);
+        assert_eq!(kept[0].home_score, "2");
+        assert!(has_live_or_soon(&[live.clone()], live.kickoff));
+        live.state = "pre".to_string();
+        assert!(has_live_or_soon(&[live.clone()], live.kickoff - 3600));
+        assert!(!has_live_or_soon(&[live.clone()], live.kickoff - 5 * 3600));
+        // 14:30 UTC = 17:30 Riyadh.
+        assert_eq!(riyadh_clock(parse_kickoff("2026-12-16T14:30Z")), "17:30:00");
     }
 
     #[test]
