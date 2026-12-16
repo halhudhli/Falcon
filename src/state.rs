@@ -49,6 +49,8 @@ pub struct State {
     pub yt_videos: Vec<crate::net::youtube::Video>,
     pub music: Vec<crate::net::music::Track>,
     pub yt_enabled: bool,
+    /// Active identity 0..4 (all five kept, none deleted).
+    pub identity: i32,
     pub back_stack: Vec<i32>,
 }
 
@@ -91,6 +93,7 @@ impl State {
             yt_videos: Vec::new(),
             music: Vec::new(),
             yt_enabled: true,
+            identity: 0,
             back_stack: Vec::new(),
         }
     }
@@ -118,6 +121,7 @@ impl State {
         let mut doc = store::settings_read();
         doc["legacy_vo"] = json!(self.legacy_vo);
         doc["yt_enabled"] = json!(self.yt_enabled);
+        doc["identity"] = json!(self.identity);
         if let Some(s) = &self.session {
             let plain = json!({
                 "access_token": s.access_token,
@@ -145,6 +149,7 @@ impl State {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
+        self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
         if let Some(blob) = doc["session_enc"].as_str() {
             if let Some(plain) = bridge::secure_decrypt(blob) {
                 if let Ok(v) = serde_json::from_str::<Value>(&plain) {
@@ -235,4 +240,41 @@ pub fn rows_from_json(v: &Value) -> Vec<RowData> {
         }
     }
     rows
+}
+
+/// Identity index guard: anything outside 0..4 falls back to the
+/// diwan, so a corrupt settings file can never blank the UI.
+pub fn sanitize_identity(v: i64) -> i32 {
+    if (0..=4).contains(&v) {
+        v as i32
+    } else {
+        0
+    }
+}
+
+pub fn identity_name(i: i32) -> &'static str {
+    match i {
+        1 => "الانقضاض",
+        2 => "البرقع",
+        3 => "سماء مقلوبة",
+        4 => "خيوط مشدودة",
+        _ => "المِجثم والديوان",
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn identity_sanitize_and_names() {
+        for i in 0..=4 {
+            assert_eq!(sanitize_identity(i), i as i32);
+            assert!(!identity_name(i as i32).is_empty());
+        }
+        assert_eq!(sanitize_identity(-1), 0);
+        assert_eq!(sanitize_identity(9), 0);
+        assert_eq!(identity_name(0), "المِجثم والديوان");
+        assert_eq!(identity_name(3), "سماء مقلوبة");
+    }
 }
