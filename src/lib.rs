@@ -67,14 +67,23 @@ fn register_arabic_fonts() {
     let r = std::panic::catch_unwind(|| {
         use slint::fontique_012::fontique;
         let mut collection = slint::fontique_012::shared_collection();
-        // One polished pair for stage A (OFL): Amiri display +
-        // IBM Plex Sans Arabic body. Other identity pairs return in
-        // phase H, one at a time, measured.
+        // All five identity font pairs (OFL, SHA-256 pinned in CI):
+        // Amiri+IBM Plex / Reem Kufi+Tajawal / El Messiri+Almarai /
+        // Readex Pro+Rubik / Cairo+Almarai.
         for bytes in [
             include_bytes!("../assets/fonts/Amiri-Regular.ttf").as_slice(),
             include_bytes!("../assets/fonts/Amiri-Bold.ttf").as_slice(),
             include_bytes!("../assets/fonts/IBMPlexSansArabic-Regular.ttf").as_slice(),
             include_bytes!("../assets/fonts/IBMPlexSansArabic-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/ReemKufi.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Tajawal-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Tajawal-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/ElMessiri.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Almarai-Regular.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Almarai-Bold.ttf").as_slice(),
+            include_bytes!("../assets/fonts/ReadexPro.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Rubik.ttf").as_slice(),
+            include_bytes!("../assets/fonts/Cairo.ttf").as_slice(),
         ] {
             let blob = fontique::Blob::new(std::sync::Arc::new(bytes.to_vec()));
             let _ = collection.register_fonts(blob, None);
