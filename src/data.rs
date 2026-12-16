@@ -146,3 +146,18 @@ pub struct Channel {
     pub group: String,
     pub headers: Vec<(String, String)>,
 }
+
+/// One dated episode of a followed series, before alert planning.
+/// `season`/`episode` are 0 when a source dates an episode without
+/// numbering it; dedup then falls back to day + label.
+#[derive(Clone, Debug, Default)]
+pub struct RawAlert {
+    pub typ: String,
+    pub id: String,
+    pub name: String,
+    pub label: String, // الموسم 2 · الحلقة 5 — اسم الحلقة
+    pub days: i64,     // release day, civil days since epoch
+    pub season: i64,
+    pub episode: i64,
+    pub source: String, // addon name or TMDB
+}
