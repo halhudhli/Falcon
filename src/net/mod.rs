@@ -7,6 +7,7 @@ pub mod sports;
 pub mod tmdb;
 pub mod trackers;
 pub mod upcoming;
+pub mod youtube;
 
 use serde_json::Value;
 use std::io::Read;
