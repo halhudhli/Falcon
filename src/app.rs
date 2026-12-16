@@ -6,7 +6,7 @@ use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
 use crate::net::{addons, assistant, iptv, music, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
 use crate::sched::parallel_map;
-use crate::state::{identity_name, lock, rows_from_json, rows_to_json, sanitize_identity, Shared};
+use crate::state::{applied_season, identity_name, lock, rows_from_json, rows_to_json, sanitize_identity, sanitize_season, sanitize_season_mode, season_name, Shared};
 use crate::Theme;
 use crate::store;
 use crate::taste;
@@ -2453,6 +2453,41 @@ fn play_yt(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
     });
 }
 
+
+/// Apply the seasonal layer over the chosen identity: tint +
+/// ornament only, never layout/fonts/navigation/text colours.
+/// Logs only on change so the 300ms tick can re-check the date.
+fn apply_season(ui: &AppWindow, st: &Shared) {
+    let (mode, manual) = {
+        let s = lock(st);
+        (s.season_mode, s.season_manual)
+    };
+    let applied = applied_season(mode, manual, sports::now_epoch());
+    if ui.global::<Theme>().get_season() != applied {
+        ui.global::<Theme>().set_season(applied);
+        lock(st).log(format!(
+            "season active: {applied} ({}) mode={mode}",
+            season_name(applied)
+        ));
+    }
+    ui.set_season_mode(mode);
+    ui.set_season_manual(manual);
+    ui.set_season_note(
+        match mode {
+            1 => "الطبقة الموسمية موقوفة — تُعرض الهوية المختارة وحدها".to_string(),
+            2 => format!(
+                "معاينة يدوية: {} — يُختار «تلقائي» لتتبّع تاريخ اليوم",
+                season_name(manual)
+            ),
+            _ => format!(
+                "الموسم المطبق الآن: {} — يُختار تلقائيًا بحسب تاريخ اليوم بتوقيت الرياض",
+                season_name(applied)
+            ),
+        }
+        .into(),
+    );
+}
+
 fn diag_text(st: &Shared) -> String {
     let s = lock(st);
     let mut out = String::new();
@@ -2470,6 +2505,14 @@ fn diag_text(st: &Shared) -> String {
         out.push_str(&format!("- {}\n", a.name));
     }
     out.push_str(&format!("الهوية: {} ({})\n", identity_name(s.identity), s.identity));
+    out.push_str(&format!(
+        "الثيم الموسمي: الوضع {}، المطبق {} ({})، اليدوي {} ({})\n",
+        match s.season_mode { 1 => "موقوف", 2 => "يدوي للمعاينة", _ => "تلقائي" },
+        season_name(applied_season(s.season_mode, s.season_manual, sports::now_epoch())),
+        applied_season(s.season_mode, s.season_manual, sports::now_epoch()),
+        season_name(s.season_manual),
+        s.season_manual
+    ));
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
     out.push_str(&format!(
         "مكتبتي: {} عملًا، موسوم مشاهَدًا: {}\n",
@@ -3294,6 +3337,36 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_set_season_mode(move |mode| {
+            {
+                let mut s = lock(&st);
+                s.season_mode = sanitize_season_mode(mode as i64);
+                s.persist();
+            }
+            if let Some(ui) = weak.upgrade() {
+                apply_season(&ui, &st);
+            }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_set_season_manual(move |idx| {
+            {
+                let mut s = lock(&st);
+                s.season_manual = sanitize_season(idx as i64);
+                // Picking a season is a preview: switch to manual.
+                s.season_mode = 2;
+                s.persist();
+            }
+            if let Some(ui) = weak.upgrade() {
+                apply_season(&ui, &st);
+            }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_back(move || {
             let target = lock(&st).back_stack.pop().unwrap_or(1);
             if let Some(ui) = weak.upgrade() {
@@ -3329,6 +3402,7 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         ui.global::<Theme>().set_identity(idx);
         lock(st).log(format!("identity active: {idx} ({})", identity_name(idx)));
     }
+    apply_season(ui, st);
     ui.set_legacy_vo(lock(st).legacy_vo);
     ui.set_animated_bg(lock(st).animated_bg);
     ui.set_yt_enabled(lock(st).yt_enabled);
@@ -3371,6 +3445,9 @@ pub fn start(ui: &AppWindow, st: &Shared) {
                     crate::log_stage(&format!("home bg desired active={active}"));
                 }
                 ui.set_bg_playing(active && bridge::home_bg_playing());
+                // Seasonal layer follows the Riyadh date; a no-op
+                // unless the applied season actually changed.
+                apply_season(&ui, &st_tick);
                 // Sports auto-refresh: only while the live page is
                 // open; leaving it stops the periodic fetch.
                 if page == 6 {
