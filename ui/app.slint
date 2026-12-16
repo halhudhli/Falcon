@@ -424,6 +424,78 @@ component IdentityCard inherits Rectangle {
     TouchArea { clicked => { root.clicked(); } }
 }
 
+
+// One seasonal switch chip (mode or manual season preview).
+component SeasonChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+    horizontal-stretch: 1;
+    height: 52px;
+    border-radius: Theme.btn-radius;
+    background: selected ? Theme.gold.with-alpha(0.22) : Theme.surface-2;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.gold : Theme.line;
+    Text {
+        text: root.label;
+        color: selected ? Theme.gold-soft : Theme.ivory;
+        font-family: Theme.body-font;
+        font-size: 17px;
+        font-weight: selected ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Seasonal ornament: a sparse, static scatter along the top edge
+// (snow / petals / light / leaves / dignified green-and-gold /
+// sand diamonds). No animation timers, no touch area, low alpha,
+// drawn under every page so text is never covered and the home
+// video loop stays visible beneath it.
+component SeasonalOrnament inherits Rectangle {
+    background: transparent;
+    if Theme.season != 0: Rectangle {
+        width: parent.width;
+        height: 4px;
+        background: @linear-gradient(90deg,
+            Theme.season-accent.with-alpha(0) 0%,
+            Theme.season-accent.with-alpha(0.85) 50%,
+            Theme.season-accent.with-alpha(0) 100%);
+    }
+    if Theme.season == 3: Rectangle {
+        x: parent.width * 0.04;
+        y: -parent.height * 0.16;
+        width: parent.height * 0.34;
+        height: parent.height * 0.34;
+        border-radius: parent.height * 0.17;
+        background: Theme.season-accent.with-alpha(0.14);
+        border-width: 1px;
+        border-color: Theme.season-accent.with-alpha(0.3);
+    }
+    for p in [
+        { fx: 0.03, fy: 0.05, s: 9px }, { fx: 0.09, fy: 0.13, s: 6px },
+        { fx: 0.15, fy: 0.04, s: 7px }, { fx: 0.22, fy: 0.1, s: 5px },
+        { fx: 0.3, fy: 0.05, s: 8px }, { fx: 0.38, fy: 0.12, s: 6px },
+        { fx: 0.46, fy: 0.04, s: 7px }, { fx: 0.54, fy: 0.09, s: 5px },
+        { fx: 0.62, fy: 0.05, s: 9px }, { fx: 0.7, fy: 0.12, s: 6px },
+        { fx: 0.78, fy: 0.04, s: 7px }, { fx: 0.85, fy: 0.1, s: 5px },
+        { fx: 0.91, fy: 0.05, s: 8px }, { fx: 0.96, fy: 0.13, s: 6px },
+        { fx: 0.06, fy: 0.2, s: 5px }, { fx: 0.94, fy: 0.21, s: 5px },
+    ]: Rectangle {
+        visible: Theme.season != 0;
+        x: parent.width * p.fx;
+        y: parent.height * p.fy;
+        width: (Theme.season == 2 || Theme.season == 4) ? p.s * 1.9 : p.s;
+        height: p.s;
+        border-radius: (Theme.season == 5 || Theme.season == 6) ? 1px : p.s / 2;
+        background: Theme.season-accent.with-alpha(Theme.season == 1 ? 0.5 : 0.42);
+        transform-rotation: (Theme.season == 2 || Theme.season == 4) ? 32deg
+            : (Theme.season == 5 || Theme.season == 6) ? 45deg : 0deg;
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Falcon";
     // Transparent so the home video surface behind Slint shows
@@ -528,6 +600,10 @@ export component AppWindow inherits Window {
     in property <bool> bg-playing: false;
     // episode alerts: master switch (persisted) + honest state line
     in-out property <bool> alerts-enabled: false;
+    // seasonal layer switch: mode 0 auto / 1 off / 2 manual preview
+    in-out property <int> season-mode: 0;
+    in-out property <int> season-manual: 1;
+    in property <string> season-note: "";
     in property <string> alerts-note: "";
     in-out property <string> tmdb-key: "";
     in-out property <string> gemini-key: "";
@@ -576,6 +652,8 @@ export component AppWindow inherits Window {
     callback play-music(int);
     callback set-yt-enabled(bool);
     callback set-identity(int);
+    callback set-season-mode(int);
+    callback set-season-manual(int);
     callback set-animated-bg(bool);
     callback set-alerts-enabled(bool);
     callback set-title-alerts(bool);
@@ -632,6 +710,11 @@ export component AppWindow inherits Window {
         height: parent.height * 0.14;
         border-radius: parent.height * 0.07;
         background: Theme.gold.with-alpha(0.12);
+    }
+
+    SeasonalOrnament {
+        width: parent.width;
+        height: parent.height;
     }
 
     // ================= LOGIN =================
@@ -769,6 +852,7 @@ export component AppWindow inherits Window {
             Rectangle { vertical-stretch: 1; }
             Text {
                 text: root.account-line;
+                height: 24px;
                 color: Theme.ivory-dim;
                 font-size: 13px;
                 horizontal-alignment: center;
@@ -2132,6 +2216,7 @@ export component AppWindow inherits Window {
             }
             Text {
                 text: Str.identities-sub;
+                height: 24px;
                 color: Theme.ivory-dim;
                 font-size: 15px;
                 horizontal-alignment: right;
@@ -2142,6 +2227,78 @@ export component AppWindow inherits Window {
                 color: Theme.ivory-dim;
                 font-size: 17px;
                 horizontal-alignment: right;
+            }
+            Rectangle {
+                height: 256px;
+                border-radius: Theme.panel-radius;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 10px;
+                    Text {
+                        text: Str.seasons;
+                        height: 28px;
+                        color: Theme.ivory;
+                        font-family: Theme.display-font;
+                        font-size: 23px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: Str.seasons-sub;
+                        height: 22px;
+                        color: Theme.ivory-dim;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: stretch;
+                        SeasonChip {
+                            label: Str.season-manual;
+                            selected: root.season-mode == 2;
+                            clicked => { root.set-season-mode(2); }
+                        }
+                        SeasonChip {
+                            label: Str.season-off;
+                            selected: root.season-mode == 1;
+                            clicked => { root.set-season-mode(1); }
+                        }
+                        SeasonChip {
+                            label: Str.season-auto;
+                            selected: root.season-mode == 0;
+                            clicked => { root.set-season-mode(0); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: stretch;
+                        for sc in [
+                            { idx: 6, label: "يوم التأسيس" },
+                            { idx: 5, label: "اليوم الوطني" },
+                            { idx: 4, label: "الخريف" },
+                            { idx: 3, label: "الصيف" },
+                            { idx: 2, label: "الربيع" },
+                            { idx: 1, label: "الشتاء" },
+                        ]: SeasonChip {
+                            label: sc.label;
+                            selected: root.season-mode == 2 && root.season-manual == sc.idx;
+                            clicked => { root.set-season-manual(sc.idx); }
+                        }
+                    }
+                    Text {
+                        text: root.season-note;
+                        height: 22px;
+                        color: Theme.gold-soft;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
             }
             Rectangle {
                 height: 92px;
