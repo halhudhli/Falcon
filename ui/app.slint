@@ -6,6 +6,7 @@ import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTit
 export struct Episode { id: string, label: string, meta: string }
 export struct SourceRow { label: string, detail: string }
 export struct Channel { name: string, now: string, logo: image }
+export struct MatchRow { title: string, detail: string, meta: string, channel: string, live: bool, has-channel: bool }
 
 export component AppWindow inherits Window {
     title: "Falcon";
@@ -55,6 +56,8 @@ export component AppWindow inherits Window {
     in property <string> sources-note: "";
 
     in property <[Channel]> channels;
+    in property <[MatchRow]> matches;
+    in property <string> sports-note: "";
     in property <string> diag-text: "";
     in property <string> exit-text: "";
 
@@ -84,6 +87,8 @@ export component AppWindow inherits Window {
     callback play-source(int);
     callback open-episode(string);
     callback play-channel(int);
+    callback play-match(int);
+    callback refresh-sports();
     callback refresh();
     callback logout();
     callback save-keys();
@@ -698,6 +703,86 @@ export component AppWindow inherits Window {
             placeholder-text: "بحث في القنوات والمجموعات…";
             text <=> root.channel-query;
             edited => { root.search-channels(root.channel-query); }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            GhostButton {
+                width: 220px;
+                height: 52px;
+                text: Str.sports-refresh;
+                clicked => { root.refresh-sports(); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: Str.sports;
+                color: Theme.ivory;
+                font-family: Theme.display-font;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        if root.sports-note != "": Text {
+            text: root.sports-note;
+            color: Theme.ivory-dim;
+            font-size: 15px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        Flickable {
+            height: root.matches.length > 0 ? 164px : 0px;
+            content-width: max(self.width, root.matches.length * 356px);
+            init => {
+                self.content-x = -(self.content-width - self.width);
+            }
+            for m[i] in root.matches: Rectangle {
+                x: parent.width - (i + 1) * 356px + 8px;
+                y: 4px;
+                width: 340px;
+                height: 152px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: m.live ? 2px : 1px;
+                border-color: m.live ? Theme.gold : Theme.line;
+                clip: true;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 5px;
+                    alignment: center;
+                    Text {
+                        text: m.title;
+                        color: Theme.ivory;
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: m.detail;
+                        color: Theme.ivory-dim;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: m.meta;
+                        color: m.live ? Theme.gold : Theme.ivory;
+                        font-size: 17px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: m.channel;
+                        color: m.has-channel ? Theme.gold : Theme.ivory-dim;
+                        font-size: 14px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.play-match(i); } }
+            }
         }
         if root.status != "": Text {
             text: root.status;
