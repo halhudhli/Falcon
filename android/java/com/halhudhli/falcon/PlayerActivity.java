@@ -52,6 +52,9 @@ public class PlayerActivity extends Activity {
     private boolean legacyVo;
     private double startSecs;
     private String meta = "";
+    // SponsorBlock segments from Rust: meta = "sponsor\tstart-end,start-end"
+    private final java.util.List<double[]> sponsorSegs = new java.util.ArrayList<>();
+    private long lastSkipAt;
 
     public static class FalconMpvView extends BaseMPVView {
         private final boolean legacyVo;
@@ -104,6 +107,7 @@ public class PlayerActivity extends Activity {
         headers = orEmpty(getIntent().getStringExtra("headers"));
         subtitles = orEmpty(getIntent().getStringExtra("subtitles"));
         meta = orEmpty(getIntent().getStringExtra("meta"));
+        parseSponsor(meta);
         legacyVo = getIntent().getBooleanExtra("legacy_vo", false);
         startSecs = getIntent().getDoubleExtra("start", 0);
 
@@ -140,6 +144,39 @@ public class PlayerActivity extends Activity {
             status.setText("تعذّر بدء المشغّل.\nيُرجع إلى القائمة لاختيار مصدر آخر.");
         }
         startFdMonitor();
+    }
+
+    private void parseSponsor(String m) {
+        if (!m.startsWith("sponsor\t")) return;
+        for (String part : m.substring(8).split(",")) {
+            String[] ab = part.trim().split("-");
+            if (ab.length != 2) continue;
+            try {
+                double a = Double.parseDouble(ab[0]);
+                double b = Double.parseDouble(ab[1]);
+                if (b > a) sponsorSegs.add(new double[]{a, b});
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        Log.i(TAG, "sponsorblock segments=" + sponsorSegs.size());
+    }
+
+    /** Auto-skip a SponsorBlock segment the playhead is inside. */
+    private void skipSponsor(Double pos) {
+        if (pos == null || sponsorSegs.isEmpty() || userPaused) return;
+        long now = System.currentTimeMillis();
+        if (now - lastSkipAt < 1500) return;
+        for (double[] seg : sponsorSegs) {
+            if (pos >= seg[0] && pos < seg[1] - 0.5) {
+                lastSkipAt = now;
+                mpvView.getMpv().command(new String[]{
+                        "seek", String.valueOf(seg[1]), "absolute"});
+                Log.i(TAG, "sponsorblock skipped " + seg[0] + "-" + seg[1]);
+                runOnUiThread(() -> Toast.makeText(this,
+                        "تُخطّي مقطع رعاية تلقائيًا", Toast.LENGTH_SHORT).show());
+                return;
+            }
+        }
     }
 
     private static String orEmpty(String s) {
@@ -298,6 +335,7 @@ public class PlayerActivity extends Activity {
                             runOnUiThread(() -> status.setVisibility(View.GONE));
                         }
                         saveProgress(pos);
+                        skipSponsor(pos);
                         Boolean eof = mpvView.getMpv().getPropertyBoolean("eof-reached");
                         if (eof != null && eof) {
                             runOnUiThread(this::finish);
