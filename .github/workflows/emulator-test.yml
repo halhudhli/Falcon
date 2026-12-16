@@ -92,6 +92,15 @@ jobs:
           FALCON_VERSION_NAME="$NAME" FALCON_VERSION_CODE=$CODE scripts/build-apk.sh x86_64 "$GITHUB_WORKSPACE/Falcon-emu.apk"
           FALCON_VERSION_NAME="$NAME" FALCON_VERSION_CODE=$CODE scripts/build-apk.sh arm64-v8a "$GITHUB_WORKSPACE/Falcon-arm64.apk"
           ls -lh Falcon-arm64.apk; sha256sum Falcon-arm64.apk
+          # episode alerts gate: permission + receivers really packaged
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$AAPT2" dump permissions Falcon-arm64.apk | tee perms.txt
+          grep -q POST_NOTIFICATIONS perms.txt || { echo "POST_NOTIFICATIONS MISSING"; exit 1; }
+          grep -q RECEIVE_BOOT_COMPLETED perms.txt || { echo "RECEIVE_BOOT_COMPLETED MISSING"; exit 1; }
+          "$AAPT2" dump xmltree Falcon-arm64.apk AndroidManifest.xml > manifest.txt
+          grep -q EpisodeAlertReceiver manifest.txt || { echo "EPISODE RECEIVER MISSING"; exit 1; }
+          grep -q BootReceiver manifest.txt || { echo "BOOT RECEIVER MISSING"; exit 1; }
+          echo "ALERTS_MANIFEST_GATE_OK"
 
       - name: Run Falcon on accelerated emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -128,6 +137,9 @@ jobs:
             grep -q "home bg video playing" shots/logcat-home-bg.txt || (echo "HOME BG NOT PLAYING"; exit 1)
             grep -q "home bg first frame" shots/logcat-home-bg.txt || (echo "HOME BG NO FIRST FRAME"; exit 1)
             echo "HOME_BG_GATE_OK"
+            # episode alerts: off by default, permission not asked yet
+            grep -q "episode alerts enabled=false" shots/logcat-home-bg.txt || (echo "ALERTS STATE NOT LOGGED"; exit 1)
+            echo "ALERTS_GATE_OK"
             # nav rail: movies, live, settings, diagnostics via settings
             adb shell input tap 2456 590; sleep 3
             adb exec-out screencap -p > shots/03-movies.png
