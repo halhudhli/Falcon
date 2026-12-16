@@ -3025,11 +3025,13 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         // plan when the account refresh lands.
         bridge::alerts_rearm();
     }
-    lock(st).log(format!(
-        "episode alerts enabled={} permission={}",
-        lock(st).alerts_enabled,
-        bridge::alerts_permission()
-    ));
+    {
+        let enabled = lock(st).alerts_enabled;
+        let permission = bridge::alerts_permission();
+        lock(st).log(format!(
+            "episode alerts enabled={enabled} permission={permission}"
+        ));
+    }
     render_alerts_note(st, &weak);
     // Home background reconciler: the video runs only on the home
     // page with the setting on; every page change (nav, back, card,
