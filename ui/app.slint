@@ -165,6 +165,62 @@ component PosterRow inherits VerticalLayout {
 }
 
 
+// One taste-board distribution column (genres / decades / ratings),
+// gold bars right-anchored like the entity genre distribution.
+component TasteBars inherits VerticalLayout {
+    in property <string> title;
+    in property <[GenreBar]> bars;
+    spacing: 8px;
+    Text {
+        text: root.title;
+        color: Theme.gold-soft;
+        font-size: 17px;
+        font-weight: 700;
+        horizontal-alignment: right;
+    }
+    if root.bars.length == 0: Text {
+        text: "لا بيانات بعد";
+        color: Theme.ivory-dim;
+        font-size: 15px;
+        horizontal-alignment: right;
+    }
+    for g in root.bars: HorizontalLayout {
+        height: 28px;
+        spacing: 10px;
+        Text {
+            width: 64px;
+            text: g.count;
+            color: Theme.ivory-dim;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 14px;
+            y: 7px;
+            border-radius: 7px;
+            background: Theme.surface-2;
+            Rectangle {
+                x: parent.width - parent.width * g.frac;
+                width: parent.width * g.frac;
+                height: parent.height;
+                border-radius: 7px;
+                background: Theme.gold;
+            }
+        }
+        Text {
+            width: 150px;
+            text: g.label;
+            color: Theme.ivory;
+            font-size: 15px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 // One navigation destination; its active ornament is the identity's:
 // beak notch ديوان / blade انقضاض / eye slit برقع / sky disc سماء /
 // thread knot خيوط. Geometry in rail mode matches stage A exactly.
@@ -399,6 +455,20 @@ export component AppWindow inherits Window {
     // work music: empty model = no trusted match, section hidden
     in property <[MusicRow]> t-music;
     in property <string> t-music-note: "";
+    // phase D rest: collection / facts / Saudi watch providers
+    in property <string> t-collection-name: "";
+    in property <[Card]> t-collection;
+    in property <[SourceRow]> t-facts;
+    in property <string> t-facts-note: "";
+    in property <[ChipRow]> t-providers;
+    in property <string> t-providers-note: "";
+    // taste board in library (computed from the user's own titles)
+    in-out property <bool> taste-open: true;
+    in property <string> taste-summary: "";
+    in property <string> taste-note: "";
+    in property <[GenreBar]> taste-genres;
+    in property <[GenreBar]> taste-decades;
+    in property <[GenreBar]> taste-ratings;
     // person/company page (12)
     in property <string> e-name: "";
     in property <string> e-kind: "";
@@ -899,9 +969,63 @@ export component AppWindow inherits Window {
         height: root.content-h;
         padding: 40px;
         spacing: 20px;
-        SectionTitle {
-            text: page == 2 ? Str.discover : page == 3 ? Str.movies
-                : page == 4 ? Str.series : Str.library;
+        HorizontalLayout {
+            spacing: 16px;
+            if page == 5: GhostButton {
+                width: 220px;
+                height: 52px;
+                text: root.taste-open ? "إخفاء لوحة ذوقي" : "لوحة ذوقي";
+                clicked => { root.taste-open = !root.taste-open; }
+            }
+            SectionTitle {
+                horizontal-stretch: 1;
+                text: page == 2 ? Str.discover : page == 3 ? Str.movies
+                    : page == 4 ? Str.series : Str.library;
+            }
+        }
+        if page == 5 && root.taste-open: Rectangle {
+            border-radius: Theme.panel-radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+                SectionTitle { text: "لوحة ذوقي"; }
+                if root.taste-summary != "": Text {
+                    text: root.taste-summary;
+                    color: Theme.gold-soft;
+                    font-size: 17px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                if root.taste-note != "": Text {
+                    text: root.taste-note;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 36px;
+                    TasteBars {
+                        horizontal-stretch: 1;
+                        title: "توزيع التقييمات";
+                        bars: root.taste-ratings;
+                    }
+                    TasteBars {
+                        horizontal-stretch: 1;
+                        title: "توزيع السنوات";
+                        bars: root.taste-decades;
+                    }
+                    TasteBars {
+                        horizontal-stretch: 1;
+                        title: "توزيع الأنواع";
+                        bars: root.taste-genres;
+                    }
+                }
+            }
         }
         if page == 2: HorizontalLayout {
             spacing: 16px;
@@ -1256,6 +1380,98 @@ export component AppWindow inherits Window {
                 }
                 if root.t-people-note != "": Text {
                     text: root.t-people-note;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                if root.t-collection.length > 1: PosterRow {
+                    title: "سلسلة العمل · " + root.t-collection-name;
+                    cards: root.t-collection;
+                    open(id, typ) => { root.open-card(id, typ); }
+                }
+                if root.t-facts.length > 0: SectionTitle { text: "عن العمل"; }
+                for fact in root.t-facts: Rectangle {
+                    height: 54px;
+                    border-radius: Theme.panel-radius;
+                    background: Theme.surface.with-alpha(0.8);
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 18px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: fact.detail;
+                            color: Theme.ivory;
+                            font-size: 17px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            width: 240px;
+                            text: fact.label;
+                            color: Theme.gold-soft;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if root.t-facts-note != "": Text {
+                    text: root.t-facts-note;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                SectionTitle { text: "أين يُعرض"; }
+                if root.t-providers.length > 0: Flickable {
+                    height: 124px;
+                    content-width: max(self.width, root.t-providers.length * 236px + 96px);
+                    init => { self.content-x = -(self.content-width - self.width); }
+                    for provider[i] in root.t-providers: Rectangle {
+                        x: root.t-providers.length * 236px - (i + 1) * 236px;
+                        width: 220px;
+                        height: 116px;
+                        border-radius: Theme.panel-radius;
+                        background: Theme.surface.with-alpha(0.8);
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            alignment: center;
+                            Image {
+                                height: 48px;
+                                source: provider.photo;
+                                image-fit: contain;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: provider.name;
+                                color: Theme.ivory;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: provider.role;
+                                color: Theme.gold-soft;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+                if root.t-providers-note != "": Text {
+                    text: root.t-providers-note;
                     color: Theme.ivory-dim;
                     font-size: 15px;
                     horizontal-alignment: right;
