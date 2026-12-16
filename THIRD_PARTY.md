@@ -32,3 +32,5 @@ Falcon is GPL-3.0. Source is available in this repository.
   TMDB API but is not endorsed or certified by TMDB; JustWatch
   attribution applies where watch providers are shown).
 - **iptv-org** public channel lists.
+- **ESPN** public scoreboard JSON (no key) for the sports centre inside
+  the live page: fixtures, live scores and listed broadcasters.
