@@ -35,6 +35,8 @@ pub struct State {
     pub generation: u64,
     pub diag: Vec<String>,
     pub exit_text: String,
+    pub simkl_line: String,
+    pub mdblist_line: String,
 }
 
 impl State {
@@ -62,6 +64,8 @@ impl State {
             generation: 0,
             diag: Vec::new(),
             exit_text: String::new(),
+            simkl_line: String::new(),
+            mdblist_line: String::new(),
         }
     }
 
