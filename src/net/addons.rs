@@ -195,20 +195,71 @@ pub fn search_in(addon: &Addon, query: &str) -> Vec<Title> {
     out
 }
 
-/// Enrich a title from the first addon that serves its meta; returns
-/// episodes for series/anime.
-pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
+/// Meta object from the first addon that serves it: (addon name, meta).
+fn fetch_meta(addons: &[Addon], title: &Title) -> Option<(String, Value)> {
     for addon in addons {
         if !addon.serves("meta", &title.typ, &title.id) {
             continue;
         }
         let url = addon.url(&format!("/meta/{}/{}.json", title.typ, enc(&title.id)));
         let Ok(v) = get_json(&url) else { continue };
-        let m = &v["meta"];
-        if m.is_null() {
+        if v["meta"].is_null() {
             continue;
         }
-        if let Some(full) = meta_to_title(m, &addon.name) {
+        return Some((addon.name.clone(), v["meta"].clone()));
+    }
+    None
+}
+
+/// Earliest future episode of a followed series from addon meta
+/// `videos[].released` dates: (label, release days, addon name), plus
+/// whether any meta was actually fetched (honest empty vs failure).
+pub fn upcoming_episode(
+    addons: &[Addon],
+    title: &Title,
+    today: i64,
+) -> (Option<(String, i64, String)>, bool) {
+    let Some((addon_name, m)) = fetch_meta(addons, title) else {
+        return (None, false);
+    };
+    let mut best: Option<(i64, String)> = None;
+    if let Some(videos) = m["videos"].as_array() {
+        for vid in videos.iter().take(600) {
+            let Some(days) = vid["released"]
+                .as_str()
+                .and_then(super::upcoming::parse_date_days)
+            else {
+                continue;
+            };
+            if days < today || days > today + super::upcoming::HORIZON_DAYS {
+                continue;
+            }
+            let season = vid["season"].as_i64().unwrap_or(0);
+            let episode = vid["episode"].as_i64().unwrap_or(0);
+            let mut label = if season > 0 {
+                format!("الموسم {season} · الحلقة {episode}")
+            } else {
+                format!("الحلقة {episode}")
+            };
+            if let Some(name) = vid["title"].as_str().or_else(|| vid["name"].as_str()) {
+                if !name.is_empty() {
+                    label = format!("{label} — {name}");
+                }
+            }
+            if best.as_ref().is_none_or(|(d, _)| days < *d) {
+                best = Some((days, label));
+            }
+        }
+    }
+    (best.map(|(days, label)| (label, days, addon_name)), true)
+}
+
+/// Enrich a title from the first addon that serves its meta; returns
+/// episodes for series/anime.
+pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
+    if let Some((addon_name, m)) = fetch_meta(addons, title) {
+        let m = &m;
+        if let Some(full) = meta_to_title(m, &addon_name) {
             if title.poster.is_empty() {
                 title.poster = full.poster;
             }
