@@ -491,6 +491,7 @@ fn set_tracker_lines(st: &Shared, weak: &Weak<AppWindow>) {
 /// Simkl + MDBList read sync. Honest states when a key/link is absent;
 /// titles merge into the library, completed ids into the watched set.
 pub fn sync_trackers(st: &Shared, weak: &Weak<AppWindow>) {
+    tracker_completion_from_progress(st);
     let (pool, client_id, token, mdb_key) = {
         let s = lock(st);
         (
@@ -564,6 +565,111 @@ pub fn sync_trackers(st: &Shared, weak: &Weak<AppWindow>) {
         }
         set_tracker_lines(&st2, &weak2);
     });
+}
+
+/// Write-back: mirror one user action to Simkl/MDBList when linked.
+/// Fire-and-forget on the network pool; a failure never blocks
+/// playback or the UI, it only moves the diagnostics counters.
+fn tracker_write(
+    st: &Shared,
+    title: Title,
+    action: trackers::TrackerWrite,
+    episode: Option<(i64, i64)>,
+    progress_pct: f64,
+) {
+    let (pool, client_id, token, mdb_key) = {
+        let s = lock(st);
+        (
+            s.pools.net.clone(),
+            s.keys.get("simkl").cloned().unwrap_or_default(),
+            s.keys.get("simkl_token").cloned().unwrap_or_default(),
+            s.keys.get("mdblist").cloned().unwrap_or_default(),
+        )
+    };
+    let simkl_on = !client_id.is_empty() && !token.is_empty();
+    if !simkl_on && mdb_key.is_empty() {
+        return;
+    }
+    let st2 = st.clone();
+    pool.submit(move || {
+        let mut results: Vec<(&str, Result<(), String>)> = Vec::new();
+        if simkl_on {
+            // A movie start is not sent to Simkl (watching would be
+            // rewritten to completed); its completion still is.
+            if !(action == trackers::TrackerWrite::Watching && title.typ == "movie") {
+                results.push((
+                    "Simkl",
+                    trackers::simkl_write(&client_id, &token, &title, action),
+                ));
+            }
+        }
+        if !mdb_key.is_empty() {
+            results.push((
+                "MDBList",
+                trackers::mdblist_write(&mdb_key, &title, action, episode, progress_pct),
+            ));
+        }
+        let mut s = lock(&st2);
+        for (svc, r) in results {
+            match r {
+                Ok(()) => {
+                    s.tracker_write_ok += 1;
+                    s.tracker_write_last =
+                        format!("{svc}: {} — {}", action.label(), title.name);
+                    s.log(format!("tracker write ok {svc} {}", action.label()));
+                }
+                Err(e) => {
+                    s.tracker_write_fail += 1;
+                    s.tracker_write_last =
+                        format!("{svc}: تعذّر {} — {}", action.label(), title.name);
+                    s.log(format!("tracker write failed {svc} {}: {e}", action.label()));
+                }
+            }
+        }
+    });
+}
+
+/// Playback completion from the player's saved progress: at >=90%
+/// the movie/episode is mirrored as watched. Runs when trackers
+/// sync (startup, after account refresh, manual sync); deduped per
+/// video until it is played again.
+fn tracker_completion_from_progress(st: &Shared) {
+    let path = crate::store::data_dir().join("progress.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+    let id = v["id"].as_str().unwrap_or("").to_string();
+    let typ = v["typ"].as_str().unwrap_or("").to_string();
+    let video = v["video"].as_str().unwrap_or("").to_string();
+    let pos = v["pos"].as_f64().unwrap_or(0.0);
+    let dur = v["dur"].as_f64().unwrap_or(0.0);
+    if id.is_empty() || dur <= 0.0 || pos / dur < 0.90 {
+        return;
+    }
+    {
+        let mut s = lock(st);
+        let key = format!("{typ}:{video}");
+        if s.tracker_last_completion == key {
+            return;
+        }
+        s.tracker_last_completion = key;
+        s.watched.insert(format!("{typ}:{id}"));
+    }
+    let title = Title {
+        id,
+        typ: typ.clone(),
+        ..Default::default()
+    };
+    let action = if typ == "movie" {
+        trackers::TrackerWrite::WatchedTitle
+    } else {
+        match trackers::parse_episode(&video) {
+            Some((season, episode)) => {
+                trackers::TrackerWrite::WatchedEpisode { season, episode }
+            }
+            None => trackers::TrackerWrite::WatchedTitle,
+        }
+    };
+    tracker_write(st, title, action, trackers::parse_episode(&video), 100.0);
 }
 
 /// PIN link: request a code, show it, poll until approved/expired.
@@ -1326,6 +1432,39 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             s.progress.get(&format!("{}:{}", s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(), s.current_video)).map(|(p, d)| if *d > 0.0 && p / d < 0.95 { *p } else { 0.0 }).unwrap_or(0.0),
         )
     };
+    // Mirror playback start to the trackers once per video (source
+    // switches do not re-send); playing again re-arms completion.
+    {
+        let (title, pct) = {
+            let mut s = lock(st);
+            let key = format!("{typ}:{video_id}");
+            if s.tracker_last_play == key {
+                (None, 0.0)
+            } else {
+                s.tracker_last_play = key.clone();
+                if s.tracker_last_completion == key {
+                    s.tracker_last_completion.clear();
+                }
+                let pct = s
+                    .progress
+                    .get(&key)
+                    .map(|(p, d)| if *d > 0.0 { p / d * 100.0 } else { 0.0 })
+                    .unwrap_or(0.0);
+                (s.current.clone(), pct)
+            }
+        };
+        if let Some(t) = title {
+            if !t.id.is_empty() {
+                tracker_write(
+                    st,
+                    t,
+                    trackers::TrackerWrite::Watching,
+                    trackers::parse_episode(&video_id),
+                    pct,
+                );
+            }
+        }
+    }
     set_status(weak, "تُجلب الترجمة العربية…", true);
     let pool = lock(st).pools.net.clone();
     let st2 = st.clone();
@@ -1917,6 +2056,16 @@ fn diag_text(st: &Shared) -> String {
     if !s.mdblist_line.is_empty() {
         out.push_str(&format!("{}\n", s.mdblist_line));
     }
+    out.push_str(&format!(
+        "الكتابة الراجعة إلى Simkl/MDBList: {} ناجحة، {} فاشلة{}\n",
+        s.tracker_write_ok,
+        s.tracker_write_fail,
+        if s.tracker_write_last.is_empty() {
+            String::new()
+        } else {
+            format!(" — آخرها: {}", s.tracker_write_last)
+        }
+    ));
     out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
     out.push_str(&format!(
         "موسيقى العمل الحالي: {} مقطعًا{}\n",
@@ -2190,6 +2339,17 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             if let Some(ui) = weak.upgrade() {
                 ui.set_t_in_library(!present);
             }
+            tracker_write(
+                &st,
+                title.clone(),
+                if present {
+                    trackers::TrackerWrite::Remove
+                } else {
+                    trackers::TrackerWrite::Plan
+                },
+                None,
+                0.0,
+            );
             if let Some(sess) = sess {
                 let pool = lock(&st).pools.net.clone();
                 let st2 = st.clone();
@@ -2317,6 +2477,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 (t, s.session.clone())
             };
             if let Some(ui) = weak.upgrade() { ui.set_t_watched(true); }
+            tracker_write(
+                &st,
+                title.clone(),
+                trackers::TrackerWrite::WatchedTitle,
+                None,
+                100.0,
+            );
             if let Some(sess) = sess {
                 let pool = lock(&st).pools.net.clone();
                 let st2 = st.clone();
