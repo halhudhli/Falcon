@@ -2066,6 +2066,10 @@ fn diag_text(st: &Shared) -> String {
             format!(" — آخرها: {}", s.tracker_write_last)
         }
     ));
+    out.push_str(&format!(
+        "خلفية الرئيسية: {}\n",
+        if s.animated_bg { "متحركة" } else { "ملصق ثابت (الحركة موقوفة)" }
+    ));
     out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
     out.push_str(&format!(
         "موسيقى العمل الحالي: {} مقطعًا{}\n",
@@ -2666,6 +2670,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
 
     {
         let st = st.clone();
+        ui.on_set_animated_bg(move |on| {
+            let mut s = lock(&st);
+            s.animated_bg = on;
+            s.persist();
+            s.log(format!("animated_bg={on}"));
+        });
+    }
+
+    {
+        let st = st.clone();
         let weak = weak.clone();
         ui.on_copy_diag(move || {
             bridge::copy_text(&diag_text(&st));
@@ -2785,7 +2799,33 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         lock(st).log(format!("identity active: {idx} ({})", identity_name(idx)));
     }
     ui.set_legacy_vo(lock(st).legacy_vo);
+    ui.set_animated_bg(lock(st).animated_bg);
     ui.set_yt_enabled(lock(st).yt_enabled);
+    // Home background reconciler: the video runs only on the home
+    // page with the setting on; every page change (nav, back, card,
+    // login) is caught here within 300ms, and the Java layer also
+    // pauses on activity pause (player opened / app hidden). The
+    // poster in Slint covers home until frames actually present.
+    {
+        let weak_bg = weak.clone();
+        let last = std::rc::Rc::new(std::cell::Cell::new(None::<bool>));
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(300),
+            move || {
+                let Some(ui) = weak_bg.upgrade() else { return };
+                let active = ui.get_page() == 1 && ui.get_animated_bg();
+                if last.get() != Some(active) {
+                    last.set(Some(active));
+                    bridge::home_bg_set_active(active);
+                    crate::log_stage(&format!("home bg desired active={active}"));
+                }
+                ui.set_bg_playing(active && bridge::home_bg_playing());
+            },
+        );
+        std::mem::forget(timer);
+    }
     ui.set_account_line(account_line(st).into());
     let has_session = lock(st).session.is_some();
     let has_rows = !lock(st).rows.is_empty();
