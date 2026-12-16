@@ -3,7 +3,7 @@
 //! they are kept in memory for the session and never written in clear.
 
 use crate::bridge;
-use crate::data::{Channel, Episode, RowData, Source, Title};
+use crate::data::{Channel, Episode, RowData, Source, Title, Upcoming};
 use crate::net::addons::Addon;
 use crate::net::nuvio::Session;
 use crate::sched::Pools;
@@ -38,6 +38,8 @@ pub struct State {
     pub generation: u64,
     pub diag: Vec<String>,
     pub exit_text: String,
+    pub upcoming: Vec<Upcoming>,
+    pub upcoming_note: String,
     pub simkl_line: String,
     pub mdblist_line: String,
 }
@@ -70,6 +72,8 @@ impl State {
             generation: 0,
             diag: Vec::new(),
             exit_text: String::new(),
+            upcoming: Vec::new(),
+            upcoming_note: String::new(),
             simkl_line: String::new(),
             mdblist_line: String::new(),
         }
