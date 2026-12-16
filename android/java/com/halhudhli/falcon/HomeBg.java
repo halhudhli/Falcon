@@ -107,6 +107,11 @@ public final class HomeBg {
                 @Override public void surfaceDestroyed(SurfaceHolder holder) {
                     surfaceReady = false;
                     pausePlayer("surface destroyed");
+                    // Detach before the surface dies or the codec
+                    // errors out (run #239) and never resumes.
+                    if (player != null) {
+                        try { player.setSurface(null); } catch (Throwable ignored) {}
+                    }
                 }
             });
             // Index 0: behind the Slint surface sibling.
@@ -177,10 +182,15 @@ public final class HomeBg {
                 return false;
             });
             player.setOnErrorListener((mp, what, extra) -> {
+                // Release and forget: apply()/surfaceCreated will
+                // rebuild a fresh player on the next home entry
+                // instead of staying on the poster forever (#239).
                 playing = false;
                 prepared = false;
                 Log.w(TAG, "home bg player error what=" + what + " extra=" + extra
-                        + ", poster only");
+                        + ", will rebuild on next home entry");
+                try { mp.release(); } catch (Throwable ignored) {}
+                if (player == mp) player = null;
                 return true;
             });
             // Stored (uncompressed) in the APK by build-apk.sh so the
@@ -217,6 +227,9 @@ public final class HomeBg {
         if (desired) {
             if (videoView.getVisibility() != View.VISIBLE) {
                 videoView.setVisibility(View.VISIBLE); // surfaceCreated -> apply
+            }
+            if (surfaceReady && player == null && mainActivity != null) {
+                ensurePlayer(mainActivity, videoView.getHolder());
             }
             if (resumed && prepared && surfaceReady && player != null) {
                 try {
