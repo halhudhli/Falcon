@@ -165,11 +165,11 @@ jobs:
             # identity 1 from settings cards, home/discover on top bar
             adb shell input tap 1614 506; sleep 3
             adb exec-out screencap -p > shots/05b-identity-1.png
-            adb shell input tap 2226 84; sleep 4
+            adb shell input tap 1550 84; sleep 4
             adb exec-out screencap -p > shots/05b-home-identity-1.png
-            adb shell input tap 1892 84; sleep 3
+            adb shell input tap 1430 84; sleep 3
             adb exec-out screencap -p > shots/05b-discover-identity-1.png
-            adb shell input tap 222 84; sleep 3
+            adb shell input tap 855 84; sleep 3
             # identity 2 (cards shifted by top bar), left rail nav
             adb shell input tap 1280 674; sleep 3
             adb exec-out screencap -p > shots/05c-identity-2.png
@@ -181,11 +181,11 @@ jobs:
             # identity 3, bottom floating bar nav
             adb shell input tap 946 506; sleep 3
             adb exec-out screencap -p > shots/05d-identity-3.png
-            adb shell input tap 2178 1512; sleep 4
+            adb shell input tap 1530 1512; sleep 4
             adb exec-out screencap -p > shots/05d-home-identity-3.png
-            adb shell input tap 1860 1512; sleep 3
+            adb shell input tap 1400 1512; sleep 3
             adb exec-out screencap -p > shots/05d-discover-identity-3.png
-            adb shell input tap 270 1512; sleep 3
+            adb shell input tap 870 1512; sleep 3
             # identity 4, left thread rail nav
             adb shell input tap 322 506; sleep 3
             adb exec-out screencap -p > shots/05e-identity-4.png
