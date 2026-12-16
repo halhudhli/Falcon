@@ -107,10 +107,16 @@ public final class HomeBg {
                 @Override public void surfaceDestroyed(SurfaceHolder holder) {
                     surfaceReady = false;
                     pausePlayer("surface destroyed");
-                    // Detach before the surface dies or the codec
-                    // errors out (run #239) and never resumes.
+                    // Release outright: a paused player reattached
+                    // to a new surface logs "playing" but presents
+                    // black frames (run #240 screenshot). A fresh
+                    // player per home entry prepares in ~0.3s while
+                    // the poster covers, and cannot error on a dead
+                    // surface (run #239).
                     if (player != null) {
-                        try { player.setSurface(null); } catch (Throwable ignored) {}
+                        try { player.release(); } catch (Throwable ignored) {}
+                        player = null;
+                        prepared = false;
                     }
                 }
             });
