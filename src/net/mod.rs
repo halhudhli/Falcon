@@ -1,6 +1,7 @@
 pub mod addons;
 pub mod assistant;
 pub mod iptv;
+pub mod music;
 pub mod nuvio;
 pub mod servers;
 pub mod sports;
