@@ -46,6 +46,8 @@ pub struct State {
     pub current_companies: Vec<CompanyRef>,
     pub entity: Option<EntityPage>,
     pub entity_generation: u64,
+    pub yt_videos: Vec<crate::net::youtube::Video>,
+    pub yt_enabled: bool,
     pub back_stack: Vec<i32>,
 }
 
@@ -85,6 +87,8 @@ impl State {
             current_companies: Vec::new(),
             entity: None,
             entity_generation: 0,
+            yt_videos: Vec::new(),
+            yt_enabled: true,
             back_stack: Vec::new(),
         }
     }
@@ -111,6 +115,7 @@ impl State {
     pub fn persist(&self) {
         let mut doc = store::settings_read();
         doc["legacy_vo"] = json!(self.legacy_vo);
+        doc["yt_enabled"] = json!(self.yt_enabled);
         if let Some(s) = &self.session {
             let plain = json!({
                 "access_token": s.access_token,
@@ -137,6 +142,7 @@ impl State {
     pub fn load_persisted(&mut self) {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
+        self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         if let Some(blob) = doc["session_enc"].as_str() {
             if let Some(plain) = bridge::secure_decrypt(blob) {
                 if let Ok(v) = serde_json::from_str::<Value>(&plain) {
