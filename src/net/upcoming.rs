@@ -6,7 +6,7 @@
 //! (Riyadh) and within the horizon.
 
 use super::{addons, sports, tmdb};
-use crate::data::{Title, Upcoming};
+use crate::data::{RawAlert, Title, Upcoming};
 use crate::sched::parallel_map;
 use std::collections::HashSet;
 
@@ -16,7 +16,12 @@ const MAX_ITEMS: usize = 60;
 
 /// Today in Riyadh (UTC+3, no DST) as civil days since epoch.
 pub fn today_days() -> i64 {
-    (sports::now_epoch() + 3 * 3600).div_euclid(86400)
+    today_days_at(sports::now_epoch())
+}
+
+/// Riyadh civil day containing an epoch second (UTC+3, no DST).
+pub fn today_days_at(epoch: i64) -> i64 {
+    (epoch + 3 * 3600).div_euclid(86400)
 }
 
 /// "2026-12-20" or "2026-12-20T11:00:00.000Z" -> civil days.
@@ -68,6 +73,9 @@ pub struct Outcome {
     pub items: Vec<Upcoming>,
     /// Honest empty-state / source line, passive Arabic.
     pub note: String,
+    /// Every dated episode of the followed seeds from the same meta
+    /// fetch (episode alerts plan from these, no second fetch).
+    pub episodes: Vec<RawAlert>,
 }
 
 /// Collect upcoming from followed series (addon meta) + TMDB.
@@ -85,21 +93,35 @@ pub fn collect(addons_list: &[addons::Addon], seeds: Vec<Title>, tmdb_key: &str)
     let has_tmdb = !tmdb_key.is_empty();
 
     let mut items: Vec<Upcoming> = Vec::new();
+    let mut episodes: Vec<RawAlert> = Vec::new();
     let mut meta_ok = 0usize;
     if has_seed_source {
         let results = parallel_map(seeds, 6, |seed| {
-            let (found, fetched) = addons::upcoming_episode(addons_list, &seed, today);
-            (seed, found, fetched)
+            let (dates, source) = addons::episode_dates(addons_list, &seed, today);
+            (seed, dates, source)
         });
-        for (seed, found, fetched) in results {
-            if fetched {
-                meta_ok += 1;
+        for (seed, dates, source) in results {
+            let Some(source) = source else { continue };
+            meta_ok += 1;
+            for (label, days, season, episode) in &dates {
+                episodes.push(RawAlert {
+                    typ: seed.typ.clone(),
+                    id: seed.id.clone(),
+                    name: seed.name.clone(),
+                    label: label.clone(),
+                    days: *days,
+                    season: *season,
+                    episode: *episode,
+                    source: source.clone(),
+                });
             }
-            if let Some((label, days, source)) = found {
+            if let Some((label, days, _, _)) =
+                dates.iter().find(|(_, days, _, _)| *days >= today)
+            {
                 items.push(Upcoming {
                     title: seed,
-                    label,
-                    days,
+                    label: label.clone(),
+                    days: *days,
                     source,
                 });
             }
@@ -139,7 +161,7 @@ pub fn collect(addons_list: &[addons::Addon], seeds: Vec<Title>, tmdb_key: &str)
     } else {
         "لا حلقات أو أعمال قادمة معلَنة في الأعمال المتابَعة خلال الأشهر الستة القادمة".to_string()
     };
-    Outcome { items, note }
+    Outcome { items, note, episodes }
 }
 
 #[cfg(test)]
