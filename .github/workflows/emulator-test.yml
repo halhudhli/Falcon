@@ -201,9 +201,7 @@ jobs:
             adb logcat -d > shots/logcat-identities.txt
             for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
             echo "IDENTITIES_GATE_OK"
-            for f in shots/05a-home-identity-0.png shots/05b-home-identity-1.png shots/05c-home-identity-2.png shots/05d-home-identity-3.png shots/05e-home-identity-4.png shots/05a-discover-identity-0.png shots/05b-discover-identity-1.png shots/05c-discover-identity-2.png shots/05d-discover-identity-3.png shots/05e-discover-identity-4.png; do
-              [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1)
-            done
+            for f in shots/05a-home-identity-0.png shots/05b-home-identity-1.png shots/05c-home-identity-2.png shots/05d-home-identity-3.png shots/05e-home-identity-4.png shots/05a-discover-identity-0.png shots/05b-discover-identity-1.png shots/05c-discover-identity-2.png shots/05d-discover-identity-3.png shots/05e-discover-identity-4.png; do [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1); done
             echo "LAYOUT_HOME_GATE_OK"
             # seasonal layer: auto by Riyadh date at start, manual
             # National Day preview from the settings chips (device px
