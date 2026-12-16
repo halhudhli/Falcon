@@ -267,6 +267,7 @@ component IdentityCard inherits Rectangle {
     callback clicked();
     property <bool> selected: Theme.identity == idx;
     horizontal-stretch: 1;
+    min-width: 160px;
     height: 190px;
     border-radius: rad;
     background: bg;
@@ -1823,7 +1824,7 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 spacing: 14px;
-                alignment: end;
+                alignment: stretch;
                 for idc[i] in [
                     { idx: 4, name: "خيوط مشدودة", desc: "خيط عمودي بعُقد يسارًا", fonts: "Cairo + Almarai", bg: #051114, surf: #10262b, accent: #2fc4a8, ink: #eaf6f2, dim: #9fc4bd, display: "Cairo", body: "Almarai", rad: 12px },
                     { idx: 3, name: "سماء مقلوبة", desc: "شريط سفلي عائم نهاري", fonts: "Readex Pro + Rubik", bg: #e9f0f7, surf: #ffffff, accent: #d97706, ink: #152433, dim: #51657c, display: "Readex Pro", body: "Rubik", rad: 30px },
