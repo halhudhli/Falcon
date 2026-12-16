@@ -939,6 +939,19 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             if query.is_empty() {
                 return;
             }
+            {
+                let mut s = lock(&st);
+                let mut hist: Vec<String> = s.keys.get("search_history").cloned().unwrap_or_default()
+                    .split('\n').filter(|x| !x.is_empty() && *x != query).map(|x| x.to_string()).collect();
+                hist.insert(0, query.clone());
+                hist.truncate(8);
+                s.keys.insert("search_history".to_string(), hist.join("\n"));
+                s.persist();
+                let line = hist.join(" · ");
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_search_history(line.into());
+                }
+            }
             set_status(&weak, "يُبحث في كتالوجات الإضافات…", true);
             let pool = lock(&st).pools.net.clone();
             let st2 = st.clone();

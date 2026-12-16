@@ -30,6 +30,7 @@ export component AppWindow inherits Window {
     in property <string> assistant-a: "";
     in property <string> t-cast: "";
     in property <[Card]> related;
+    in property <string> search-history: "";
     in-out property <bool> secret: true;
     in-out property <string> query: "";
 
@@ -440,6 +441,12 @@ export component AppWindow inherits Window {
                 accepted => { root.search(root.query); }
             }
         }
+        if page == 2 && root.search-history != "": Text {
+            text: "بحث سابق: " + root.search-history;
+            color: Theme.ivory-dim;
+            font-size: 16px;
+            horizontal-alignment: right;
+        }
         LineEdit {
             height: 56px;
             placeholder-text: "بحث في القنوات والمجموعات…";
@@ -687,6 +694,12 @@ export component AppWindow inherits Window {
             font-size: 16px;
             horizontal-alignment: right;
             wrap: word-wrap;
+        }
+        if page == 2 && root.search-history != "": Text {
+            text: "بحث سابق: " + root.search-history;
+            color: Theme.ivory-dim;
+            font-size: 16px;
+            horizontal-alignment: right;
         }
         LineEdit {
             height: 56px;
