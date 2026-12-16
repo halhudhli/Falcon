@@ -434,6 +434,8 @@ export component AppWindow inherits Window {
     in property <bool> has-hero: false;
 
     in property <string> t-name: "";
+    in property <bool> t-is-series: false;
+    in-out property <bool> t-alerts: true;
     in property <bool> t-in-library: false;
     in property <bool> t-watched: false;
     in property <string> t-meta: "";
@@ -454,6 +456,9 @@ export component AppWindow inherits Window {
     // reported by the Java MediaPlayer surface (poster until true)
     in-out property <bool> animated-bg: true;
     in property <bool> bg-playing: false;
+    // episode alerts: master switch (persisted) + honest state line
+    in-out property <bool> alerts-enabled: false;
+    in property <string> alerts-note: "";
     in-out property <string> tmdb-key: "";
     in-out property <string> gemini-key: "";
     in-out property <string> simkl-key: "";
@@ -502,6 +507,8 @@ export component AppWindow inherits Window {
     callback set-yt-enabled(bool);
     callback set-identity(int);
     callback set-animated-bg(bool);
+    callback set-alerts-enabled(bool);
+    callback set-title-alerts(bool);
     callback back();
 
     // content area beside/above/below the identity's navigation
@@ -1115,6 +1122,38 @@ export component AppWindow inherits Window {
                         text: root.busy ? Str.loading : Str.play;
                         enabled: !root.busy;
                         clicked => { root.play-best(); }
+                    }
+                }
+                if root.t-is-series: Rectangle {
+                    height: 92px;
+                    border-radius: Theme.panel-radius;
+                    background: Theme.surface.with-alpha(0.85);
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 20px;
+                        alignment: space-between;
+                        Switch {
+                            checked <=> root.t-alerts;
+                            toggled => { root.set-title-alerts(self.checked); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: Str.title-alerts;
+                                color: Theme.ivory;
+                                font-size: 21px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: Str.title-alerts-sub;
+                                color: Theme.ivory-dim;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                            }
+                        }
                     }
                 }
                 if root.t-people.length > 0: SectionTitle { text: "الطاقم والإخراج"; }
@@ -1913,6 +1952,46 @@ export component AppWindow inherits Window {
                         Text {
                             text: Str.animated-bg-sub;
                             color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 128px;
+                border-radius: Theme.panel-radius;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-between;
+                    Switch {
+                        checked <=> root.alerts-enabled;
+                        toggled => { root.set-alerts-enabled(self.checked); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        Text {
+                            text: Str.alerts;
+                            color: Theme.ivory;
+                            font-size: 21px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: Str.alerts-sub;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                        if root.alerts-note != "": Text {
+                            text: root.alerts-note;
+                            color: Theme.gold-soft;
                             font-size: 15px;
                             horizontal-alignment: right;
                             wrap: word-wrap;
