@@ -3,11 +3,11 @@
 
 use crate::bridge;
 use crate::data::{RowData, Title};
-use crate::net::{addons, assistant, iptv, nuvio, servers, tmdb, trackers};
+use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
-use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, Row, SourceRow};
+use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, MatchRow, Row, SourceRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -867,6 +867,7 @@ fn load_live(st: &Shared, weak: &Weak<AppWindow>) {
             }
         });
         set_status(&weak2, "", false);
+        render_matches(&st2, &weak2);
     });
 }
 
@@ -900,6 +901,142 @@ fn render_channels(st: &Shared, weak: &Weak<AppWindow>, query: &str) {
             });
         }
     });
+}
+
+fn set_sports_note(weak: &Weak<AppWindow>, msg: &str) {
+    let msg = msg.to_string();
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_sports_note(msg.into());
+        }
+    });
+}
+
+/// Render match cards, linking each to a user channel where honest
+/// (listed broadcaster/team = shown on; league carrier = candidate).
+fn render_matches(st: &Shared, weak: &Weak<AppWindow>) {
+    let now = sports::now_epoch();
+    let rows: Vec<MatchRow> = {
+        let mut s = lock(st);
+        let channels = s.channels.clone();
+        let mut links = Vec::new();
+        let mut rows = Vec::new();
+        for m in &s.matches {
+            let link = sports::match_channel(m, &channels);
+            links.push(link.map(|(i, _)| i));
+            let meta = match m.state.as_str() {
+                "in" => format!("مباشر {} · {} - {}", m.clock, m.home_score, m.away_score),
+                "post" => format!("انتهت · {} - {}", m.home_score, m.away_score),
+                _ => "لم تبدأ بعد".to_string(),
+            };
+            let channel = match link {
+                Some((i, true)) => format!("تُعرض على: {} — يُنقر للتشغيل", channels[i].name),
+                Some((i, false)) => {
+                    format!("قناة مرشّحة: {} — يُنقر للتشغيل والتحقق", channels[i].name)
+                }
+                None => "لا قناة مطابقة في القائمة بعد".to_string(),
+            };
+            rows.push(MatchRow {
+                title: format!(
+                    "{} × {}",
+                    sports::arabic_team(&m.home),
+                    sports::arabic_team(&m.away)
+                )
+                .into(),
+                detail: format!("{} · {}", m.league, sports::riyadh_label(m.kickoff, now)).into(),
+                meta: meta.into(),
+                channel: channel.into(),
+                live: m.state == "in",
+                has_channel: link.is_some(),
+            });
+        }
+        s.match_channels = links;
+        rows
+    };
+    let weak2 = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let model: Rc<VecModel<MatchRow>> = Rc::new(VecModel::default());
+            for r in rows {
+                model.push(r);
+            }
+            ui.set_matches(ModelRc::from(model));
+        }
+    });
+}
+
+fn load_sports(st: &Shared, weak: &Weak<AppWindow>, force: bool) {
+    {
+        let s = lock(st);
+        if !force && sports::now_epoch() - s.sports_fetched_at < 300 && s.sports_fetched_at > 0 {
+            drop(s);
+            render_matches(st, weak);
+            return;
+        }
+    }
+    set_sports_note(weak, "تُجلب المباريات…");
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || match sports::fetch_matches() {
+        Ok(matches) => {
+            let n = matches.len();
+            let live = matches.iter().filter(|m| m.state == "in").count();
+            {
+                let mut s = lock(&st2);
+                s.log(format!("sports matches: {n} ({live} live)"));
+                s.matches = matches;
+                s.sports_fetched_at = sports::now_epoch();
+            }
+            render_matches(&st2, &weak2);
+            set_sports_note(
+                &weak2,
+                &if n == 0 {
+                    "لا مباريات اليوم أو في الأيام القادمة في الدوريات المتابَعة".to_string()
+                } else {
+                    format!(
+                        "{n} مباراة ({live} مباشرة الآن) — المصدر ESPN بلا مفتاح، بتوقيت الرياض"
+                    )
+                },
+            );
+        }
+        Err(e) => {
+            lock(&st2).log(format!("sports failed: {e}"));
+            set_sports_note(
+                &weak2,
+                "تعذّر جلب المباريات — يُعاد الطلب بزر «تحديث المباريات»",
+            );
+        }
+    });
+}
+
+/// Play a channel by its index in the full channel list.
+fn play_channel_at(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
+    let (ch, legacy) = {
+        let s = lock(st);
+        (s.channels.get(idx).cloned(), s.legacy_vo)
+    };
+    if let Some(ch) = ch {
+        if ch.url.starts_with("stalker-cmd:") {
+            let pool = lock(st).pools.net.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || match iptv::stalker_resolve(&ch.url) {
+                Ok(link) => bridge::play(&link, &ch.name, "", "", 0.0, legacy, ""),
+                Err(e) => toast(&weak2, &e),
+            });
+            return;
+        }
+        let headers = ch
+            .headers
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy, "");
+    } else {
+        toast(weak, "القناة غير متاحة");
+    }
 }
 
 fn render_addons(st: &Shared, weak: &Weak<AppWindow>) {
@@ -1059,7 +1196,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     }
                     render_grid(&st, &weak, titles);
                 }
-                6 => load_live(&st, &weak),
+                6 => {
+                    load_live(&st, &weak);
+                    load_sports(&st, &weak, false);
+                }
                 7 => render_addons(&st, &weak),
                 9 => {
                     let text = diag_text(&st);
@@ -1381,30 +1521,35 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         let weak = weak.clone();
         ui.on_play_channel(move |idx| {
-            let (ch, legacy) = {
-                let s = lock(&st);
-                (s.visible_channels.get(idx.max(0) as usize).and_then(|&i| s.channels.get(i)).cloned().or_else(|| s.channels.get(idx.max(0) as usize).cloned()), s.legacy_vo)
-            };
-            if let Some(ch) = ch {
-                if ch.url.starts_with("stalker-cmd:") {
-                    let pool = lock(&st).pools.net.clone();
-                    let weak2 = weak.clone();
-                    pool.submit(move || match iptv::stalker_resolve(&ch.url) {
-                        Ok(link) => bridge::play(&link, &ch.name, "", "", 0.0, legacy, ""),
-                        Err(e) => toast(&weak2, &e),
-                    });
-                    return;
-                }
-                let headers = ch
-                    .headers
-                    .iter()
-                    .map(|(k, v)| format!("{k}: {v}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy, "");
-            } else {
-                toast(&weak, "القناة غير متاحة");
+            let real = lock(&st)
+                .visible_channels
+                .get(idx.max(0) as usize)
+                .copied()
+                .unwrap_or(idx.max(0) as usize);
+            play_channel_at(&st, &weak, real);
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_play_match(move |idx| {
+            let target = lock(&st)
+                .match_channels
+                .get(idx.max(0) as usize)
+                .copied()
+                .flatten();
+            match target {
+                Some(i) => play_channel_at(&st, &weak, i),
+                None => toast(&weak, "لا قناة مطابقة لهذه المباراة في القائمة بعد"),
             }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_refresh_sports(move || {
+            load_live(&st, &weak);
+            load_sports(&st, &weak, true);
         });
     }
 
