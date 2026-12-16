@@ -16,6 +16,63 @@ pub struct Title {
     pub direct_url: String,
     pub cast: Vec<String>,
     pub director: Vec<String>,
+    pub writer: Vec<String>,
+    /// TMDB numeric id when a source carries it (addon meta
+    /// `moviedb_id`, TMDB rows, Simkl/MDBList ids); 0 = unknown.
+    pub tmdb_id: i64,
+    /// Production companies named by addon meta, when present.
+    pub companies: Vec<CompanyRef>,
+}
+
+/// A person named on a title page or a collaborator list. `id` is the
+/// TMDB person id; 0 means only the name is known (addon meta), and
+/// the page resolves it by search once a TMDB key exists.
+#[derive(Clone, Debug, Default)]
+pub struct PersonRef {
+    pub id: i64,
+    pub name: String,
+    pub role: String,
+    pub photo: String,
+}
+
+/// A production company or TV network. `kind`: company | network.
+#[derive(Clone, Debug, Default)]
+pub struct CompanyRef {
+    pub id: i64,
+    pub kind: String,
+    pub name: String,
+    pub logo: String,
+}
+
+/// One work on a person/company page, with the numbers the depth
+/// sections (gems, genres, timeline) are computed from — all real
+/// TMDB fields, never invented.
+#[derive(Clone, Debug, Default)]
+pub struct EntityWork {
+    pub title: Title,
+    pub role: String,
+    pub year_num: i32,
+    pub rating_f: f64,
+    pub votes: i64,
+    pub popularity: f64,
+    pub genre_ids: Vec<i64>,
+}
+
+/// A full person/company page (phase D, Mawj depth).
+#[derive(Clone, Debug, Default)]
+pub struct EntityPage {
+    pub kind: String, // person | company | network
+    pub id: i64,
+    pub name: String,
+    pub image: String,
+    pub meta_line: String,
+    pub stats_line: String,
+    pub bio: String,
+    pub note: String,
+    pub works: Vec<EntityWork>,
+    pub collaborators: Vec<(PersonRef, usize)>,
+    /// (genre label, fraction of the top genre, work count)
+    pub genre_bars: Vec<(String, f32, usize)>,
 }
 
 impl Title {
