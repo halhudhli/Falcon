@@ -150,23 +150,61 @@ jobs:
             adb exec-out screencap -p > shots/04-live.png
             adb shell input tap 2456 1262; sleep 3
             adb exec-out screencap -p > shots/05-settings.png
-            # identity tour: apply all five from the settings preview
-            # cards (device px = logical x2; centres follow each
-            # identity's own navigation placement), back to identity 0
+            # identity layout tour: apply all five from the settings
+            # preview cards, then photograph HOME and DISCOVER in
+            # each identity (layout differs per identity, not only
+            # colours). Device px = logical x2; nav centres follow
+            # each identity's own placement: right rail ديوان,
+            # top blade انقضاض, left rail برقع/خيوط, bottom bar سماء.
+            # identity 0 (current): home + discover, back to settings
+            adb shell input tap 2456 254; sleep 4
+            adb exec-out screencap -p > shots/05a-home-identity-0.png
+            adb shell input tap 2456 422; sleep 3
+            adb exec-out screencap -p > shots/05a-discover-identity-0.png
+            adb shell input tap 2456 1262; sleep 3
+            # identity 1 from settings cards, home/discover on top bar
             adb shell input tap 1614 506; sleep 3
             adb exec-out screencap -p > shots/05b-identity-1.png
+            adb shell input tap 2226 84; sleep 4
+            adb exec-out screencap -p > shots/05b-home-identity-1.png
+            adb shell input tap 1892 84; sleep 3
+            adb exec-out screencap -p > shots/05b-discover-identity-1.png
+            adb shell input tap 222 84; sleep 3
+            # identity 2 (cards shifted by top bar), left rail nav
             adb shell input tap 1280 674; sleep 3
             adb exec-out screencap -p > shots/05c-identity-2.png
+            adb shell input tap 104 254; sleep 4
+            adb exec-out screencap -p > shots/05c-home-identity-2.png
+            adb shell input tap 104 422; sleep 3
+            adb exec-out screencap -p > shots/05c-discover-identity-2.png
+            adb shell input tap 104 1262; sleep 3
+            # identity 3, bottom floating bar nav
             adb shell input tap 946 506; sleep 3
             adb exec-out screencap -p > shots/05d-identity-3.png
+            adb shell input tap 2178 1512; sleep 4
+            adb exec-out screencap -p > shots/05d-home-identity-3.png
+            adb shell input tap 1860 1512; sleep 3
+            adb exec-out screencap -p > shots/05d-discover-identity-3.png
+            adb shell input tap 270 1512; sleep 3
+            # identity 4, left thread rail nav
             adb shell input tap 322 506; sleep 3
             adb exec-out screencap -p > shots/05e-identity-4.png
+            adb shell input tap 104 254; sleep 4
+            adb exec-out screencap -p > shots/05e-home-identity-4.png
+            adb shell input tap 104 422; sleep 3
+            adb exec-out screencap -p > shots/05e-discover-identity-4.png
+            adb shell input tap 104 1262; sleep 3
+            # back to identity 0 for the season + player gates
             adb shell input tap 2259 506; sleep 3
             adb exec-out screencap -p > shots/05f-identity-0.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat-identities.txt
             for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
             echo "IDENTITIES_GATE_OK"
+            for f in shots/05a-home-identity-0.png shots/05b-home-identity-1.png shots/05c-home-identity-2.png shots/05d-home-identity-3.png shots/05e-home-identity-4.png shots/05a-discover-identity-0.png shots/05b-discover-identity-1.png shots/05c-discover-identity-2.png shots/05d-discover-identity-3.png shots/05e-discover-identity-4.png; do
+              [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1)
+            done
+            echo "LAYOUT_HOME_GATE_OK"
             # seasonal layer: auto by Riyadh date at start, manual
             # National Day preview from the settings chips (device px
             # = logical x2, fixed panel geometry), back to auto; the
