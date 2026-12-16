@@ -3,7 +3,7 @@
 
 use crate::bridge;
 use crate::data::{RowData, Title};
-use crate::net::{addons, assistant, iptv, nuvio, servers, tmdb};
+use crate::net::{addons, assistant, iptv, nuvio, servers, tmdb, trackers};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
@@ -348,6 +348,7 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             s.log(format!("home rows: {n}"));
         }
         render_rows(&st2, &weak2);
+        sync_trackers(&st2, &weak2);
         let line = account_line(&st2);
         let weak3 = weak2.clone();
         let _ = slint::invoke_from_event_loop(move || {
@@ -356,6 +357,175 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             }
         });
         set_status(&weak2, &note, false);
+    });
+}
+
+fn set_tracker_lines(st: &Shared, weak: &Weak<AppWindow>) {
+    let (simkl, mdb) = {
+        let s = lock(st);
+        (s.simkl_line.clone(), s.mdblist_line.clone())
+    };
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_simkl_state(simkl.into());
+            ui.set_mdblist_state(mdb.into());
+        }
+    });
+}
+
+/// Simkl + MDBList read sync. Honest states when a key/link is absent;
+/// titles merge into the library, completed ids into the watched set.
+pub fn sync_trackers(st: &Shared, weak: &Weak<AppWindow>) {
+    let (pool, client_id, token, mdb_key) = {
+        let s = lock(st);
+        (
+            s.pools.net.clone(),
+            s.keys.get("simkl").cloned().unwrap_or_default(),
+            s.keys.get("simkl_token").cloned().unwrap_or_default(),
+            s.keys.get("mdblist").cloned().unwrap_or_default(),
+        )
+    };
+    if client_id.is_empty() && mdb_key.is_empty() {
+        let mut s = lock(st);
+        s.simkl_line = "Simkl غير مربوط — يُدخل معرّف العميل ثم يُربط برمز PIN".to_string();
+        s.mdblist_line = "MDBList غير مربوط — يُدخل المفتاح ثم تُطلب المزامنة".to_string();
+        drop(s);
+        set_tracker_lines(st, weak);
+        return;
+    }
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        if !client_id.is_empty() {
+            let line = if token.is_empty() {
+                "معرّف Simkl محفوظ — يُضغط «ربط Simkl برمز PIN» لإتمام الربط".to_string()
+            } else {
+                match trackers::simkl_sync(&client_id, &token) {
+                    Ok(sync) => {
+                        let mut s = lock(&st2);
+                        for t in sync.titles {
+                            s.titles
+                                .entry(format!("{}:{}", t.typ, t.id))
+                                .or_insert_with(|| t.clone());
+                            if !s.library.iter().any(|x| x.id == t.id && x.typ == t.typ) {
+                                s.library.push(t);
+                            }
+                        }
+                        for w in sync.watched {
+                            s.watched.insert(w);
+                        }
+                        s.log("simkl sync ok");
+                        sync.line
+                    }
+                    Err(e) => {
+                        lock(&st2).log(format!("simkl sync failed: {e}"));
+                        format!("تعذّرت مزامنة Simkl: {e} — يُعاد الربط برمز PIN إن انتهى الرمز")
+                    }
+                }
+            };
+            lock(&st2).simkl_line = line;
+        }
+        if !mdb_key.is_empty() {
+            let line = match trackers::mdblist_sync(&mdb_key) {
+                Ok(sync) => {
+                    let mut s = lock(&st2);
+                    for t in sync.titles {
+                        s.titles
+                            .entry(format!("{}:{}", t.typ, t.id))
+                            .or_insert_with(|| t.clone());
+                        if !s.library.iter().any(|x| x.id == t.id && x.typ == t.typ) {
+                            s.library.push(t);
+                        }
+                    }
+                    s.log("mdblist sync ok");
+                    sync.line
+                }
+                Err(e) => {
+                    lock(&st2).log(format!("mdblist sync failed: {e}"));
+                    format!("تعذّرت مزامنة MDBList: {e}")
+                }
+            };
+            lock(&st2).mdblist_line = line;
+        }
+        set_tracker_lines(&st2, &weak2);
+    });
+}
+
+/// PIN link: request a code, show it, poll until approved/expired.
+/// Runs on one network-pool worker; the token is saved encrypted.
+fn simkl_pin_link(st: &Shared, weak: &Weak<AppWindow>) {
+    // save whatever client id is currently typed before linking
+    if let Some(ui) = weak.upgrade() {
+        let typed = ui.get_simkl_key().trim().to_string();
+        if !typed.is_empty() {
+            let mut s = lock(st);
+            s.keys.insert("simkl".to_string(), typed);
+            s.persist();
+        }
+    }
+    let (pool, client_id) = {
+        let s = lock(st);
+        (
+            s.pools.net.clone(),
+            s.keys.get("simkl").cloned().unwrap_or_default(),
+        )
+    };
+    if client_id.is_empty() {
+        lock(st).simkl_line =
+            "يُدخل معرّف عميل Simkl أولًا (من إعدادات المطوّر في حساب Simkl)".to_string();
+        set_tracker_lines(st, weak);
+        return;
+    }
+    lock(st).simkl_line = "يُطلب رمز PIN من Simkl…".to_string();
+    set_tracker_lines(st, weak);
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let pin = match trackers::simkl_pin_start(&client_id) {
+            Ok(p) => p,
+            Err(e) => {
+                lock(&st2).simkl_line = format!("تعذّر طلب رمز PIN: {e}");
+                set_tracker_lines(&st2, &weak2);
+                return;
+            }
+        };
+        lock(&st2).simkl_line = format!(
+            "يُدخل الرمز {} في {} ويُعتمد — يُنتظر الاعتماد…",
+            pin.user_code, pin.verification_url
+        );
+        set_tracker_lines(&st2, &weak2);
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_secs(pin.expires_in.min(900));
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(pin.interval));
+            if std::time::Instant::now() > deadline {
+                lock(&st2).simkl_line =
+                    "انتهت صلاحية رمز PIN دون اعتماد — يُطلب رمز جديد".to_string();
+                set_tracker_lines(&st2, &weak2);
+                return;
+            }
+            match trackers::simkl_pin_poll(&client_id, &pin.user_code) {
+                Ok(Some(token)) => {
+                    {
+                        let mut s = lock(&st2);
+                        s.keys.insert("simkl_token".to_string(), token);
+                        s.persist();
+                        s.log("simkl linked via PIN");
+                        s.simkl_line = "رُبط Simkl — تُسحب المكتبة…".to_string();
+                    }
+                    set_tracker_lines(&st2, &weak2);
+                    sync_trackers(&st2, &weak2);
+                    return;
+                }
+                Ok(None) => continue,
+                Err(e) => {
+                    lock(&st2).simkl_line = format!("تعذّر إتمام ربط Simkl: {e}");
+                    set_tracker_lines(&st2, &weak2);
+                    return;
+                }
+            }
+        }
     });
 }
 
@@ -774,6 +944,12 @@ fn diag_text(st: &Shared) -> String {
             "المسار الآمن vo=mediacodec_embed + hwdec=mediacodec"
         }
     ));
+    if !s.simkl_line.is_empty() {
+        out.push_str(&format!("{}\n", s.simkl_line));
+    }
+    if !s.mdblist_line.is_empty() {
+        out.push_str(&format!("{}\n", s.mdblist_line));
+    }
     out.push_str("المفاتيح المحفوظة (الطول فقط):\n");
     for (k, v) in &s.keys {
         out.push_str(&format!("- {k}: {} حرفًا\n", v.chars().count()));
@@ -908,6 +1084,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         ui.set_mdblist_key(
                             s.keys.get("mdblist").cloned().unwrap_or_default().into(),
                         );
+                        ui.set_simkl_state(s.simkl_line.clone().into());
+                        ui.set_mdblist_state(s.mdblist_line.clone().into());
                         ui.set_keys_state(
                             if s.keys.is_empty() {
                                 "لا مفاتيح محفوظة بعد".to_string()
@@ -1274,6 +1452,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         s.keys.insert(k.to_string(), v);
                     }
                 }
+                if !s.keys.contains_key("simkl") {
+                    s.keys.remove("simkl_token");
+                }
                 s.persist();
                 let n = s.keys.len();
                 s.log(format!("keys saved: {n}"));
@@ -1284,6 +1465,27 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     }
 
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_simkl_pin(move || simkl_pin_link(&st, &weak));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_sync_trackers(move || {
+            // save a freshly typed MDBList key before syncing
+            if let Some(ui) = weak.upgrade() {
+                let typed = ui.get_mdblist_key().trim().to_string();
+                if !typed.is_empty() {
+                    let mut s = lock(&st);
+                    s.keys.insert("mdblist".to_string(), typed);
+                    s.persist();
+                }
+            }
+            sync_trackers(&st, &weak);
+        });
+    }
     {
         let st = st.clone();
         ui.on_set_legacy_vo(move |on| {
@@ -1359,5 +1561,7 @@ pub fn start(ui: &AppWindow, st: &Shared) {
     }
     if has_session {
         refresh_account(st, &weak);
+    } else {
+        sync_trackers(st, &weak);
     }
 }
