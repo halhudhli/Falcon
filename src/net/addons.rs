@@ -5,7 +5,7 @@
 //! URLs (which carry user config) are never logged.
 
 use super::{enc, get_json, str_list};
-use crate::data::{Episode, RowData, Source, Title};
+use crate::data::{CompanyRef, Episode, RowData, Source, Title};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Default)]
@@ -123,6 +123,43 @@ pub fn fetch_manifest(url: &str) -> Result<Addon, String> {
     })
 }
 
+/// Companies from addon meta when carried: strings, or objects with
+/// id/name/logo under the common key spellings. Ids stay 0 unless the
+/// object itself carries a numeric id.
+fn parse_companies(m: &Value) -> Vec<CompanyRef> {
+    for key in ["productionCompanies", "production_companies", "companies"] {
+        if let Some(list) = m[key].as_array() {
+            let out: Vec<CompanyRef> = list
+                .iter()
+                .filter_map(|c| {
+                    if let Some(name) = c.as_str() {
+                        return (!name.is_empty()).then(|| CompanyRef {
+                            kind: "company".to_string(),
+                            name: name.to_string(),
+                            ..Default::default()
+                        });
+                    }
+                    let name = c["name"].as_str().unwrap_or("");
+                    (!name.is_empty()).then(|| CompanyRef {
+                        id: c["id"].as_i64().unwrap_or(0),
+                        kind: "company".to_string(),
+                        name: name.to_string(),
+                        logo: c["logo"]
+                            .as_str()
+                            .or_else(|| c["logo_path"].as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    })
+                })
+                .collect();
+            if !out.is_empty() {
+                return out;
+            }
+        }
+    }
+    Vec::new()
+}
+
 fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
     let id = m["id"].as_str()?.to_string();
     let name = m["name"].as_str().unwrap_or("").to_string();
@@ -154,6 +191,13 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
         direct_url: String::new(),
         cast: str_list(&m["cast"]),
         director: str_list(&m["director"]),
+        writer: str_list(&m["writer"]),
+        tmdb_id: m["moviedb_id"]
+            .as_i64()
+            .or_else(|| m["tmdb_id"].as_i64())
+            .or_else(|| m["ids"]["tmdb"].as_i64())
+            .unwrap_or(0),
+        companies: parse_companies(m),
     })
 }
 
@@ -283,6 +327,15 @@ pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
             }
             if title.director.is_empty() {
                 title.director = full.director;
+            }
+            if title.writer.is_empty() {
+                title.writer = full.writer;
+            }
+            if title.tmdb_id == 0 {
+                title.tmdb_id = full.tmdb_id;
+            }
+            if title.companies.is_empty() {
+                title.companies = full.companies;
             }
         }
         let mut episodes = Vec::new();
