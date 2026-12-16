@@ -1,6 +1,7 @@
 //! Screen glue: callbacks, account refresh fan-out, rendering models,
 //! poster loading, playback launch. Network/disk never on the UI thread.
 
+use crate::alerts;
 use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
 use crate::net::{addons, assistant, iptv, music, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
@@ -72,6 +73,59 @@ fn toast(weak: &Weak<AppWindow>, msg: &str) {
             ui.set_toast(msg.into());
         }
     });
+}
+
+/// Honest alerts state line for settings (passive Arabic).
+fn alerts_note(st: &Shared) -> String {
+    let (enabled, planned, muted) = {
+        let s = lock(st);
+        (s.alerts_enabled, s.alerts_plan.len(), s.alerts_muted.len())
+    };
+    if !enabled {
+        return "التنبيهات موقوفة — عند التشغيل يُطلب إذن الإشعارات وتُجدول حلقات الأعمال المتابَعة".to_string();
+    }
+    if !bridge::alerts_permission() {
+        return "التنبيهات مفعّلة لكن إذن الإشعارات غير ممنوح بعد — يُمنح من إعدادات النظام إن لم يظهر طلب الإذن".to_string();
+    }
+    let mut note = if planned > 0 {
+        format!("{planned} تنبيهًا مجدولًا لحلقات قادمة من الأعمال المتابَعة")
+    } else {
+        "لا حلقات قادمة مجدولة بعد — تُجدول عند تحديث الحساب من بيانات الإضافات أو TMDB".to_string()
+    };
+    if muted > 0 {
+        note.push_str(&format!(" · {muted} عملًا موقوفة تنبيهاته من صفحته"));
+    }
+    note
+}
+
+fn render_alerts_note(st: &Shared, weak: &Weak<AppWindow>) {
+    let note = alerts_note(st);
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_alerts_note(note.into());
+        }
+    });
+}
+
+/// Recompute the schedule from the last dated episodes and hand it
+/// to AlarmManager, or cancel everything when the switch is off.
+/// The switch therefore disables alerts for real, not just in UI.
+fn apply_alerts(st: &Shared, weak: &Weak<AppWindow>) {
+    let (enabled, plan) = {
+        let mut s = lock(st);
+        s.alerts_plan = alerts::plan(&s.alerts_raw, &s.alerts_muted, alerts::now_epoch());
+        let n = s.alerts_plan.len();
+        let enabled = s.alerts_enabled;
+        s.log(format!("episode alerts planned: {n} enabled={enabled}"));
+        (s.alerts_enabled, s.alerts_plan.clone())
+    };
+    if enabled {
+        bridge::alerts_schedule(&alerts::plan_json(&plan));
+    } else {
+        bridge::alerts_cancel();
+    }
+    render_alerts_note(st, weak);
 }
 
 fn set_status(weak: &Weak<AppWindow>, msg: &str, busy: bool) {
@@ -447,8 +501,13 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                 (s.addons.clone(), s.library.clone())
             };
             seeds.splice(0..0, cont_titles);
+            let seeds_for_alerts = seeds.clone();
             let out = upcoming::collect(&addons_list, seeds, &tmdb_key);
             if lock(&st2).generation == gen {
+                // Episode alerts plan from the same meta dates plus
+                // TMDB next/last episode for followed series.
+                let mut raw = out.episodes.clone();
+                raw.extend(alerts::tmdb_raw(&seeds_for_alerts, &tmdb_key));
                 let mut s = lock(&st2);
                 for u in &out.items {
                     s.titles
@@ -458,8 +517,10 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                 s.log(format!("upcoming: {}", out.items.len()));
                 s.upcoming = out.items;
                 s.upcoming_note = out.note;
+                s.alerts_raw = raw;
                 drop(s);
                 render_upcoming(&st2, &weak2);
+                apply_alerts(&st2, &weak2);
             }
         }
         sync_trackers(&st2, &weak2);
@@ -1164,6 +1225,8 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
             ui.set_t_name(t2.name.clone().into());
+            ui.set_t_is_series(t2.typ == "series" || t2.typ == "anime");
+            ui.set_t_alerts(!lock(&st_img).alerts_muted.contains(&format!("{}:{}", t2.typ, t2.id)));
             ui.set_t_in_library(lock(&st_img).library.iter().any(|x| x.id == t2.id && x.typ == t2.typ));
             ui.set_t_watched(lock(&st_img).watched.contains(&format!("{}:{}", t2.typ, t2.id)));
             ui.set_t_meta(t2.meta_line().into());
@@ -1665,48 +1728,127 @@ fn render_matches(st: &Shared, weak: &Weak<AppWindow>) {
     });
 }
 
+/// Honest sports line: counts, source, last successful update in
+/// Riyadh time, and the auto-refresh promise while live is open.
+fn sports_note_text(st: &Shared) -> String {
+    let s = lock(st);
+    let n = s.matches.len();
+    let live = s.matches.iter().filter(|m| m.state == "in").count();
+    let updated = if s.sports_fetched_at > 0 {
+        format!(
+            " — آخر تحديث {} بتوقيت الرياض",
+            sports::riyadh_clock(s.sports_fetched_at)
+        )
+    } else {
+        String::new()
+    };
+    let auto = if sports::has_live_or_soon(&s.matches, sports::now_epoch()) {
+        " · تُحدَّث النتائج تلقائيًا كل دقيقة أثناء فتح مباشر"
+    } else {
+        ""
+    };
+    let err = if s.sports_auto_error {
+        " · تعذّر آخر تحديث تلقائي وتُعرض آخر نتائج ناجحة"
+    } else {
+        ""
+    };
+    if n == 0 {
+        format!("لا مباريات اليوم أو في الأيام القادمة في الدوريات المتابَعة{updated}{err}")
+    } else {
+        format!("{n} مباراة ({live} مباشرة الآن) — المصدر ESPN بلا مفتاح{updated}{auto}{err}")
+    }
+}
+
+fn finish_sports(st: &Shared, weak: &Weak<AppWindow>, result: Result<Vec<sports::Match>, String>, auto: bool) {
+    match result {
+        Ok(matches) => {
+            let n = matches.len();
+            let live = matches.iter().filter(|m| m.state == "in").count();
+            {
+                let mut s = lock(st);
+                s.log(format!(
+                    "sports {}: {n} ({live} live)",
+                    if auto { "auto-refresh" } else { "matches" }
+                ));
+                s.matches = matches;
+                s.sports_fetched_at = sports::now_epoch();
+                s.sports_fetching = false;
+                s.sports_auto_error = false;
+            }
+            render_matches(st, weak);
+            set_sports_note(weak, &sports_note_text(st));
+        }
+        Err(e) => {
+            {
+                let mut s = lock(st);
+                s.log(format!("sports failed: {e}"));
+                s.sports_fetching = false;
+                if auto {
+                    s.sports_auto_error = true;
+                }
+            }
+            if auto && lock(st).sports_fetched_at > 0 {
+                // Keep the last good scores; the note says so.
+                set_sports_note(weak, &sports_note_text(st));
+            } else {
+                set_sports_note(
+                    weak,
+                    "تعذّر جلب المباريات — يُعاد الطلب بزر «تحديث المباريات»",
+                );
+            }
+        }
+    }
+}
+
 fn load_sports(st: &Shared, weak: &Weak<AppWindow>, force: bool) {
     {
-        let s = lock(st);
+        let mut s = lock(st);
+        if s.sports_fetching {
+            return;
+        }
         if !force && sports::now_epoch() - s.sports_fetched_at < 300 && s.sports_fetched_at > 0 {
             drop(s);
             render_matches(st, weak);
+            set_sports_note(weak, &sports_note_text(st));
             return;
         }
+        s.sports_fetching = true;
+        s.sports_attempt_at = sports::now_epoch();
     }
     set_sports_note(weak, "تُجلب المباريات…");
     let pool = lock(st).pools.net.clone();
     let st2 = st.clone();
     let weak2 = weak.clone();
-    pool.submit(move || match sports::fetch_matches() {
-        Ok(matches) => {
-            let n = matches.len();
-            let live = matches.iter().filter(|m| m.state == "in").count();
-            {
-                let mut s = lock(&st2);
-                s.log(format!("sports matches: {n} ({live} live)"));
-                s.matches = matches;
-                s.sports_fetched_at = sports::now_epoch();
-            }
-            render_matches(&st2, &weak2);
-            set_sports_note(
-                &weak2,
-                &if n == 0 {
-                    "لا مباريات اليوم أو في الأيام القادمة في الدوريات المتابَعة".to_string()
-                } else {
-                    format!(
-                        "{n} مباراة ({live} مباشرة الآن) — المصدر ESPN بلا مفتاح، بتوقيت الرياض"
-                    )
-                },
-            );
+    pool.submit(move || {
+        let result = sports::fetch_matches();
+        finish_sports(&st2, &weak2, result, false);
+    });
+}
+
+/// Periodic refresh while the live page is open (driven by the UI
+/// timer, which stops calling it off that page): re-fetches only
+/// leagues with a live/imminent fixture, at most once a minute.
+fn load_sports_auto(st: &Shared, weak: &Weak<AppWindow>) {
+    let current = {
+        let mut s = lock(st);
+        let now = sports::now_epoch();
+        if s.sports_fetching
+            || s.sports_fetched_at == 0
+            || now - s.sports_attempt_at < 55
+            || !sports::has_live_or_soon(&s.matches, now)
+        {
+            return;
         }
-        Err(e) => {
-            lock(&st2).log(format!("sports failed: {e}"));
-            set_sports_note(
-                &weak2,
-                "تعذّر جلب المباريات — يُعاد الطلب بزر «تحديث المباريات»",
-            );
-        }
+        s.sports_fetching = true;
+        s.sports_attempt_at = now;
+        s.matches.clone()
+    };
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let result = sports::refresh_live(&current);
+        finish_sports(&st2, &weak2, result, true);
     });
 }
 
@@ -2033,6 +2175,22 @@ fn diag_text(st: &Shared) -> String {
     out.push_str(&format!("الهوية: {} ({})\n", identity_name(s.identity), s.identity));
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
     out.push_str(&format!("القادم: {} عنصرًا\n", s.upcoming.len()));
+    out.push_str(&format!(
+        "تنبيهات الحلقات: {} — {} مجدولًا، {} عملًا موقوفًا، إذن الإشعارات {}\n",
+        if s.alerts_enabled { "مفعّلة" } else { "موقوفة" },
+        s.alerts_plan.len(),
+        s.alerts_muted.len(),
+        if bridge::alerts_permission() { "ممنوح" } else { "غير ممنوح" }
+    ));
+    out.push_str(&format!(
+        "الرياضة: {} مباراة — آخر تحديث {}\n",
+        s.matches.len(),
+        if s.sports_fetched_at > 0 {
+            sports::riyadh_clock(s.sports_fetched_at)
+        } else {
+            "لم يُجلب بعد".to_string()
+        }
+    ));
     if let Some(e) = &s.entity {
         out.push_str(&format!(
             "آخر صفحة شخص/شركة: {} ({}) — {} عملًا، {} متعاونًا\n",
@@ -2681,6 +2839,65 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_set_alerts_enabled(move |on| {
+            {
+                let mut s = lock(&st);
+                s.alerts_enabled = on;
+                s.persist();
+                s.log(format!("episode alerts enabled={on}"));
+            }
+            if on {
+                // Permission is asked only here, on activation.
+                bridge::alerts_request_permission();
+            }
+            apply_alerts(&st, &weak);
+            toast(
+                &weak,
+                if on {
+                    "فُعّلت تنبيهات الحلقات"
+                } else {
+                    "أُوقفت تنبيهات الحلقات وأُلغيت المجدولة"
+                },
+            );
+            // No plan yet (fresh enable): collect dates now.
+            if on && lock(&st).alerts_raw.is_empty() {
+                refresh_account(&st, &weak);
+            }
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_set_title_alerts(move |on| {
+            let title = lock(&st).current.clone();
+            let Some(title) = title else { return };
+            {
+                let mut s = lock(&st);
+                let key = format!("{}:{}", title.typ, title.id);
+                if on {
+                    s.alerts_muted.remove(&key);
+                } else {
+                    s.alerts_muted.insert(key);
+                }
+                s.persist();
+                s.log(format!("title alerts {}={on}", title.id));
+            }
+            apply_alerts(&st, &weak);
+            toast(
+                &weak,
+                if on {
+                    "فُعّلت تنبيهات حلقات هذا العمل"
+                } else {
+                    "أُوقفت تنبيهات حلقات هذا العمل"
+                },
+            );
+        });
+    }
+
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_copy_diag(move || {
             bridge::copy_text(&diag_text(&st));
             toast(&weak, "نُسخ تقرير التشخيص");
@@ -2801,6 +3018,19 @@ pub fn start(ui: &AppWindow, st: &Shared) {
     ui.set_legacy_vo(lock(st).legacy_vo);
     ui.set_animated_bg(lock(st).animated_bg);
     ui.set_yt_enabled(lock(st).yt_enabled);
+    ui.set_alerts_enabled(lock(st).alerts_enabled);
+    if lock(st).alerts_enabled {
+        // Alarms survive in prefs; re-arm in case of reboot/update
+        // paths the boot receiver missed. Fresh dates replace the
+        // plan when the account refresh lands.
+        bridge::alerts_rearm();
+    }
+    lock(st).log(format!(
+        "episode alerts enabled={} permission={}",
+        lock(st).alerts_enabled,
+        bridge::alerts_permission()
+    ));
+    render_alerts_note(st, &weak);
     // Home background reconciler: the video runs only on the home
     // page with the setting on; every page change (nav, back, card,
     // login) is caught here within 300ms, and the Java layer also
@@ -2808,20 +3038,43 @@ pub fn start(ui: &AppWindow, st: &Shared) {
     // poster in Slint covers home until frames actually present.
     {
         let weak_bg = weak.clone();
+        let st_tick = st.clone();
         let last = std::rc::Rc::new(std::cell::Cell::new(None::<bool>));
+        let last_alerts_note = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
         let timer = slint::Timer::default();
         timer.start(
             slint::TimerMode::Repeated,
             std::time::Duration::from_millis(300),
             move || {
                 let Some(ui) = weak_bg.upgrade() else { return };
-                let active = ui.get_page() == 1 && ui.get_animated_bg();
+                let page = ui.get_page();
+                let active = page == 1 && ui.get_animated_bg();
                 if last.get() != Some(active) {
                     last.set(Some(active));
                     bridge::home_bg_set_active(active);
                     crate::log_stage(&format!("home bg desired active={active}"));
                 }
                 ui.set_bg_playing(active && bridge::home_bg_playing());
+                // Sports auto-refresh: only while the live page is
+                // open; leaving it stops the periodic fetch.
+                if page == 6 {
+                    load_sports_auto(&st_tick, &weak_bg);
+                }
+                // Notification tap: open the episode's title once.
+                if let Some((typ, id)) = bridge::poll_open_request() {
+                    crate::log_stage(&format!("episode alert open: {typ}:{id}"));
+                    lock(&st_tick).back_stack.push(1);
+                    open_title(&st_tick, &weak_bg, id, typ);
+                }
+                // Keep the alerts state line honest after the
+                // permission dialog resolves.
+                if page == 7 {
+                    let note = alerts_note(&st_tick);
+                    if *last_alerts_note.borrow() != note {
+                        *last_alerts_note.borrow_mut() = note.clone();
+                        ui.set_alerts_note(note.into());
+                    }
+                }
             },
         );
         std::mem::forget(timer);
