@@ -30,6 +30,11 @@ fn to_title(m: &Value, typ: &str) -> Option<Title> {
         id: format!("tmdb:{id}"),
         typ: typ.to_string(),
         name,
+        original: m["original_title"]
+            .as_str()
+            .or_else(|| m["original_name"].as_str())
+            .unwrap_or("")
+            .to_string(),
         poster: poster(&m["poster_path"], "w342"),
         background: poster(&m["backdrop_path"], "w1280"),
         year: date.chars().take(4).collect(),
@@ -519,6 +524,33 @@ fn resolve_title_id(key: &str, title: &Title) -> Option<i64> {
         }
     }
     None
+}
+
+/// Original title + year + anime flag from TMDB details, for precise
+/// work-music matching. Anime = Animation genre (16) with Japanese
+/// original language, so western cartoons stay on the soundtrack path.
+pub fn original_info(key: &str, title: &Title) -> Option<(String, i32, bool)> {
+    let id = resolve_title_id(key, title)?;
+    let kind = if title.typ == "movie" { "movie" } else { "tv" };
+    let v = api(key, &format!("{kind}/{id}")).ok()?;
+    let original = v["original_title"]
+        .as_str()
+        .or_else(|| v["original_name"].as_str())
+        .unwrap_or("")
+        .to_string();
+    if original.is_empty() {
+        return None;
+    }
+    let date = v["release_date"]
+        .as_str()
+        .or_else(|| v["first_air_date"].as_str())
+        .unwrap_or("");
+    let year = date.get(..4).and_then(|y| y.parse::<i32>().ok()).unwrap_or(0);
+    let animation = v["genres"]
+        .as_array()
+        .is_some_and(|gs| gs.iter().any(|g| g["id"].as_i64() == Some(16)));
+    let anime = animation && v["original_language"].as_str() == Some("ja");
+    Some((original, year, anime))
 }
 
 pub fn title_credits(
