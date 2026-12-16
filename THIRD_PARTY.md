@@ -26,8 +26,10 @@ Falcon is GPL-3.0. Source is available in this repository.
   GPL/LGPL; the AAR wrapper classes are a binary dependency only — no
   Kotlin is written in this project.
 - **Slint** (GPL-3.0) — UI toolkit.
-- **Amiri** and **IBM Plex Sans Arabic** fonts (SIL OFL 1.1), fetched in
-  CI from google/fonts with pinned SHA-256 (`scripts/fetch-fonts.sh`).
+- Identity font pairs (SIL OFL 1.1), fetched in CI from google/fonts
+  with pinned SHA-256 (`scripts/fetch-fonts.sh`): **Amiri** + **IBM
+  Plex Sans Arabic**, **Reem Kufi** + **Tajawal**, **El Messiri** +
+  **Almarai**, **Readex Pro** + **Rubik**, **Cairo** + **Almarai**.
 - Rust crates: ureq (MIT/Apache-2.0), serde_json (MIT/Apache-2.0),
   flate2 (MIT/Apache-2.0), sha2 (MIT/Apache-2.0), image (MIT/Apache-2.0),
   jni (MIT/Apache-2.0).
