@@ -43,3 +43,11 @@ Falcon is GPL-3.0. Source is available in this repository.
   trending to the official most-popular chart. Not endorsed by YouTube.
 - **ESPN** public scoreboard JSON (no key) for the sports centre inside
   the live page: fixtures, live scores and listed broadcasters.
+- **AnimeThemes** (animethemes.moe, GraphQL endpoint, no key) — anime
+  opening/ending themes matched by original name + year + format;
+  video/audio files stream from their CDN in the player.
+- **Tunefind** (tunefind.com public pages; paid API not used) and
+  **iTunes Search** (Apple, free, no key) — movie/series soundtrack
+  track lists matched by original name + year + type; playback via
+  the ad-free YouTube path, iTunes 30s previews as labelled fallback.
+  Not endorsed by Apple or Tunefind.
