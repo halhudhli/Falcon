@@ -3,11 +3,11 @@
 
 use crate::bridge;
 use crate::data::{RowData, Title};
-use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers};
+use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers, upcoming};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
-use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, MatchRow, Row, SourceRow};
+use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, MatchRow, Row, SourceRow, UpcomingRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -17,6 +17,8 @@ thread_local! {
     static ROWS_MODEL: RefCell<Option<Rc<VecModel<Row>>>> = const { RefCell::new(None) };
     static GRID_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
     static CHANNELS_MODEL: RefCell<Option<Rc<VecModel<UiChannel>>>> = const { RefCell::new(None) };
+    static UPCOMING_MODEL: RefCell<Option<Rc<VecModel<UpcomingRow>>>> = const { RefCell::new(None) };
+    static CONTINUE_CARDS: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -103,8 +105,38 @@ pub fn render_rows(st: &Shared, weak: &Weak<AppWindow>) {
         } else {
             ui.set_has_hero(false);
         }
+        // continue-watching renders first, then «القادم», then the rest
+        let has_continue = rows.first().is_some_and(|r| r.title == "متابعة المشاهدة");
+        ui.set_has_continue(has_continue);
+        let rest: &[RowData] = if has_continue { &rows[1..] } else { &rows };
+        if has_continue {
+            let cards: Rc<VecModel<Card>> = Rc::new(VecModel::default());
+            for t in &rows[0].titles {
+                cards.push(card(t));
+            }
+            ui.set_continue_row(Row {
+                title: rows[0].title.clone().into(),
+                cards: ModelRc::from(cards.clone()),
+            });
+            CONTINUE_CARDS.with(|m| *m.borrow_mut() = Some(cards));
+            for (ci, t) in rows[0].titles.iter().enumerate() {
+                if t.poster.is_empty() {
+                    continue;
+                }
+                load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+                    CONTINUE_CARDS.with(|m| {
+                        if let Some(cards) = m.borrow().as_ref() {
+                            if let Some(mut c) = cards.row_data(ci) {
+                                c.poster = img;
+                                cards.set_row_data(ci, c);
+                            }
+                        }
+                    });
+                });
+            }
+        }
         let model: Rc<VecModel<Row>> = Rc::new(VecModel::default());
-        for row in &rows {
+        for row in rest {
             let cards: Rc<VecModel<Card>> = Rc::new(VecModel::default());
             for t in &row.titles {
                 cards.push(card(t));
@@ -117,7 +149,7 @@ pub fn render_rows(st: &Shared, weak: &Weak<AppWindow>) {
         ui.set_rows(ModelRc::from(model.clone()));
         ROWS_MODEL.with(|m| *m.borrow_mut() = Some(model));
         // posters, visible rows first
-        for (ri, row) in rows.iter().enumerate() {
+        for (ri, row) in rest.iter().enumerate() {
             for (ci, t) in row.titles.iter().enumerate() {
                 if t.poster.is_empty() {
                     continue;
@@ -168,6 +200,55 @@ fn render_grid(st: &Shared, weak: &Weak<AppWindow>, titles: Vec<Title>) {
     });
 }
 
+/// «القادم» model shared by the home section and its full page;
+/// countdown recomputed at render from the stored release day.
+fn render_upcoming(st: &Shared, weak: &Weak<AppWindow>) {
+    let (items, note) = {
+        let s = lock(st);
+        (s.upcoming.clone(), s.upcoming_note.clone())
+    };
+    let today = upcoming::today_days();
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<UpcomingRow>> = Rc::new(VecModel::default());
+        for u in &items {
+            model.push(UpcomingRow {
+                id: u.title.id.clone().into(),
+                typ: u.title.typ.clone().into(),
+                name: u.title.name.clone().into(),
+                detail: format!("{} · {}", u.label, u.source).into(),
+                when: format!(
+                    "{} · {}",
+                    upcoming::countdown(u.days - today),
+                    upcoming::date_label(u.days)
+                )
+                .into(),
+                poster: Image::default(),
+            });
+        }
+        ui.set_upcoming(ModelRc::from(model.clone()));
+        ui.set_upcoming_note(note.into());
+        UPCOMING_MODEL.with(|m| *m.borrow_mut() = Some(model));
+        for (ci, u) in items.iter().enumerate() {
+            if u.title.poster.is_empty() {
+                continue;
+            }
+            load_image(&st2, u.title.poster.clone(), 336, 504, move |img| {
+                UPCOMING_MODEL.with(|m| {
+                    if let Some(model) = m.borrow().as_ref() {
+                        if let Some(mut c) = model.row_data(ci) {
+                            c.poster = img;
+                            model.set_row_data(ci, c);
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
 fn account_line(st: &Shared) -> String {
     let s = lock(st);
     match &s.session {
@@ -199,6 +280,7 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
     let weak2 = weak.clone();
     pool.submit(move || {
         let mut rows: Vec<RowData> = Vec::new();
+        let mut cont_titles: Vec<Title> = Vec::new();
         let mut note = String::new();
         if let Some(mut sess) = session {
             match nuvio::addon_urls(&sess) {
@@ -281,6 +363,7 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                                 }
                             }
                         }
+                        cont_titles = cont.clone();
                         if !cont.is_empty() {
                             rows.insert(
                                 0,
@@ -348,6 +431,29 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             s.log(format!("home rows: {n}"));
         }
         render_rows(&st2, &weak2);
+        // «القادم»: followed-series episodes (addon meta) + TMDB
+        // releases with the in-app key; honest note when no source.
+        {
+            let (addons_list, mut seeds) = {
+                let s = lock(&st2);
+                (s.addons.clone(), s.library.clone())
+            };
+            seeds.splice(0..0, cont_titles);
+            let out = upcoming::collect(&addons_list, seeds, &tmdb_key);
+            if lock(&st2).generation == gen {
+                let mut s = lock(&st2);
+                for u in &out.items {
+                    s.titles
+                        .entry(format!("{}:{}", u.title.typ, u.title.id))
+                        .or_insert_with(|| u.title.clone());
+                }
+                s.log(format!("upcoming: {}", out.items.len()));
+                s.upcoming = out.items;
+                s.upcoming_note = out.note;
+                drop(s);
+                render_upcoming(&st2, &weak2);
+            }
+        }
         sync_trackers(&st2, &weak2);
         let line = account_line(&st2);
         let weak3 = weak2.clone();
@@ -1073,6 +1179,7 @@ fn diag_text(st: &Shared) -> String {
         out.push_str(&format!("- {}\n", a.name));
     }
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
+    out.push_str(&format!("القادم: {} عنصرًا\n", s.upcoming.len()));
     out.push_str(&format!(
         "المشغّل: {}\n",
         if s.legacy_vo {
