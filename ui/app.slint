@@ -19,16 +19,16 @@ export struct MusicRow { label: string, detail: string, thumb: image }
 component CatalogRow inherits VerticalLayout {
     in property <Row> data;
     callback open(string, string);
-    spacing: 12px;
-    padding-left: 48px;
-    padding-right: 48px;
+    spacing: Theme.identity == 2 ? 18px : 12px;
+    padding-left: Theme.page-pad;
+    padding-right: Theme.page-pad;
     SectionTitle { text: root.data.title; }
     Flickable {
-        height: 308px;
-        content-width: max(self.width, root.data.cards.length * 184px + 96px);
+        height: Theme.row-h;
+        content-width: max(self.width, root.data.cards.length * Theme.card-step + 96px);
         init => { self.content-x = -(self.content-width - self.width); }
         for card[i] in root.data.cards: CardView {
-            x: root.data.cards.length * 184px - (i + 1) * 184px;
+            x: root.data.cards.length * Theme.card-step - i * Theme.card-step - Theme.card-w;
             card: card;
             clicked => { root.open(card.id, card.typ); }
         }
@@ -43,8 +43,11 @@ component UpcomingSection inherits VerticalLayout {
     callback open(string, string);
     callback view-all();
     spacing: 12px;
-    padding-left: 48px;
-    padding-right: 48px;
+    padding-left: Theme.page-pad;
+    padding-right: Theme.page-pad;
+    property <length> up-w: Theme.identity == 1 ? 420px
+        : Theme.identity == 2 ? 380px
+        : Theme.identity == 4 ? 520px : 340px;
     HorizontalLayout {
         spacing: 16px;
         GhostButton {
@@ -76,14 +79,14 @@ component UpcomingSection inherits VerticalLayout {
         }
     }
     if root.items.length > 0: Flickable {
-        height: 164px;
-        content-width: max(self.width, root.items.length * 356px);
+        height: Theme.identity == 4 ? 132px : 164px;
+        content-width: max(self.width, root.items.length * (root.up-w + 16px));
         init => { self.content-x = -(self.content-width - self.width); }
         for u[i] in root.items: Rectangle {
-            x: parent.width - (i + 1) * 356px + 8px;
+            x: parent.width - i * (root.up-w + 16px) - root.up-w;
             y: 4px;
-            width: 340px;
-            height: 152px;
+            width: root.up-w;
+            height: Theme.identity == 4 ? 120px : 152px;
             border-radius: Theme.panel-radius;
             background: Theme.surface;
             border-width: 1px;
@@ -153,11 +156,11 @@ component PosterRow inherits VerticalLayout {
     spacing: 12px;
     SectionTitle { text: root.title; }
     Flickable {
-        height: 308px;
-        content-width: max(self.width, root.cards.length * 184px + 96px);
+        height: Theme.row-h;
+        content-width: max(self.width, root.cards.length * Theme.card-step + 96px);
         init => { self.content-x = -(self.content-width - self.width); }
         for card[i] in root.cards: CardView {
-            x: root.cards.length * 184px - (i + 1) * 184px;
+            x: root.cards.length * Theme.card-step - i * Theme.card-step - Theme.card-w;
             card: card;
             clicked => { root.open(card.id, card.typ); }
         }
@@ -915,76 +918,163 @@ export component AppWindow inherits Window {
             spacing: 26px;
             padding-bottom: 40px;
 
-            // hero: the work swallows the screen, title floats on it
+            // Hero geometry per identity, not colours only:
+            // 0 ديوان: لوحة دفترية صلبة يمينًا بخط ذهبي، نص يمين
+            // 1 انقضاض: نص أسفل يسار فوق شفرة قطرية، عنوان ضخم
+            // 2 برقع: عمل فني مؤطّر متناظر ونص وسط شقّ العين
+            // 3 سماء: عمل فني علوي ولوحة فاتحة سفلية بنص داكن
+            // 4 خيوط: عمود نص ضيق يمينًا على خيط مشدود بعُقد
             if root.has-hero: Rectangle {
                 height: Theme.hero-h;
                 clip: true;
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.hero-backdrop;
-                    image-fit: cover;
-                    opacity: root.animated-bg ? 0.88 : 1;
+                Rectangle {
+                    x: Theme.identity == 2 ? parent.width * 0.07 : 0px;
+                    y: Theme.identity == 2 ? 28px : 0px;
+                    width: Theme.identity == 2 ? parent.width * 0.86 : parent.width;
+                    height: Theme.identity == 2 ? parent.height - 56px
+                        : Theme.identity == 3 ? parent.height * 0.66
+                        : parent.height;
+                    border-radius: Theme.identity == 2 ? 36px : 0px;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.hero-backdrop;
+                        image-fit: cover;
+                        opacity: root.animated-bg ? 0.88 : 1;
+                    }
                 }
                 Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: @linear-gradient(90deg, Theme.agate.with-alpha(0.95) 0%, Theme.agate.with-alpha(0.6) 45%, Theme.agate.with-alpha(0.1) 100%);
+                    background: @linear-gradient(90deg, Theme.agate.with-alpha(Theme.identity == 3 ? 0.12 : 0.95) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.05 : 0.6) 45%, Theme.agate.with-alpha(0.1) 100%);
                 }
                 Rectangle {
                     y: parent.height - 180px;
                     width: parent.width;
                     height: 180px;
-                    background: @linear-gradient(180deg, Theme.agate.with-alpha(0) 0%, Theme.agate 100%);
+                    background: @linear-gradient(180deg, Theme.agate.with-alpha(0) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.25 : 1) 100%);
+                }
+                // ديوان solid ledger panel on the right (RTL start)
+                if Theme.identity == 0: Rectangle {
+                    x: parent.width * 0.52;
+                    width: parent.width * 0.48;
+                    height: parent.height;
+                    background: Theme.agate-2.with-alpha(0.93);
+                    border-width: 1px;
+                    border-color: Theme.line;
+                }
+                if Theme.identity == 0: Rectangle {
+                    x: parent.width * 0.52;
+                    width: 4px;
+                    height: parent.height;
+                    background: Theme.gold;
+                }
+                // انقضاض diagonal blade under the title block
+                if Theme.identity == 1: Path {
+                    y: parent.height - 150px;
+                    width: parent.width;
+                    height: 150px;
+                    fill: Theme.gold.with-alpha(0.28);
+                    commands: "M 0 150 L 2560 30 L 2560 150 Z";
+                }
+                // سماء light panel carrying dark text
+                if Theme.identity == 3: Rectangle {
+                    y: parent.height * 0.6;
+                    width: parent.width;
+                    height: parent.height * 0.4;
+                    background: Theme.surface.with-alpha(0.96);
+                    border-width: 1px;
+                    border-color: Theme.line;
+                }
+                // خيوط taut thread + knots beside the text column
+                if Theme.identity == 4: Rectangle {
+                    x: parent.width * 0.55;
+                    width: 3px;
+                    height: parent.height;
+                    background: Theme.gold.with-alpha(0.65);
+                }
+                if Theme.identity == 4: Rectangle {
+                    x: parent.width * 0.55 - 9px;
+                    y: 96px;
+                    width: 21px; height: 21px; border-radius: 10.5px;
+                    background: Theme.gold;
+                    border-width: 2px; border-color: Theme.agate;
+                }
+                if Theme.identity == 4: Rectangle {
+                    x: parent.width * 0.55 - 9px;
+                    y: parent.height - 150px;
+                    width: 21px; height: 21px; border-radius: 10.5px;
+                    background: Theme.gold.with-alpha(0.55);
+                    border-width: 2px; border-color: Theme.agate;
                 }
                 IdentityMark {
-                    x: 40px;
-                    y: parent.height - 112px;
+                    x: Theme.identity == 1 ? 40px
+                        : Theme.identity == 2 ? (parent.width - 72px) / 2
+                        : parent.width - 112px;
+                    y: Theme.identity == 2 ? 44px : parent.height - 112px;
                     size: 72px;
                 }
                 VerticalLayout {
-                    x: 48px;
-                    y: 90px;
-                    width: parent.width * 0.58;
-                    spacing: 14px;
+                    x: Theme.identity == 0 ? parent.width * 0.56
+                        : Theme.identity == 2 ? parent.width * 0.22
+                        : Theme.identity == 4 ? parent.width * 0.6
+                        : 48px;
+                    y: Theme.identity == 0 ? 72px
+                        : Theme.identity == 1 ? parent.height - 360px
+                        : Theme.identity == 2 ? parent.height - 380px
+                        : Theme.identity == 3 ? parent.height * 0.63
+                        : 84px;
+                    width: Theme.identity == 0 ? parent.width * 0.4
+                        : Theme.identity == 2 ? parent.width * 0.56
+                        : Theme.identity == 4 ? parent.width * 0.36
+                        : parent.width * 0.68;
+                    spacing: Theme.identity == 2 ? 18px : 14px;
                     alignment: start;
                     Text {
                         text: "مدّ الليلة";
                         color: Theme.gold-soft;
                         font-size: 17px;
                         font-weight: 700;
-                        horizontal-alignment: right;
+                        horizontal-alignment: Theme.identity == 1 ? left
+                            : Theme.identity == 2 ? center : right;
                     }
                     Text {
                         text: root.hero-name;
                         color: Theme.ivory;
                         font-family: Theme.display-font;
-                        font-size: 76px;
+                        font-size: Theme.identity == 1 ? 88px
+                            : Theme.identity == 3 ? 56px : 76px;
                         font-weight: 700;
-                        horizontal-alignment: right;
+                        horizontal-alignment: Theme.identity == 1 ? left
+                            : Theme.identity == 2 ? center : right;
                         wrap: word-wrap;
                     }
                     Text {
                         text: root.hero-meta;
                         color: Theme.ivory-dim;
                         font-size: 18px;
-                        horizontal-alignment: right;
+                        horizontal-alignment: Theme.identity == 1 ? left
+                            : Theme.identity == 2 ? center : right;
                     }
                     Text {
                         text: root.hero-overview;
                         color: Theme.ivory;
                         font-size: 18px;
-                        horizontal-alignment: right;
+                        horizontal-alignment: Theme.identity == 1 ? left
+                            : Theme.identity == 2 ? center : right;
                         wrap: word-wrap;
-                        max-height: 110px;
+                        max-height: Theme.identity == 3 ? 54px : 110px;
                         overflow: elide;
                     }
                     HorizontalLayout {
-                        alignment: end;
+                        alignment: Theme.identity == 1 ? start
+                            : Theme.identity == 2 ? center : end;
                         spacing: 16px;
                         GoldButton {
-                            width: 280px;
-                            height: 68px;
+                            width: Theme.identity == 1 ? 360px
+                                : Theme.identity == 4 ? 240px : 280px;
+                            height: Theme.identity == 2 ? 76px : 68px;
                             text: Str.open;
                             clicked => { root.open-card(root.hero-id, root.hero-typ); }
                         }
@@ -992,31 +1082,82 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if !root.has-hero: VerticalLayout {
-                padding: 64px;
-                spacing: 16px;
-                EyeMark { size: 72px; }
-                SectionTitle { text: Str.empty-home; }
-                Text {
-                    text: Str.empty-home-sub;
-                    color: Theme.ivory-dim;
-                    font-size: 18px;
-                    horizontal-alignment: right;
-                    wrap: word-wrap;
+            // Honest empty home, laid out per identity: ديوان لوحة
+            // يمين، انقضاض شريط عريض يسار، برقع لوحة وسط، سماء
+            // لوحة فاتحة عريضة، خيوط عمود ضيق على خيط.
+            if !root.has-hero: HorizontalLayout {
+                padding-left: Theme.page-pad;
+                padding-right: Theme.page-pad;
+                Rectangle {
+                    width: Theme.identity == 0 ? 500px
+                        : Theme.identity == 2 ? 240px
+                        : Theme.identity == 4 ? 540px : 0px;
                 }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 16px;
-                    GoldButton {
-                        width: 280px;
-                        text: Str.login;
-                        clicked => { root.nav(0); }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: Theme.identity == 1 ? 300px : 360px;
+                    border-radius: Theme.panel-radius;
+                    background: Theme.surface.with-alpha(Theme.identity == 3 ? 0.94 : 0.72);
+                    border-width: 1px;
+                    border-color: Theme.identity == 0 ? Theme.gold : Theme.line;
+                    clip: true;
+                    if Theme.identity == 1: Path {
+                        y: parent.height - 64px;
+                        width: parent.width;
+                        height: 64px;
+                        fill: Theme.gold.with-alpha(0.3);
+                        commands: "M 0 64 L 1600 0 L 1600 64 Z";
                     }
-                    GhostButton {
-                        width: 220px;
-                        text: Str.refresh;
-                        clicked => { root.refresh(); }
+                    if Theme.identity == 4: Rectangle {
+                        x: parent.width - 28px;
+                        width: 3px;
+                        height: parent.height;
+                        background: Theme.gold.with-alpha(0.65);
                     }
+                    if Theme.identity == 4: Rectangle {
+                        x: parent.width - 37px;
+                        y: 44px;
+                        width: 21px; height: 21px; border-radius: 10.5px;
+                        background: Theme.gold;
+                        border-width: 2px; border-color: Theme.agate;
+                    }
+                    VerticalLayout {
+                        padding: Theme.identity == 2 ? 44px : 36px;
+                        spacing: 16px;
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: Theme.identity == 1 ? start
+                                : Theme.identity == 2 ? center : end;
+                            EyeMark { size: 72px; }
+                        }
+                        SectionTitle { text: Str.empty-home; }
+                        Text {
+                            text: Str.empty-home-sub;
+                            color: Theme.ivory-dim;
+                            font-size: 18px;
+                            horizontal-alignment: Theme.identity == 1 ? left
+                                : Theme.identity == 2 ? center : right;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: Theme.identity == 1 ? start
+                                : Theme.identity == 2 ? center : end;
+                            spacing: 16px;
+                            GoldButton {
+                                width: 280px;
+                                text: Str.login;
+                                clicked => { root.nav(0); }
+                            }
+                            GhostButton {
+                                width: 220px;
+                                text: Str.refresh;
+                                clicked => { root.refresh(); }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: Theme.identity == 2 ? 240px : 0px;
                 }
             }
 
@@ -1051,8 +1192,9 @@ export component AppWindow inherits Window {
         y: root.content-y;
         width: root.content-w;
         height: root.content-h;
-        padding: 40px;
-        spacing: 20px;
+        padding: Theme.page-pad;
+        spacing: Theme.identity == 1 ? 14px
+            : Theme.identity == 2 ? 26px : 20px;
         HorizontalLayout {
             spacing: 16px;
             if page == 5: GhostButton {
@@ -1113,7 +1255,8 @@ export component AppWindow inherits Window {
         }
         if page == 2: HorizontalLayout {
             spacing: 16px;
-            alignment: end;
+            alignment: Theme.identity == 1 ? start
+                : Theme.identity == 2 ? center : end;
             GoldButton {
                 width: 180px;
                 text: root.busy ? Str.loading : Str.search;
@@ -1121,7 +1264,8 @@ export component AppWindow inherits Window {
                 clicked => { root.search(root.query); }
             }
             LineEdit {
-                width: 640px;
+                width: Theme.identity == 2 ? 760px
+                    : Theme.identity == 4 ? 520px : 640px;
                 height: 56px;
                 placeholder-text: Str.search-hint;
                 text <=> root.query;
@@ -1133,7 +1277,8 @@ export component AppWindow inherits Window {
             text: "بحث سابق: " + root.search-history;
             color: Theme.ivory-dim;
             font-size: 16px;
-            horizontal-alignment: right;
+            horizontal-alignment: Theme.identity == 1 ? left
+                : Theme.identity == 2 ? center : right;
         }
         if root.status != "": Text {
             text: root.status;
@@ -1144,10 +1289,10 @@ export component AppWindow inherits Window {
         }
         Flickable {
             vertical-stretch: 1;
-            content-height: max(self.height, ceil(root.grid.length / 6) * 324px + 24px);
+            content-height: max(self.height, ceil(root.grid.length / Theme.grid-cols) * Theme.grid-row-step + 24px);
             for card[i] in root.grid: CardView {
-                x: parent.width - 48px - (mod(i, 6) + 1) * 184px;
-                y: floor(i / 6) * 324px;
+                x: parent.width - mod(i, Theme.grid-cols) * Theme.card-step - Theme.card-w;
+                y: floor(i / Theme.grid-cols) * Theme.grid-row-step;
                 card: card;
                 clicked => { root.open-card(card.id, card.typ); }
             }
@@ -1261,16 +1406,49 @@ export component AppWindow inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            background: @linear-gradient(90deg, Theme.agate.with-alpha(0.96) 0%, Theme.agate.with-alpha(0.72) 52%, Theme.agate.with-alpha(0.25) 100%);
+            background: @linear-gradient(90deg, Theme.agate.with-alpha(Theme.identity == 3 ? 0.55 : 0.96) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.35 : 0.72) 52%, Theme.agate.with-alpha(0.25) 100%);
+        }
+        // ديوان ledger panel right / سماء light wash / خيوط thread
+        if Theme.identity == 0: Rectangle {
+            x: parent.width * 0.58;
+            width: parent.width * 0.42;
+            height: parent.height;
+            background: Theme.agate-2.with-alpha(0.82);
+        }
+        if Theme.identity == 0: Rectangle {
+            x: parent.width * 0.58;
+            width: 4px;
+            height: parent.height;
+            background: Theme.gold.with-alpha(0.8);
+        }
+        if Theme.identity == 3: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.agate.with-alpha(0.45);
+        }
+        if Theme.identity == 4: Rectangle {
+            x: parent.width - 36px;
+            width: 3px;
+            height: parent.height;
+            background: Theme.gold.with-alpha(0.6);
+        }
+        if Theme.identity == 1: Path {
+            y: parent.height - 120px;
+            width: parent.width;
+            height: 120px;
+            fill: Theme.gold.with-alpha(0.2);
+            commands: "M 0 120 L 2560 0 L 2560 120 Z";
         }
         ScrollView {
             width: parent.width;
             height: parent.height;
             VerticalLayout {
-                padding: 48px;
-                spacing: 18px;
+                padding: Theme.page-pad;
+                spacing: Theme.identity == 1 ? 12px
+                    : Theme.identity == 2 ? 24px : 18px;
                 HorizontalLayout {
-                    alignment: end;
+                    alignment: Theme.identity == 1 ? start
+                        : Theme.identity == 2 ? center : end;
                     GhostButton {
                         width: 160px;
                         text: Str.back;
@@ -1278,33 +1456,40 @@ export component AppWindow inherits Window {
                     }
                 }
                 HorizontalLayout {
-                    alignment: end;
+                    alignment: Theme.identity == 1 ? start
+                        : Theme.identity == 2 ? center : end;
                     IdentityMark { size: 56px; }
                 }
                 Text {
                     text: root.t-name;
                     color: Theme.ivory;
                     font-family: Theme.display-font;
-                    font-size: 68px;
+                    font-size: Theme.identity == 1 ? 84px
+                        : Theme.identity == 2 ? 76px
+                        : Theme.identity == 3 ? 56px : 68px;
                     font-weight: 700;
-                    horizontal-alignment: right;
+                    horizontal-alignment: Theme.identity == 1 ? left
+                        : Theme.identity == 2 ? center : right;
                     wrap: word-wrap;
                 }
                 Text {
                     text: root.t-meta;
                     color: Theme.gold-soft;
                     font-size: 19px;
-                    horizontal-alignment: right;
+                    horizontal-alignment: Theme.identity == 1 ? left
+                        : Theme.identity == 2 ? center : right;
                 }
                 Text {
                     text: root.t-overview;
                     color: Theme.ivory;
                     font-size: 19px;
-                    horizontal-alignment: right;
+                    horizontal-alignment: Theme.identity == 1 ? left
+                        : Theme.identity == 2 ? center : right;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    alignment: end;
+                    alignment: Theme.identity == 1 ? start
+                        : Theme.identity == 2 ? center : end;
                     spacing: 16px;
                     GoldButton {
                         width: 220px;
@@ -1476,7 +1661,8 @@ export component AppWindow inherits Window {
                 }
                 if root.t-facts.length > 0: SectionTitle { text: "عن العمل"; }
                 for fact in root.t-facts: Rectangle {
-                    height: 54px;
+                    height: Theme.identity == 4 ? 66px
+                        : Theme.identity == 1 ? 48px : 54px;
                     border-radius: Theme.panel-radius;
                     background: Theme.surface.with-alpha(0.8);
                     border-width: 1px;
@@ -1628,11 +1814,11 @@ export component AppWindow inherits Window {
                 }
                 if root.related.length > 0: SectionTitle { text: "أعمال مشابهة"; }
                 if root.related.length > 0: Flickable {
-                    height: 308px;
-                    content-width: max(self.width, root.related.length * 184px + 96px);
+                    height: Theme.row-h;
+                    content-width: max(self.width, root.related.length * Theme.card-step + 96px);
                     init => { self.content-x = -(self.content-width - self.width); }
                     for card[i] in root.related: CardView {
-                        x: root.related.length * 184px - (i + 1) * 184px;
+                        x: root.related.length * Theme.card-step - i * Theme.card-step - Theme.card-w;
                         card: card;
                         clicked => { root.open-card(card.id, card.typ); }
                     }
@@ -2193,11 +2379,11 @@ export component AppWindow inherits Window {
                 spacing: 14px;
                 alignment: stretch;
                 for idc[i] in [
-                    { idx: 4, name: "خيوط مشدودة", desc: "خيط عمودي بعُقد يسارًا", fonts: "Cairo + Almarai", bg: #051114, surf: #10262b, accent: #2fc4a8, ink: #eaf6f2, dim: #9fc4bd, display: "Cairo", body: "Almarai", rad: 12px },
-                    { idx: 3, name: "سماء مقلوبة", desc: "شريط سفلي عائم نهاري", fonts: "Readex Pro + Rubik", bg: #e9f0f7, surf: #ffffff, accent: #d97706, ink: #152433, dim: #51657c, display: "Readex Pro", body: "Rubik", rad: 30px },
-                    { idx: 2, name: "البرقع", desc: "سبوق متدلية يسارًا وشقّ عين", fonts: "El Messiri + Almarai", bg: #100812, surf: #26172c, accent: #c9a7e8, ink: #f7ecf4, dim: #c4a8c2, display: "El Messiri", body: "Almarai", rad: 26px },
-                    { idx: 1, name: "الانقضاض", desc: "شريط شفرة علوي حاد", fonts: "Reem Kufi + Tajawal", bg: #0b0403, surf: #22100b, accent: #ff5a26, ink: #fff0e4, dim: #c9a68f, display: "Reem Kufi", body: "Tajawal", rad: 2px },
-                    { idx: 0, name: "المِجثم والديوان", desc: "مِجثم يمينًا وقصّة منقار", fonts: "Amiri + IBM Plex Sans Arabic", bg: #080a0e, surf: #141822, accent: #d4af37, ink: #f4eee1, dim: #b8b0a0, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 8px },
+                    { idx: 4, name: "خيوط مشدودة", desc: "قائمة خيوط أفقية بعُقد", fonts: "Cairo + Almarai", bg: #051114, surf: #10262b, accent: #2fc4a8, ink: #eaf6f2, dim: #9fc4bd, display: "Cairo", body: "Almarai", rad: 12px },
+                    { idx: 3, name: "سماء مقلوبة", desc: "شبكة نهارية كثيفة مستديرة", fonts: "Readex Pro + Rubik", bg: #e9f0f7, surf: #ffffff, accent: #d97706, ink: #152433, dim: #51657c, display: "Readex Pro", body: "Rubik", rad: 30px },
+                    { idx: 2, name: "البرقع", desc: "بطل مركزي وبطاقات كبيرة", fonts: "El Messiri + Almarai", bg: #100812, surf: #26172c, accent: #c9a7e8, ink: #f7ecf4, dim: #c4a8c2, display: "El Messiri", body: "Almarai", rad: 26px },
+                    { idx: 1, name: "الانقضاض", desc: "بطاقات أفقية وعناوين يسار", fonts: "Reem Kufi + Tajawal", bg: #0b0403, surf: #22100b, accent: #ff5a26, ink: #fff0e4, dim: #c9a68f, display: "Reem Kufi", body: "Tajawal", rad: 2px },
+                    { idx: 0, name: "المِجثم والديوان", desc: "لوحة ديوان وصفوف دفترية", fonts: "Amiri + IBM Plex Sans Arabic", bg: #080a0e, surf: #141822, accent: #d4af37, ink: #f4eee1, dim: #b8b0a0, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 8px },
                 ]: IdentityCard {
                     idx: idc.idx;
                     name: idc.name;
