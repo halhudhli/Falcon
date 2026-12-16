@@ -149,42 +149,62 @@ public final class HomeBg {
 
     private static void ensurePlayer(Activity activity, SurfaceHolder holder) {
         try {
-            if (player == null) {
-                player = new MediaPlayer();
-                player.setLooping(true);
-                player.setVolume(0f, 0f);
-                player.setVideoScalingMode(
-                        MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
-                player.setOnPreparedListener(mp -> {
-                    prepared = true;
-                    Log.i(TAG, "home bg prepared");
-                    apply();
-                });
-                player.setOnInfoListener((mp, what, extra) -> {
-                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                        playing = true;
-                        Log.i(TAG, "home bg first frame");
-                    }
-                    return false;
-                });
-                player.setOnErrorListener((mp, what, extra) -> {
-                    playing = false;
-                    prepared = false;
-                    Log.w(TAG, "home bg player error what=" + what + " extra=" + extra
-                            + ", poster only");
-                    return true;
-                });
-                // Stored (uncompressed) in the APK by build-apk.sh so
-                // the asset fd is seekable for MediaPlayer.
+            if (player != null) {
+                player.setSurface(holder.getSurface());
+                return;
+            }
+            player = new MediaPlayer();
+            player.setLooping(true);
+            player.setVolume(0f, 0f);
+            player.setOnPreparedListener(mp -> {
+                // Scaling mode is only valid once prepared
+                // (run #238: -38 INVALID_OPERATION in Idle state).
+                try {
+                    mp.setVideoScalingMode(
+                            MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+                } catch (Throwable ignored) {
+                    // Fit-within is an acceptable fallback.
+                }
+                prepared = true;
+                Log.i(TAG, "home bg prepared");
+                apply();
+            });
+            player.setOnInfoListener((mp, what, extra) -> {
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                    playing = true;
+                    Log.i(TAG, "home bg first frame");
+                }
+                return false;
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                playing = false;
+                prepared = false;
+                Log.w(TAG, "home bg player error what=" + what + " extra=" + extra
+                        + ", poster only");
+                return true;
+            });
+            // Stored (uncompressed) in the APK by build-apk.sh so the
+            // asset fd is seekable; if that ever fails, extract once
+            // to cache and play the file instead.
+            try {
                 AssetFileDescriptor afd = activity.getAssets().openFd(ASSET);
                 player.setDataSource(afd.getFileDescriptor(),
                         afd.getStartOffset(), afd.getLength());
                 afd.close();
-                player.setSurface(holder.getSurface());
-                player.prepareAsync();
-            } else {
-                player.setSurface(holder.getSurface());
+            } catch (Throwable fdFailure) {
+                Log.w(TAG, "home bg asset fd failed (" + fdFailure
+                        + "), extracting to cache");
+                java.io.File out = new java.io.File(activity.getCacheDir(), ASSET);
+                try (java.io.InputStream in = activity.getAssets().open(ASSET);
+                     java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                player.setDataSource(out.getAbsolutePath());
             }
+            player.setSurface(holder.getSurface());
+            player.prepareAsync();
         } catch (Throwable t) {
             playing = false;
             Log.w(TAG, "home bg player setup failed, poster only: " + t);
