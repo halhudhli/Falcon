@@ -11,6 +11,7 @@ mod net;
 mod sched;
 mod state;
 mod store;
+mod taste;
 
 /// Shim for std::__ndk1::__hash_memory: a bundled C++ dependency
 /// references it, but NDK r28 libc++ does not export it, so dlopen
