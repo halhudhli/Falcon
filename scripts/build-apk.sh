@@ -56,7 +56,10 @@ javac -source 17 -target 17 \
   android/java/com/halhudhli/falcon/HomeBg.java \
   android/java/com/halhudhli/falcon/SecureStore.java \
   android/java/com/halhudhli/falcon/ExitReasons.java \
-  android/java/com/halhudhli/falcon/ShareUtil.java
+  android/java/com/halhudhli/falcon/ShareUtil.java \
+  android/java/com/halhudhli/falcon/EpisodeAlerts.java \
+  android/java/com/halhudhli/falcon/EpisodeAlertReceiver.java \
+  android/java/com/halhudhli/falcon/BootReceiver.java
 "$BT/d8" --release --min-api 26 --output "$OUT/dex" \
   $(find "$OUT/classes" -name '*.class') \
   "$MPV_DIR/classes.jar" "$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
