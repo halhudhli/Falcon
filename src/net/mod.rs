@@ -3,6 +3,7 @@ pub mod assistant;
 pub mod iptv;
 pub mod nuvio;
 pub mod servers;
+pub mod sports;
 pub mod tmdb;
 pub mod trackers;
 
