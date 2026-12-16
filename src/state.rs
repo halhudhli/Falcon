@@ -3,7 +3,7 @@
 //! they are kept in memory for the session and never written in clear.
 
 use crate::bridge;
-use crate::data::{Channel, Episode, RowData, Source, Title, Upcoming};
+use crate::data::{Channel, CompanyRef, EntityPage, Episode, PersonRef, RowData, Source, Title, Upcoming};
 use crate::net::addons::Addon;
 use crate::net::nuvio::Session;
 use crate::sched::Pools;
@@ -42,6 +42,11 @@ pub struct State {
     pub upcoming_note: String,
     pub simkl_line: String,
     pub mdblist_line: String,
+    pub current_people: Vec<PersonRef>,
+    pub current_companies: Vec<CompanyRef>,
+    pub entity: Option<EntityPage>,
+    pub entity_generation: u64,
+    pub back_stack: Vec<i32>,
 }
 
 impl State {
@@ -76,6 +81,11 @@ impl State {
             upcoming_note: String::new(),
             simkl_line: String::new(),
             mdblist_line: String::new(),
+            current_people: Vec::new(),
+            current_companies: Vec::new(),
+            entity: None,
+            entity_generation: 0,
+            back_stack: Vec::new(),
         }
     }
 
@@ -203,9 +213,7 @@ pub fn rows_from_json(v: &Value) -> Vec<RowData> {
                         genres: crate::net::str_list(&t["genres"]),
                         addon: t["addon"].as_str().unwrap_or("").to_string(),
                         progress: t["progress"].as_f64().unwrap_or(0.0) as f32,
-                        direct_url: String::new(),
-                        cast: Vec::new(),
-                        director: Vec::new(),
+                        ..Default::default()
                     });
                 }
             }
