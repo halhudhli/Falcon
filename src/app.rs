@@ -5,7 +5,8 @@ use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
 use crate::net::{addons, assistant, iptv, music, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
 use crate::sched::parallel_map;
-use crate::state::{lock, rows_from_json, rows_to_json, Shared};
+use crate::state::{identity_name, lock, rows_from_json, rows_to_json, sanitize_identity, Shared};
+use crate::Theme;
 use crate::store;
 use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, MusicRow, Row, SourceRow, TimelineRow, UpcomingRow, YtRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
@@ -1890,6 +1891,7 @@ fn diag_text(st: &Shared) -> String {
     for a in &s.addons {
         out.push_str(&format!("- {}\n", a.name));
     }
+    out.push_str(&format!("الهوية: {} ({})\n", identity_name(s.identity), s.identity));
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
     out.push_str(&format!("القادم: {} عنصرًا\n", s.upcoming.len()));
     if let Some(e) = &s.entity {
@@ -2564,6 +2566,22 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_set_identity(move |idx| {
+            let idx = sanitize_identity(idx as i64);
+            {
+                let mut s = lock(&st);
+                s.identity = idx;
+                s.persist();
+                s.log(format!("identity active: {idx} ({})", identity_name(idx)));
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Theme>().set_identity(idx);
+            }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_back(move || {
             let target = lock(&st).back_stack.pop().unwrap_or(1);
             if let Some(ui) = weak.upgrade() {
@@ -2593,6 +2611,11 @@ pub fn start(ui: &AppWindow, st: &Shared) {
                 }
             }
         }
+    }
+    {
+        let idx = lock(st).identity;
+        ui.global::<Theme>().set_identity(idx);
+        lock(st).log(format!("identity active: {idx} ({})", identity_name(idx)));
     }
     ui.set_legacy_vo(lock(st).legacy_vo);
     ui.set_yt_enabled(lock(st).yt_enabled);
