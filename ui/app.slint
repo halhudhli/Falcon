@@ -250,7 +250,7 @@ component NavItem inherits Rectangle {
 
 // Preview card for one identity: its own colours, fonts, corner
 // geometry, navigation mock and ornament, so the choice is seen
-// before it is applied. Fixed 440x190 keeps the row deterministic.
+// before it is applied. Cards stretch to the row width.
 component IdentityCard inherits Rectangle {
     in property <int> idx;
     in property <string> name;
@@ -266,7 +266,7 @@ component IdentityCard inherits Rectangle {
     in property <length> rad;
     callback clicked();
     property <bool> selected: Theme.identity == idx;
-    width: 440px;
+    horizontal-stretch: 1;
     height: 190px;
     border-radius: rad;
     background: bg;
@@ -304,21 +304,21 @@ component IdentityCard inherits Rectangle {
     }
     // hero + poster mocks
     Rectangle {
-        x: 52px; y: 36px; width: 250px; height: 44px;
+        x: parent.width * 0.24; y: 36px; width: parent.width * 0.48; height: 44px;
         border-radius: root.rad;
         background: root.surf;
         border-width: 1px;
         border-color: root.dim.with-alpha(0.5);
     }
     Rectangle {
-        x: 316px; y: 36px; width: 34px; height: 44px;
+        x: parent.width - 92px; y: 36px; width: 34px; height: 44px;
         border-radius: root.rad;
         background: root.surf;
         border-width: 1px;
         border-color: root.dim.with-alpha(0.5);
     }
     IdentityMark {
-        x: 60px; y: 40px; size: 36px;
+        x: parent.width * 0.28; y: 40px; size: 36px;
         kind: root.idx;
         mark-color: root.accent;
     }
@@ -327,7 +327,7 @@ component IdentityCard inherits Rectangle {
         text: root.name;
         color: root.ink;
         font-family: root.display;
-        font-size: 27px;
+        font-size: 24px;
         font-weight: 700;
         horizontal-alignment: right;
         overflow: elide;
