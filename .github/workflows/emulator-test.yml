@@ -129,6 +129,23 @@ jobs:
             adb exec-out screencap -p > shots/04-live.png
             adb shell input tap 2508 571; sleep 3
             adb exec-out screencap -p > shots/05-settings.png
+            # identity tour: apply all five from the settings preview
+            # cards (fixed 440x190 row; centres follow each identity's
+            # own navigation placement), then return to identity 0
+            adb shell input tap 1734 253; sleep 3
+            adb exec-out screencap -p > shots/05b-identity-1.png
+            adb shell input tap 1384 337; sleep 3
+            adb exec-out screencap -p > shots/05c-identity-2.png
+            adb shell input tap 930 253; sleep 3
+            adb exec-out screencap -p > shots/05d-identity-3.png
+            adb shell input tap 476 253; sleep 3
+            adb exec-out screencap -p > shots/05e-identity-4.png
+            adb shell input tap 2292 253; sleep 3
+            adb exec-out screencap -p > shots/05f-identity-0.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; adb logcat -d > shots/logcat.txt; exit 1)
+            adb logcat -d > shots/logcat-identities.txt
+            for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
+            echo "IDENTITIES_GATE_OK"
             adb shell input tap 2508 127; sleep 3
             adb exec-out screencap -p > shots/06-home.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING NAVIGATION"; adb logcat -d > shots/logcat.txt; exit 1)
