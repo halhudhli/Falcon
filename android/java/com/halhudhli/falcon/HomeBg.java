@@ -16,8 +16,9 @@ import android.view.ViewGroup;
 import android.view.Window;
 
 /**
- * Animated home background: the bundled falcon loop (16s, 1280x720,
- * H.264, silent) played by the platform MediaPlayer (hardware decode,
+ * Animated home background: the bundled falcon loop (20s ping-pong,
+ * 1280x720, H.264, silent; owner-approved, last frame meets the first
+ * with no jump) played by the platform MediaPlayer (hardware decode,
  * compositor-only cost, no new library) on a SurfaceView placed
  * BEHIND the Slint surface. The Slint surface and window are made
  * translucent and Slint itself paints the poster + identity scrim
