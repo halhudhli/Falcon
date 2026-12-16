@@ -43,8 +43,7 @@ pub fn jellyfin_row(spec: &str) -> Result<RowData, String> {
                 addon: "Jellyfin".to_string(),
                 progress: 0.0,
                 direct_url: format!("{base}/Videos/{id}/stream?static=true&api_key={}", enc(&token)),
-                cast: Vec::new(),
-                director: Vec::new(),
+                ..Default::default()
             });
         }
     }
