@@ -8,6 +8,9 @@ export struct SourceRow { label: string, detail: string }
 export struct Channel { name: string, now: string, logo: image }
 export struct MatchRow { title: string, detail: string, meta: string, channel: string, live: bool, has-channel: bool }
 export struct UpcomingRow { id: string, typ: string, name: string, detail: string, when: string, poster: image }
+export struct ChipRow { key: string, name: string, role: string, photo: image }
+export struct GenreBar { label: string, frac: float, count: string }
+export struct TimelineRow { id: string, typ: string, year: string, detail: string }
 
 // One home catalog row (continue-watching / addon / TMDB), RTL flick.
 component CatalogRow inherits VerticalLayout {
@@ -139,13 +142,33 @@ component UpcomingSection inherits VerticalLayout {
     }
 }
 
+// Poster row for entity pages (famous works / hidden gems).
+component PosterRow inherits VerticalLayout {
+    in property <string> title;
+    in property <[Card]> cards;
+    callback open(string, string);
+    spacing: 12px;
+    SectionTitle { text: root.title; }
+    Flickable {
+        height: 308px;
+        content-width: max(self.width, root.cards.length * 184px + 96px);
+        init => { self.content-x = -(self.content-width - self.width); }
+        for card[i] in root.cards: CardView {
+            x: root.cards.length * 184px - (i + 1) * 184px;
+            card: card;
+            clicked => { root.open(card.id, card.typ); }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Falcon";
     background: Theme.agate;
     default-font-family: Theme.body-font;
 
     // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
-    //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys, 11 upcoming
+    //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys, 11 upcoming,
+    //       12 person/company
     in-out property <int> page: 0;
     in property <bool> busy: false;
     in property <string> status: "";
@@ -160,7 +183,24 @@ export component AppWindow inherits Window {
     in-out property <string> server-spec: "";
     in-out property <string> assistant-q: "";
     in property <string> assistant-a: "";
-    in property <string> t-cast: "";
+    in property <[ChipRow]> t-people;
+    in property <[ChipRow]> t-companies;
+    in property <string> t-people-note: "";
+    // person/company page (12)
+    in property <string> e-name: "";
+    in property <string> e-kind: "";
+    in property <string> e-meta: "";
+    in property <string> e-stats: "";
+    in property <string> e-bio: "";
+    in property <string> e-note: "";
+    in property <image> e-image;
+    in property <bool> e-logo: false;
+    in property <bool> e-needs-key: false;
+    in property <[Card]> e-works;
+    in property <[Card]> e-gems;
+    in property <[ChipRow]> e-collabs;
+    in property <[GenreBar]> e-genres;
+    in property <[TimelineRow]> e-timeline;
     in property <[Card]> related;
     in property <string> search-history: "";
     in-out property <bool> secret: true;
@@ -232,6 +272,7 @@ export component AppWindow inherits Window {
     callback set-legacy-vo(bool);
     callback copy-diag();
     callback share-diag();
+    callback open-entity(string);
     callback back();
 
     // ---- living world background: falcon sky over every page ----
@@ -777,10 +818,108 @@ export component AppWindow inherits Window {
                         clicked => { root.play-best(); }
                     }
                 }
-                if root.t-cast != "": Text {
-                    text: root.t-cast;
+                if root.t-people.length > 0: SectionTitle { text: "الطاقم والإخراج"; }
+                if root.t-people.length > 0: Flickable {
+                    height: 168px;
+                    content-width: max(self.width, root.t-people.length * 176px + 96px);
+                    init => { self.content-x = -(self.content-width - self.width); }
+                    for person[i] in root.t-people: Rectangle {
+                        x: root.t-people.length * 176px - (i + 1) * 176px;
+                        width: 160px;
+                        height: 160px;
+                        border-radius: 18px;
+                        background: #141822cc;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 76px;
+                                    height: 76px;
+                                    border-radius: 38px;
+                                    background: Theme.surface-2;
+                                    border-width: 2px;
+                                    border-color: Theme.gold;
+                                    clip: true;
+                                    Image {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: person.photo;
+                                        image-fit: cover;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: person.name;
+                                color: Theme.ivory;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: person.role;
+                                color: Theme.gold-soft;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea { clicked => { root.open-entity(person.key); } }
+                    }
+                }
+                if root.t-companies.length > 0: SectionTitle { text: "شركات الإنتاج والعرض"; }
+                if root.t-companies.length > 0: Flickable {
+                    height: 124px;
+                    content-width: max(self.width, root.t-companies.length * 236px + 96px);
+                    init => { self.content-x = -(self.content-width - self.width); }
+                    for company[i] in root.t-companies: Rectangle {
+                        x: root.t-companies.length * 236px - (i + 1) * 236px;
+                        width: 220px;
+                        height: 116px;
+                        border-radius: 18px;
+                        background: #141822cc;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            alignment: center;
+                            Image {
+                                height: 48px;
+                                source: company.photo;
+                                image-fit: contain;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: company.name;
+                                color: Theme.ivory;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: company.role;
+                                color: Theme.gold-soft;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea { clicked => { root.open-entity(company.key); } }
+                    }
+                }
+                if root.t-people-note != "": Text {
+                    text: root.t-people-note;
                     color: Theme.ivory-dim;
-                    font-size: 17px;
+                    font-size: 15px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
                 }
@@ -883,6 +1022,277 @@ export component AppWindow inherits Window {
                     }
                     TouchArea { clicked => { root.play-source(i); } }
                 }
+            }
+        }
+    }
+
+
+    // ================= PERSON / COMPANY =================
+    if page == 12: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: end;
+                GhostButton {
+                    width: 160px;
+                    text: Str.back;
+                    clicked => { root.back(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 28px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 12px;
+                    alignment: start;
+                    Text {
+                        text: root.e-kind;
+                        color: Theme.gold-soft;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.e-name;
+                        color: Theme.ivory;
+                        font-family: Theme.display-font;
+                        font-size: 58px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    if root.e-meta != "": Text {
+                        text: root.e-meta;
+                        color: Theme.ivory-dim;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    if root.e-stats != "": Text {
+                        text: root.e-stats;
+                        color: Theme.gold-soft;
+                        font-size: 17px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    if root.e-bio != "": Text {
+                        text: root.e-bio;
+                        color: Theme.ivory;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    width: 230px;
+                    height: 310px;
+                    border-radius: 20px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.gold;
+                    clip: true;
+                    if !root.e-logo: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.e-image;
+                        image-fit: cover;
+                    }
+                    if root.e-logo: Image {
+                        x: 20px;
+                        y: 20px;
+                        width: parent.width - 40px;
+                        height: parent.height - 40px;
+                        source: root.e-image;
+                        image-fit: contain;
+                    }
+                }
+            }
+            if root.e-needs-key: Rectangle {
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.gold;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+                    Text {
+                        text: root.e-note;
+                        color: Theme.ivory;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        GoldButton {
+                            width: 340px;
+                            height: 60px;
+                            text: "إدخال مفتاح TMDB";
+                            clicked => { root.nav(10); }
+                        }
+                    }
+                }
+            }
+            if !root.e-needs-key && root.e-note != "": Text {
+                text: root.e-note;
+                color: Theme.ivory-dim;
+                font-size: 15px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            if root.e-genres.length > 0: SectionTitle { text: "توزيع الأنواع"; }
+            for g in root.e-genres: HorizontalLayout {
+                height: 34px;
+                spacing: 14px;
+                Text {
+                    width: 110px;
+                    text: g.count;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 16px;
+                    y: 9px;
+                    border-radius: 8px;
+                    background: Theme.surface-2;
+                    Rectangle {
+                        x: parent.width - parent.width * g.frac;
+                        width: parent.width * g.frac;
+                        height: parent.height;
+                        border-radius: 8px;
+                        background: Theme.gold;
+                    }
+                }
+                Text {
+                    width: 190px;
+                    text: g.label;
+                    color: Theme.ivory;
+                    font-size: 17px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            if root.e-works.length > 0: PosterRow {
+                title: "أشهر الأعمال";
+                cards: root.e-works;
+                open(id, typ) => { root.open-card(id, typ); }
+            }
+            if root.e-gems.length > 0: PosterRow {
+                title: "جواهر مخفية";
+                cards: root.e-gems;
+                open(id, typ) => { root.open-card(id, typ); }
+            }
+            if root.e-collabs.length > 0: SectionTitle { text: "أفضل المتعاونين"; }
+            if root.e-collabs.length > 0: Flickable {
+                height: 196px;
+                content-width: max(self.width, root.e-collabs.length * 176px + 96px);
+                init => { self.content-x = -(self.content-width - self.width); }
+                for person[i] in root.e-collabs: Rectangle {
+                    x: root.e-collabs.length * 176px - (i + 1) * 176px;
+                    width: 160px;
+                    height: 188px;
+                    border-radius: 18px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    clip: true;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 84px;
+                                height: 84px;
+                                border-radius: 42px;
+                                background: Theme.surface-2;
+                                border-width: 2px;
+                                border-color: Theme.gold;
+                                clip: true;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: person.photo;
+                                    image-fit: cover;
+                                }
+                            }
+                        }
+                        Text {
+                            text: person.name;
+                            color: Theme.ivory;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: person.role;
+                            color: Theme.gold-soft;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    TouchArea { clicked => { root.open-entity(person.key); } }
+                }
+            }
+            if root.e-timeline.length > 0: SectionTitle { text: "المسيرة — خط زمني"; }
+            for entry in root.e-timeline: Rectangle {
+                height: 62px;
+                border-radius: 14px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 16px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: entry.detail;
+                        color: Theme.ivory;
+                        font-size: 17px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        width: 76px;
+                        text: entry.year;
+                        color: Theme.gold-soft;
+                        font-size: 17px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 22px;
+                        Rectangle {
+                            x: 10px;
+                            width: 2px;
+                            height: parent.height;
+                            background: Theme.line;
+                        }
+                        Rectangle {
+                            x: 3px;
+                            y: parent.height / 2 - 8px;
+                            width: 16px;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: Theme.gold;
+                        }
+                    }
+                }
+                TouchArea { clicked => { root.open-card(entry.id, entry.typ); } }
             }
         }
     }
