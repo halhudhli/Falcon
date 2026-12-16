@@ -35,6 +35,8 @@ pub struct State {
     pub profiles: Vec<String>,
     pub keys: HashMap<String, String>,
     pub legacy_vo: bool,
+    /// Animated home background setting (off = static poster).
+    pub animated_bg: bool,
     pub generation: u64,
     pub diag: Vec<String>,
     pub exit_text: String,
@@ -87,6 +89,7 @@ impl State {
             profiles: Vec::new(),
             keys: HashMap::new(),
             legacy_vo: false,
+            animated_bg: true,
             generation: 0,
             diag: Vec::new(),
             exit_text: String::new(),
@@ -133,6 +136,7 @@ impl State {
     pub fn persist(&self) {
         let mut doc = store::settings_read();
         doc["legacy_vo"] = json!(self.legacy_vo);
+        doc["animated_bg"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
         doc["identity"] = json!(self.identity);
         if let Some(s) = &self.session {
@@ -161,6 +165,7 @@ impl State {
     pub fn load_persisted(&mut self) {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
+        self.animated_bg = doc["animated_bg"].as_bool().unwrap_or(true);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
         if let Some(blob) = doc["session_enc"].as_str() {
