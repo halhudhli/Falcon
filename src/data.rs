@@ -66,6 +66,15 @@ pub struct Source {
     pub score: i64,
 }
 
+/// One upcoming episode/release with a real source date (civil days).
+#[derive(Clone, Debug, Default)]
+pub struct Upcoming {
+    pub title: Title,
+    pub label: String,  // e.g. الموسم 2 · الحلقة 5 / فيلم قادم
+    pub days: i64,      // release day, civil days since epoch
+    pub source: String, // addon name or TMDB
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Channel {
     pub name: String,
