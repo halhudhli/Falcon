@@ -170,6 +170,13 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
         id,
         typ: m["type"].as_str().unwrap_or("movie").to_string(),
         name,
+        original: m["originalName"]
+            .as_str()
+            .or_else(|| m["original_name"].as_str())
+            .or_else(|| m["originalTitle"].as_str())
+            .or_else(|| m["original_title"].as_str())
+            .unwrap_or("")
+            .to_string(),
         poster: m["poster"].as_str().unwrap_or("").to_string(),
         background: m["background"]
             .as_str()
@@ -312,6 +319,9 @@ pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
             }
             if title.overview.is_empty() {
                 title.overview = full.overview;
+            }
+            if title.original.is_empty() {
+                title.original = full.original;
             }
             if title.year.is_empty() {
                 title.year = full.year;
