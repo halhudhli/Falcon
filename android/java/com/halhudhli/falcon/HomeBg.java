@@ -48,6 +48,7 @@ public final class HomeBg {
 
     /** Called from Rust (any thread) when home/setting state changes. */
     public static void setActive(final Activity activity, final boolean active) {
+        Log.i(TAG, "home bg setActive called active=" + active);
         if (activity == null) return;
         activity.runOnUiThread(() -> {
             mainActivity = activity;
