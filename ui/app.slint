@@ -64,6 +64,8 @@ export component AppWindow inherits Window {
     in-out property <string> simkl-key: "";
     in-out property <string> mdblist-key: "";
     in property <string> keys-state: "";
+    in property <string> simkl-state: "";
+    in property <string> mdblist-state: "";
 
     callback login(string, string);
     callback guest();
@@ -85,6 +87,8 @@ export component AppWindow inherits Window {
     callback refresh();
     callback logout();
     callback save-keys();
+    callback simkl-pin();
+    callback sync-trackers();
     callback set-legacy-vo(bool);
     callback copy-diag();
     callback share-diag();
@@ -936,8 +940,20 @@ export component AppWindow inherits Window {
             LineEdit { height: 56px; text <=> root.gemini-key; font-size: 17px; }
             Text { text: Str.simkl-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
             LineEdit { height: 56px; text <=> root.simkl-key; font-size: 17px; }
+            Text { text: Str.simkl-note; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; wrap: word-wrap; }
+            if root.simkl-state != "": Text { text: root.simkl-state; color: Theme.gold-soft; font-size: 16px; horizontal-alignment: right; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: end;
+                GoldButton { width: 320px; text: Str.simkl-pin; clicked => { root.simkl-pin(); } }
+            }
             Text { text: Str.mdblist-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
             LineEdit { height: 56px; text <=> root.mdblist-key; font-size: 17px; }
+            Text { text: Str.mdblist-note; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; wrap: word-wrap; }
+            if root.mdblist-state != "": Text { text: root.mdblist-state; color: Theme.gold-soft; font-size: 16px; horizontal-alignment: right; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: end;
+                GoldButton { width: 320px; text: Str.mdblist-sync; clicked => { root.sync-trackers(); } }
+            }
             if root.keys-state != "": Text {
                 text: root.keys-state;
                 color: Theme.ivory-dim;
