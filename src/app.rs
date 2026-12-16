@@ -3,11 +3,11 @@
 
 use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
-use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
+use crate::net::{addons, assistant, iptv, music, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
-use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, Row, SourceRow, TimelineRow, UpcomingRow, YtRow};
+use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, MusicRow, Row, SourceRow, TimelineRow, UpcomingRow, YtRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -25,6 +25,7 @@ thread_local! {
     static E_GEMS_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
     static E_COLLABS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
     static YT_MODEL: RefCell<Option<Rc<VecModel<YtRow>>>> = const { RefCell::new(None) };
+    static MUSIC_MODEL: RefCell<Option<Rc<VecModel<MusicRow>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -1048,6 +1049,7 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
         s.current_video = id.clone();
         s.episodes.clear();
         s.sources.clear();
+        s.music.clear();
     }
     let weak2 = weak.clone();
     let t2 = title.clone();
@@ -1064,6 +1066,8 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             ui.set_t_people(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
             ui.set_t_companies(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
             ui.set_t_people_note("تُجلب بيانات الطاقم والشركات…".into());
+            ui.set_t_music(ModelRc::from(Rc::new(VecModel::<MusicRow>::default())));
+            ui.set_t_music_note("".into());
             ui.set_sources_note("تُجلب المصادر من الإضافات…".into());
             ui.set_page(8);
             ui.set_busy(true);
@@ -1136,6 +1140,24 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
                 .is_some_and(|t| t.id == title.id && t.typ == title.typ);
             if still_current {
                 render_people(&st2, &weak4, people, companies, note);
+            }
+        }
+        // work music: soundtrack / opening / ending of this work only,
+        // precise original-name+year+type match; no match = hidden.
+        {
+            let tmdb_key = lock(&st2).keys.get("tmdb").cloned().unwrap_or_default();
+            let (tracks, note) = music::work_music(&title, &tmdb_key);
+            let still_current = lock(&st2)
+                .current
+                .as_ref()
+                .is_some_and(|t| t.id == title.id && t.typ == title.typ);
+            if still_current && !tracks.is_empty() {
+                lock(&st2).log(format!(
+                    "work music: {} tracks from {}",
+                    tracks.len(),
+                    tracks[0].source
+                ));
+                render_music(&st2, &weak4, tracks, note);
             }
         }
         fetch_sources(&st2, &weak4, &title.typ, &video_id);
@@ -1686,6 +1708,123 @@ fn load_yt(st: &Shared, weak: &Weak<AppWindow>, query: Option<String>) {
     });
 }
 
+
+/// Render this work's music rows (title page). Only called with a
+/// trusted match; an empty model keeps the section hidden.
+fn render_music(st: &Shared, weak: &Weak<AppWindow>, tracks: Vec<music::Track>, note: String) {
+    lock(st).music = tracks.clone();
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<MusicRow>> = Rc::new(VecModel::default());
+        for t in &tracks {
+            model.push(MusicRow {
+                label: t.label.clone().into(),
+                detail: t.detail.clone().into(),
+                thumb: Image::default(),
+            });
+        }
+        MUSIC_MODEL.with(|m| *m.borrow_mut() = Some(model.clone()));
+        ui.set_t_music(ModelRc::from(model));
+        ui.set_t_music_note(note.into());
+        for (i, t) in tracks.into_iter().enumerate() {
+            if t.artwork.is_empty() {
+                continue;
+            }
+            load_image(&st2, t.artwork, 160, 160, move |img| {
+                MUSIC_MODEL.with(|m| {
+                    if let Some(model) = m.borrow().as_ref() {
+                        if let Some(mut row) = model.row_data(i) {
+                            row.thumb = img;
+                            model.set_row_data(i, row);
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Play one work-music row: AnimeThemes files directly in libmpv;
+/// soundtrack rows via ad-free YouTube with the video title verified
+/// against the track name, else the labelled 30s iTunes preview.
+fn play_music(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
+    let (track, legacy, yt_enabled) = {
+        let s = lock(st);
+        (s.music.get(idx).cloned(), s.legacy_vo, s.yt_enabled)
+    };
+    let Some(track) = track else {
+        toast(weak, "المقطع غير متاح");
+        return;
+    };
+    if let Some(query) = track.url.strip_prefix("ytq:") {
+        if !yt_enabled {
+            if !track.preview.is_empty() {
+                toast(weak, "تُشغَّل معاينة ٣٠ ثانية — ميزة يوتيوب موقوفة");
+                bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "");
+            } else {
+                toast(weak, "ميزة يوتيوب موقوفة — تُشغَّل من إعدادات يوتيوب");
+            }
+            return;
+        }
+        toast(weak, "يُبحث عن المقطع ويُشغَّل بلا إعلانات…");
+        let query = query.to_string();
+        let pool = lock(st).pools.net.clone();
+        let st2 = st.clone();
+        let weak2 = weak.clone();
+        pool.submit(move || {
+            let want = music::norm(&track.label);
+            let found = youtube::search(&query).ok().and_then(|videos| {
+                videos
+                    .into_iter()
+                    .find(|v| !want.is_empty() && music::norm(&v.title).contains(&want))
+            });
+            match found {
+                Some(video) => match youtube::resolve(&video.id) {
+                    Ok(stream) => {
+                        lock(&st2).log(format!("work music play: {} via {}", video.id, track.source));
+                        let meta = if stream.skips.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                "sponsor\t{}",
+                                stream
+                                    .skips
+                                    .iter()
+                                    .map(|(a, b)| format!("{a:.2}-{b:.2}"))
+                                    .collect::<Vec<_>>()
+                                    .join(",")
+                            )
+                        };
+                        bridge::play(&stream.url, &track.label, "", &stream.subs.join("\n"), 0.0, legacy, &meta);
+                    }
+                    Err(e) => {
+                        lock(&st2).log(format!("work music resolve failed: {e}"));
+                        play_music_preview(&weak2, &track, legacy);
+                    }
+                },
+                None => {
+                    lock(&st2).log("work music: no title-verified youtube match");
+                    play_music_preview(&weak2, &track, legacy);
+                }
+            }
+        });
+    } else {
+        lock(st).log(format!("work music play direct: {}", track.source));
+        bridge::play(&track.url, &track.label, "", "", 0.0, legacy, "");
+    }
+}
+
+fn play_music_preview(weak: &Weak<AppWindow>, track: &music::Track, legacy: bool) {
+    if track.preview.is_empty() {
+        toast(weak, "تعذّر العثور على تشغيل موثوق لهذا المقطع");
+    } else {
+        toast(weak, "تُشغَّل معاينة ٣٠ ثانية من iTunes");
+        bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "");
+    }
+}
+
 /// Resolve HLS (visionOS, iOS fallback) + SponsorBlock, then play in
 /// libmpv. Segments ride in the meta extra as "sponsor\tstart-end,…".
 fn play_yt(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
@@ -1777,6 +1916,11 @@ fn diag_text(st: &Shared) -> String {
         out.push_str(&format!("{}\n", s.mdblist_line));
     }
     out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
+    out.push_str(&format!(
+        "موسيقى العمل الحالي: {} مقطعًا{}\n",
+        s.music.len(),
+        s.music.first().map(|t| format!(" من {}", t.source)).unwrap_or_default()
+    ));
     out.push_str("المفاتيح المحفوظة (الطول فقط):\n");
     for (k, v) in &s.keys {
         out.push_str(&format!("- {k}: {} حرفًا\n", v.chars().count()));
@@ -2396,6 +2540,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         let weak = weak.clone();
         ui.on_yt_play(move |idx| play_yt(&st, &weak, idx.max(0) as usize));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_play_music(move |idx| play_music(&st, &weak, idx.max(0) as usize));
     }
     {
         let st = st.clone();
