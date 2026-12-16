@@ -3,6 +3,7 @@
 //! addons, home, title, sources, safe playback, diagnostics.
 //! See docs/ROADMAP.md for phases A-H.
 
+mod alerts;
 mod app;
 mod bridge;
 mod data;
