@@ -3,7 +3,8 @@
 //! they are kept in memory for the session and never written in clear.
 
 use crate::bridge;
-use crate::data::{Channel, CompanyRef, EntityPage, Episode, PersonRef, RowData, Source, Title, Upcoming};
+use crate::alerts::Alert;
+use crate::data::{Channel, CompanyRef, EntityPage, Episode, PersonRef, RawAlert, RowData, Source, Title, Upcoming};
 use crate::net::addons::Addon;
 use crate::net::nuvio::Session;
 use crate::sched::Pools;
@@ -28,6 +29,11 @@ pub struct State {
     pub matches: Vec<crate::net::sports::Match>,
     pub match_channels: Vec<Option<usize>>,
     pub sports_fetched_at: i64,
+    /// Guards against overlapping sports fetches (auto-refresh).
+    pub sports_fetching: bool,
+    pub sports_attempt_at: i64,
+    /// Last auto-refresh failed; last good scores stay on screen.
+    pub sports_auto_error: bool,
     pub library: Vec<Title>,
     pub progress: HashMap<String, (f64, f64)>,
     pub visible_channels: Vec<usize>,
@@ -42,6 +48,14 @@ pub struct State {
     pub exit_text: String,
     pub upcoming: Vec<Upcoming>,
     pub upcoming_note: String,
+    /// Episode alerts: master switch (persisted, default off so the
+    /// notification permission is only asked on activation), per
+    /// series mutes ("typ:id", persisted), last dated episodes and
+    /// the computed schedule handed to AlarmManager.
+    pub alerts_enabled: bool,
+    pub alerts_muted: std::collections::HashSet<String>,
+    pub alerts_raw: Vec<RawAlert>,
+    pub alerts_plan: Vec<Alert>,
     pub simkl_line: String,
     pub mdblist_line: String,
     /// Write-back counters (Simkl/MDBList), shown in diagnostics.
@@ -82,6 +96,9 @@ impl State {
             matches: Vec::new(),
             match_channels: Vec::new(),
             sports_fetched_at: 0,
+            sports_fetching: false,
+            sports_attempt_at: 0,
+            sports_auto_error: false,
             library: Vec::new(),
             progress: HashMap::new(),
             visible_channels: Vec::new(),
@@ -95,6 +112,10 @@ impl State {
             exit_text: String::new(),
             upcoming: Vec::new(),
             upcoming_note: String::new(),
+            alerts_enabled: false,
+            alerts_muted: std::collections::HashSet::new(),
+            alerts_raw: Vec::new(),
+            alerts_plan: Vec::new(),
             simkl_line: String::new(),
             mdblist_line: String::new(),
             tracker_write_ok: 0,
@@ -139,6 +160,10 @@ impl State {
         doc["animated_bg"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
         doc["identity"] = json!(self.identity);
+        doc["alerts_enabled"] = json!(self.alerts_enabled);
+        let mut muted: Vec<&String> = self.alerts_muted.iter().collect();
+        muted.sort();
+        doc["alerts_muted"] = json!(muted);
         if let Some(s) = &self.session {
             let plain = json!({
                 "access_token": s.access_token,
@@ -168,6 +193,13 @@ impl State {
         self.animated_bg = doc["animated_bg"].as_bool().unwrap_or(true);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
+        self.alerts_enabled = doc["alerts_enabled"].as_bool().unwrap_or(false);
+        if let Some(list) = doc["alerts_muted"].as_array() {
+            self.alerts_muted = list
+                .iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect();
+        }
         if let Some(blob) = doc["session_enc"].as_str() {
             if let Some(plain) = bridge::secure_decrypt(blob) {
                 if let Ok(v) = serde_json::from_str::<Value>(&plain) {
