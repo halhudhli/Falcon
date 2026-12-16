@@ -11,6 +11,12 @@ on:
 permissions:
   contents: write
 
+# One run at a time: parallel publishes raced on the fixed latest-build
+# release (run 162: upload 404 after a sibling clobbered the asset).
+concurrency:
+  group: falcon-main
+  cancel-in-progress: false
+
 jobs:
   build-and-emulator-test:
     runs-on: ubuntu-latest
@@ -153,7 +159,8 @@ jobs:
           SIZE=$(stat -c%s Falcon-arm64.apk)
           NOTES="Falcon 2.0 rebuild (Mawj + Tuvora functions, Rust/Slint, no Kotlin). commit $GITHUB_SHA, run $GITHUB_RUN_NUMBER, versionCode $CODE, size $SIZE bytes. Emulator gate passed (install-over-previous, launch, navigation, safe libmpv path). NOT yet tried on the owner's tablet (MagicPad 3, Android 17) - not finished until it works there. ما تجرّب على التابلت بعد."
           gh release upload latest-build Falcon-arm64.apk --clobber || \
-          gh release create latest-build Falcon-arm64.apk --title "Falcon latest build" --notes "$NOTES"
+          gh release create latest-build Falcon-arm64.apk --title "Falcon latest build" --notes "$NOTES" || \
+          gh release upload latest-build Falcon-arm64.apk --clobber
           gh release edit latest-build --notes "$NOTES" || true
           ls -lh Falcon-arm64.apk; sha256sum Falcon-arm64.apk
 
