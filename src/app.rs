@@ -9,6 +9,7 @@ use crate::sched::parallel_map;
 use crate::state::{identity_name, lock, rows_from_json, rows_to_json, sanitize_identity, Shared};
 use crate::Theme;
 use crate::store;
+use crate::taste;
 use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, MusicRow, Row, SourceRow, TimelineRow, UpcomingRow, YtRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
@@ -28,6 +29,8 @@ thread_local! {
     static E_COLLABS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
     static YT_MODEL: RefCell<Option<Rc<VecModel<YtRow>>>> = const { RefCell::new(None) };
     static MUSIC_MODEL: RefCell<Option<Rc<VecModel<MusicRow>>>> = const { RefCell::new(None) };
+    static COLLECTION_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
+    static PROVIDERS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -568,6 +571,7 @@ pub fn sync_trackers(st: &Shared, weak: &Weak<AppWindow>) {
         s.mdblist_line = "MDBList غير مربوط — يُدخل المفتاح ثم تُطلب المزامنة".to_string();
         drop(s);
         set_tracker_lines(st, weak);
+        render_taste(st, weak);
         return;
     }
     let st2 = st.clone();
@@ -625,6 +629,7 @@ pub fn sync_trackers(st: &Shared, weak: &Weak<AppWindow>) {
             lock(&st2).mdblist_line = line;
         }
         set_tracker_lines(&st2, &weak2);
+        render_taste(&st2, &weak2);
     });
 }
 
@@ -1199,6 +1204,212 @@ fn open_entity(st: &Shared, weak: &Weak<AppWindow>, key: String, from_page: i32)
     });
 }
 
+/// Facts already known from addon meta, shown under «عن العمل»
+/// before/without TMDB enrichment. Real fields only.
+fn meta_facts(title: &Title) -> Vec<(String, String)> {
+    let mut facts: Vec<(String, String)> = Vec::new();
+    let kind = match title.typ.as_str() {
+        "movie" => "فيلم",
+        "series" => "مسلسل",
+        "anime" => "أنمي",
+        _ => "",
+    };
+    if !kind.is_empty() {
+        facts.push(("النوع".to_string(), kind.to_string()));
+    }
+    if !title.year.is_empty() {
+        facts.push(("سنة الإصدار".to_string(), title.year.clone()));
+    }
+    if !title.rating.is_empty() {
+        facts.push(("التقييم".to_string(), title.rating.clone()));
+    }
+    if !title.genres.is_empty() {
+        facts.push(("الأنواع".to_string(), title.genres.join(" · ")));
+    }
+    if !title.addon.is_empty() {
+        facts.push(("مصدر البيانات".to_string(), title.addon.clone()));
+    }
+    facts
+}
+
+fn facts_model(facts: &[(String, String)]) -> Rc<VecModel<SourceRow>> {
+    let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+    for (label, detail) in facts {
+        model.push(SourceRow {
+            label: label.clone().into(),
+            detail: detail.clone().into(),
+        });
+    }
+    model
+}
+
+/// Render collection / facts / providers for the current title.
+fn render_extras(
+    st: &Shared,
+    weak: &Weak<AppWindow>,
+    extras: crate::data::TitleExtras,
+    current_id: String,
+) {
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        ui.set_t_collection_name(extras.collection_name.clone().into());
+        let mut cards: Vec<Title> = extras.collection.clone();
+        for t in &mut cards {
+            if t.id == current_id {
+                t.name = format!("{} — العمل الحالي", t.name);
+            }
+        }
+        ui.set_t_collection(ModelRc::from(card_model(&st2, cards, &COLLECTION_MODEL)));
+        ui.set_t_facts(ModelRc::from(facts_model(&extras.facts)));
+        ui.set_t_facts_note(extras.note.clone().into());
+        let provider_rows: Vec<(String, String, String, String)> = extras
+            .providers
+            .iter()
+            .map(|p| (p.id.to_string(), p.name.clone(), p.kinds.clone(), p.logo.clone()))
+            .collect();
+        ui.set_t_providers(ModelRc::from(chip_model(
+            &st2,
+            provider_rows,
+            &PROVIDERS_MODEL,
+        )));
+        ui.set_t_providers_note(extras.providers_note.clone().into());
+    });
+}
+
+/// Taste board from the user's real library + continue-watching +
+/// watched titles, enriched from richer known copies. Computed off
+/// the UI thread; only the finished models cross over.
+fn render_taste(st: &Shared, weak: &Weak<AppWindow>) {
+    let (titles, watched) = {
+        let s = lock(st);
+        let mut all: Vec<Title> = s.library.clone();
+        if let Some(row) = s.rows.first().filter(|r| r.title == "متابعة المشاهدة") {
+            all.extend(row.titles.iter().cloned());
+        }
+        for key in &s.watched {
+            if let Some(t) = s.titles.get(key) {
+                all.push(t.clone());
+            }
+        }
+        for t in &mut all {
+            if let Some(rich) = s.titles.get(&format!("{}:{}", t.typ, t.id)) {
+                taste::enrich(t, rich);
+            }
+        }
+        (taste::dedupe(all), s.watched.len())
+    };
+    let board = taste::board(&titles, watched);
+    {
+        let mut s = lock(st);
+        s.taste_line = if board.total == 0 {
+            "لوحة الذوق: لا أعمال في العيّنة بعد".to_string()
+        } else {
+            format!("لوحة الذوق: {}", board.summary)
+        };
+    }
+    let weak2 = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model = |bars: &[(String, f32, usize)]| {
+            let m: Rc<VecModel<GenreBar>> = Rc::new(VecModel::default());
+            for (label, frac, count) in bars {
+                m.push(GenreBar {
+                    label: label.clone().into(),
+                    frac: *frac,
+                    count: format!("{count} عملًا").into(),
+                });
+            }
+            ModelRc::from(m)
+        };
+        ui.set_taste_summary(board.summary.clone().into());
+        ui.set_taste_note(board.note.clone().into());
+        ui.set_taste_genres(model(&board.genres));
+        ui.set_taste_decades(model(&board.decades));
+        ui.set_taste_ratings(model(&board.ratings));
+    });
+}
+
+/// Fill missing genres/year/rating of library titles from TMDB
+/// (owner's in-app key, capped fan-out, each title attempted once
+/// per session), then recompute the taste board. Without a key the
+/// board simply states its coverage honestly.
+fn enrich_taste(st: &Shared, weak: &Weak<AppWindow>) {
+    let (pool, key, candidates) = {
+        let mut s = lock(st);
+        let key = s.keys.get("tmdb").cloned().unwrap_or_default();
+        if key.is_empty() {
+            return;
+        }
+        let mut candidates: Vec<Title> = Vec::new();
+        for t in &s.library {
+            let k = format!("{}:{}", t.typ, t.id);
+            let resolvable =
+                t.tmdb_id != 0 || t.id.starts_with("tmdb:") || t.id.starts_with("tt");
+            if t.genres.is_empty() && resolvable && !s.taste_attempted.contains(&k) {
+                candidates.push(t.clone());
+            }
+            if candidates.len() >= 60 {
+                break;
+            }
+        }
+        for t in &candidates {
+            s.taste_attempted.insert(format!("{}:{}", t.typ, t.id));
+        }
+        (s.pools.net.clone(), key, candidates)
+    };
+    if candidates.is_empty() {
+        return;
+    }
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let results = parallel_map(candidates, 6, |t| {
+            let info = tmdb::title_genre_info(&key, &t);
+            (t, info)
+        });
+        let mut filled = 0usize;
+        {
+            let mut s = lock(&st2);
+            for (t, info) in results {
+                let Some((genres, year, rating)) = info else { continue };
+                filled += 1;
+                for slot in s
+                    .library
+                    .iter_mut()
+                    .filter(|x| x.id == t.id && x.typ == t.typ)
+                {
+                    if slot.genres.is_empty() {
+                        slot.genres = genres.clone();
+                    }
+                    if slot.year.is_empty() {
+                        slot.year = year.clone();
+                    }
+                    if slot.rating.is_empty() {
+                        slot.rating = rating.clone();
+                    }
+                }
+                let entry = s
+                    .titles
+                    .entry(format!("{}:{}", t.typ, t.id))
+                    .or_insert_with(|| t.clone());
+                if entry.genres.is_empty() {
+                    entry.genres = genres;
+                }
+                if entry.year.is_empty() {
+                    entry.year = year;
+                }
+                if entry.rating.is_empty() {
+                    entry.rating = rating;
+                }
+            }
+            s.log(format!("taste enrichment: {filled} titles from TMDB"));
+        }
+        render_taste(&st2, &weak2);
+    });
+}
+
 fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     let title = {
         let s = lock(st);
@@ -1238,6 +1449,14 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             ui.set_t_people_note("تُجلب بيانات الطاقم والشركات…".into());
             ui.set_t_music(ModelRc::from(Rc::new(VecModel::<MusicRow>::default())));
             ui.set_t_music_note("".into());
+            ui.set_t_collection_name(SharedString::default());
+            ui.set_t_collection(ModelRc::from(Rc::new(VecModel::<Card>::default())));
+            ui.set_t_facts(ModelRc::from(facts_model(&meta_facts(&t2))));
+            ui.set_t_facts_note(
+                "تُجلب حقائق العمل وسلسلته وموفرو مشاهدته من TMDB…".into(),
+            );
+            ui.set_t_providers(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
+            ui.set_t_providers_note("تُجلب بيانات «أين يُعرض» للسعودية…".into());
             ui.set_sources_note("تُجلب المصادر من الإضافات…".into());
             ui.set_page(8);
             ui.set_busy(true);
@@ -1331,6 +1550,84 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             }
         }
         fetch_sources(&st2, &weak4, &title.typ, &video_id);
+        // phase D rest: collection, verified facts, Saudi watch
+        // providers — TMDB with the owner's in-app key only. Without
+        // a key the meta facts stay and both notes say how to enable.
+        {
+            let tmdb_key = lock(&st2).keys.get("tmdb").cloned().unwrap_or_default();
+            let still_current = lock(&st2)
+                .current
+                .as_ref()
+                .is_some_and(|t| t.id == title.id && t.typ == title.typ);
+            if still_current {
+                if tmdb_key.is_empty() {
+                    let facts = meta_facts(&title);
+                    let weak6 = weak4.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak6.upgrade() {
+                            ui.set_t_facts(ModelRc::from(facts_model(&facts)));
+                            ui.set_t_facts_note(
+                                "الحقائق أعلاه من بيانات الإضافات — تُستكمل الميزانية والإيرادات والشركات والسلسلة بمفتاح TMDB من «المفاتيح والحسابات» في الإعدادات، ويُحفظ مشفّرًا بمخزن مفاتيح الجهاز"
+                                    .into(),
+                            );
+                            ui.set_t_providers_note(
+                                "تُعرض موفرو المشاهدة في السعودية (بيانات JustWatch عبر TMDB) بعد إدخال مفتاح TMDB داخل التطبيق من «المفاتيح والحسابات»"
+                                    .into(),
+                            );
+                        }
+                    });
+                } else {
+                    match tmdb::title_extras(&tmdb_key, &title) {
+                        Ok(mut extras) => {
+                            if extras.facts.is_empty() {
+                                extras.facts = meta_facts(&title);
+                            }
+                            {
+                                let mut s = lock(&st2);
+                                for t in &extras.collection {
+                                    s.titles
+                                        .entry(format!("{}:{}", t.typ, t.id))
+                                        .or_insert_with(|| t.clone());
+                                }
+                                s.extras_line = format!(
+                                    "آخر «عن العمل»: {} حقيقة، سلسلة {} جزءًا، {} موفر مشاهدة في السعودية",
+                                    extras.facts.len(),
+                                    extras.collection.len(),
+                                    extras.providers.len()
+                                );
+                                s.log(format!(
+                                    "title extras: facts {} collection {} providers {}",
+                                    extras.facts.len(),
+                                    extras.collection.len(),
+                                    extras.providers.len()
+                                ));
+                            }
+                            render_extras(&st2, &weak4, extras, title.id.clone());
+                        }
+                        Err(e) => {
+                            lock(&st2).log(format!("title extras failed: {e}"));
+                            let facts = meta_facts(&title);
+                            let weak6 = weak4.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = weak6.upgrade() {
+                                    ui.set_t_facts(ModelRc::from(facts_model(&facts)));
+                                    ui.set_t_facts_note(
+                                        format!(
+                                            "تعذّر جلب حقائق TMDB وسلسلة العمل: {e} — تُعرض حقائق بيانات الإضافات"
+                                        )
+                                        .into(),
+                                    );
+                                    ui.set_t_providers_note(
+                                        "تعذّر جلب موفري المشاهدة من TMDB (بيانات JustWatch) — يُعاد فتح العمل للمحاولة"
+                                            .into(),
+                                    );
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
         // related: search first genre across addons
         if let Some(genre) = title.genres.first().cloned() {
             let serving: Vec<addons::Addon> = lock(&st2).addons.clone();
@@ -2174,6 +2471,17 @@ fn diag_text(st: &Shared) -> String {
     }
     out.push_str(&format!("الهوية: {} ({})\n", identity_name(s.identity), s.identity));
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
+    out.push_str(&format!(
+        "مكتبتي: {} عملًا، موسوم مشاهَدًا: {}\n",
+        s.library.len(),
+        s.watched.len()
+    ));
+    if !s.taste_line.is_empty() {
+        out.push_str(&format!("{}\n", s.taste_line));
+    }
+    if !s.extras_line.is_empty() {
+        out.push_str(&format!("{}\n", s.extras_line));
+    }
     out.push_str(&format!("القادم: {} عنصرًا\n", s.upcoming.len()));
     out.push_str(&format!(
         "تنبيهات الحلقات: {} — {} مجدولًا، {} عملًا موقوفًا، إذن الإشعارات {}\n",
@@ -2343,6 +2651,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         );
                     }
                     render_grid(&st, &weak, titles);
+                    if page == 5 {
+                        render_taste(&st, &weak);
+                        enrich_taste(&st, &weak);
+                    }
                 }
                 6 => {
                     load_live(&st, &weak);
@@ -2501,6 +2813,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             if let Some(ui) = weak.upgrade() {
                 ui.set_t_in_library(!present);
             }
+            render_taste(&st, &weak);
             tracker_write(
                 &st,
                 title.clone(),
@@ -2639,6 +2952,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 (t, s.session.clone())
             };
             if let Some(ui) = weak.upgrade() { ui.set_t_watched(true); }
+            render_taste(&st, &weak);
             tracker_write(
                 &st,
                 title.clone(),
