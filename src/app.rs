@@ -3,11 +3,11 @@
 
 use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
-use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers, upcoming};
+use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
-use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, Row, SourceRow, TimelineRow, UpcomingRow};
+use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, Row, SourceRow, TimelineRow, UpcomingRow, YtRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -24,6 +24,7 @@ thread_local! {
     static E_WORKS_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
     static E_GEMS_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
     static E_COLLABS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
+    static YT_MODEL: RefCell<Option<Rc<VecModel<YtRow>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -1592,6 +1593,148 @@ fn render_addons(st: &Shared, weak: &Weak<AppWindow>) {
     });
 }
 
+fn set_yt_note(weak: &Weak<AppWindow>, msg: &str) {
+    let msg = msg.to_string();
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_yt_note(msg.into());
+        }
+    });
+}
+
+fn render_yt(st: &Shared, weak: &Weak<AppWindow>) {
+    let videos = lock(st).yt_videos.clone();
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let model: Rc<VecModel<YtRow>> = Rc::new(VecModel::default());
+        for v in &videos {
+            let meta = if v.channel.is_empty() {
+                v.meta.clone()
+            } else if v.meta.is_empty() {
+                v.channel.clone()
+            } else {
+                format!("{} · {}", v.channel, v.meta)
+            };
+            model.push(YtRow { title: v.title.clone().into(), meta: meta.into(), thumb: Image::default() });
+        }
+        ui.set_yt_rows(ModelRc::from(model.clone()));
+        YT_MODEL.with(|m| *m.borrow_mut() = Some(model));
+        for (i, v) in videos.iter().enumerate() {
+            if v.thumb.is_empty() { continue; }
+            load_image(&st2, v.thumb.clone(), 480, 270, move |img| {
+                YT_MODEL.with(|m| {
+                    if let Some(model) = m.borrow().as_ref() {
+                        if let Some(mut r) = model.row_data(i) {
+                            r.thumb = img;
+                            model.set_row_data(i, r);
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Search (Some query) or trending (None) on the net pool. No key is
+/// ever required; the optional Data key only upgrades trending.
+fn load_yt(st: &Shared, weak: &Weak<AppWindow>, query: Option<String>) {
+    if !lock(st).yt_enabled {
+        set_yt_note(weak, "ميزة يوتيوب موقوفة — تُشغَّل من مفتاح الميزة أعلاه");
+        return;
+    }
+    set_yt_note(weak, if query.is_some() { "يُبحث في يوتيوب…" } else { "يُجلب الرائج…" });
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || {
+        let data_key = lock(&st2).keys.get("youtube").cloned().unwrap_or_default();
+        let result = match &query {
+            Some(q) => youtube::search(q).map(|v| (v, String::new())),
+            None => youtube::trending(&data_key).map(|(v, official)| {
+                (v, if official {
+                    "الرائج الرسمي الأكثر رواجًا في السعودية (مفتاح Data الاختياري)".to_string()
+                } else {
+                    "يُعرض بترتيب المشاهدات من Innertube بلا مفتاح؛ وبمفتاح Data الاختياري يُعرض الرائج الرسمي".to_string()
+                })
+            }),
+        };
+        match result {
+            Ok((videos, note)) => {
+                let n = videos.len();
+                {
+                    let mut s = lock(&st2);
+                    s.log(format!("youtube results: {n}"));
+                    s.yt_videos = videos;
+                }
+                render_yt(&st2, &weak2);
+                set_yt_note(&weak2, &if n == 0 {
+                    "لا نتائج — تُجرَّب كلمة أخرى".to_string()
+                } else if note.is_empty() {
+                    format!("{n} نتيجة — يُنقر مقطع للتشغيل الداخلي بلا إعلانات")
+                } else {
+                    format!("{n} مقطعًا · {note}")
+                });
+            }
+            Err(e) => {
+                lock(&st2).log(format!("youtube failed: {e}"));
+                set_yt_note(&weak2, "تعذّر جلب مقاطع يوتيوب — يُتحقق من الاتصال ثم تُعاد المحاولة");
+            }
+        }
+    });
+}
+
+/// Resolve HLS (visionOS, iOS fallback) + SponsorBlock, then play in
+/// libmpv. Segments ride in the meta extra as "sponsor\tstart-end,…".
+fn play_yt(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
+    let (video, legacy, enabled) = {
+        let s = lock(st);
+        (s.yt_videos.get(idx).cloned(), s.legacy_vo, s.yt_enabled)
+    };
+    if !enabled {
+        toast(weak, "ميزة يوتيوب موقوفة");
+        return;
+    }
+    let Some(video) = video else {
+        toast(weak, "المقطع غير متاح");
+        return;
+    };
+    set_yt_note(weak, "يُستخرج بث المقطع بلا إعلانات…");
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak2 = weak.clone();
+    pool.submit(move || match youtube::resolve(&video.id) {
+        Ok(stream) => {
+            {
+                let mut s = lock(&st2);
+                s.log(format!(
+                    "youtube play: {} subs {} skips {}",
+                    video.id,
+                    stream.subs.len(),
+                    stream.skips.len()
+                ));
+            }
+            let title = if stream.title.is_empty() { video.title.clone() } else { stream.title.clone() };
+            let meta = if stream.skips.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "sponsor\t{}",
+                    stream.skips.iter().map(|(a, b)| format!("{a:.2}-{b:.2}")).collect::<Vec<_>>().join(",")
+                )
+            };
+            bridge::play(&stream.url, &title, "", &stream.subs.join("\n"), 0.0, legacy, &meta);
+            set_yt_note(&weak2, "");
+        }
+        Err(e) => {
+            lock(&st2).log(format!("youtube resolve failed: {e}"));
+            set_yt_note(&weak2, &e);
+        }
+    });
+}
+
 fn diag_text(st: &Shared) -> String {
     let s = lock(st);
     let mut out = String::new();
@@ -1633,6 +1776,7 @@ fn diag_text(st: &Shared) -> String {
     if !s.mdblist_line.is_empty() {
         out.push_str(&format!("{}\n", s.mdblist_line));
     }
+    out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
     out.push_str("المفاتيح المحفوظة (الطول فقط):\n");
     for (k, v) in &s.keys {
         out.push_str(&format!("- {k}: {} حرفًا\n", v.chars().count()));
@@ -1748,6 +1892,18 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     load_sports(&st, &weak, false);
                 }
                 7 => render_addons(&st, &weak),
+                13 => {
+                    let (enabled, empty) = {
+                        let s = lock(&st);
+                        (s.yt_enabled, s.yt_videos.is_empty())
+                    };
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_yt_enabled(enabled);
+                    }
+                    if enabled && empty {
+                        load_yt(&st, &weak, None);
+                    }
+                }
                 9 => {
                     let text = diag_text(&st);
                     let exit = lock(&st).exit_text.clone();
@@ -1770,6 +1926,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         );
                         ui.set_mdblist_key(
                             s.keys.get("mdblist").cloned().unwrap_or_default().into(),
+                        );
+                        ui.set_youtube_key(
+                            s.keys.get("youtube").cloned().unwrap_or_default().into(),
                         );
                         ui.set_simkl_state(s.simkl_line.clone().into());
                         ui.set_mdblist_state(s.mdblist_line.clone().into());
@@ -2137,6 +2296,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 ("gemini", ui.get_gemini_key().trim().to_string()),
                 ("simkl", ui.get_simkl_key().trim().to_string()),
                 ("mdblist", ui.get_mdblist_key().trim().to_string()),
+                ("youtube", ui.get_youtube_key().trim().to_string()),
             ];
             {
                 let mut s = lock(&st);
@@ -2218,6 +2378,43 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
+        ui.on_yt_search(move |q| {
+            let q = q.trim().to_string();
+            if q.is_empty() {
+                set_yt_note(&weak, "تُكتب كلمة بحث أولًا، أو يُنقر «الرائج»");
+                return;
+            }
+            load_yt(&st, &weak, Some(q));
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_yt_trending(move || load_yt(&st, &weak, None));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_yt_play(move |idx| play_yt(&st, &weak, idx.max(0) as usize));
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_set_yt_enabled(move |on| {
+            {
+                let mut s = lock(&st);
+                s.yt_enabled = on;
+                s.persist();
+                s.log(format!("youtube_enabled={on}"));
+            }
+            if on && lock(&st).yt_videos.is_empty() {
+                load_yt(&st, &weak, None);
+            }
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
         ui.on_back(move || {
             let target = lock(&st).back_stack.pop().unwrap_or(1);
             if let Some(ui) = weak.upgrade() {
@@ -2249,6 +2446,7 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         }
     }
     ui.set_legacy_vo(lock(st).legacy_vo);
+    ui.set_yt_enabled(lock(st).yt_enabled);
     ui.set_account_line(account_line(st).into());
     let has_session = lock(st).session.is_some();
     let has_rows = !lock(st).rows.is_empty();
