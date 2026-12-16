@@ -5,6 +5,10 @@ pub struct Title {
     pub id: String,
     pub typ: String, // movie | series | anime | channel
     pub name: String,
+    /// Original-language title when a source carries it (TMDB
+    /// original_title/original_name, addon meta); used for precise
+    /// music matching. Empty = unknown.
+    pub original: String,
     pub poster: String,
     pub background: String,
     pub year: String,
