@@ -78,24 +78,18 @@ public final class HomeBg {
             }
             content.setBackgroundColor(Color.TRANSPARENT);
 
-            // The Slint (NativeActivity) surface: make it translucent
-            // and a media overlay so it composites above the video
-            // surface but below the window (poster/scrim/text).
-            SurfaceView slintView = null;
+            // NativeActivity renders Slint into the WINDOW surface
+            // itself (takeSurface), there is no SurfaceView child
+            // (run #237 proved it: content has no surface child).
+            // So: window format translucent + transparent decor
+            // (above), and the video SurfaceView sits behind the
+            // window surface by default, showing through wherever
+            // Slint paints transparent (home page scrim/poster).
+            StringBuilder kids = new StringBuilder();
             for (int i = 0; i < content.getChildCount(); i++) {
-                View child = content.getChildAt(i);
-                if (child instanceof SurfaceView && child != videoView) {
-                    slintView = (SurfaceView) child;
-                    break;
-                }
+                kids.append(content.getChildAt(i).getClass().getSimpleName()).append(' ');
             }
-            if (slintView != null) {
-                slintView.setZOrderMediaOverlay(true);
-                slintView.getHolder().setFormat(PixelFormat.TRANSLUCENT);
-            } else {
-                Log.w(TAG, "home bg: slint surface not found, poster only");
-                return;
-            }
+            Log.i(TAG, "home bg content children: " + kids);
 
             videoView = new SurfaceView(activity);
             videoView.setZOrderMediaOverlay(false);
