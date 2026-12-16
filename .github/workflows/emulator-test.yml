@@ -97,7 +97,7 @@ jobs:
           "$AAPT2" dump permissions Falcon-arm64.apk | tee perms.txt
           grep -q POST_NOTIFICATIONS perms.txt || { echo "POST_NOTIFICATIONS MISSING"; exit 1; }
           grep -q RECEIVE_BOOT_COMPLETED perms.txt || { echo "RECEIVE_BOOT_COMPLETED MISSING"; exit 1; }
-          "$AAPT2" dump xmltree Falcon-arm64.apk AndroidManifest.xml > manifest.txt
+          "$AAPT2" dump xmltree --file AndroidManifest.xml Falcon-arm64.apk > manifest.txt
           grep -q EpisodeAlertReceiver manifest.txt || { echo "EPISODE RECEIVER MISSING"; exit 1; }
           grep -q BootReceiver manifest.txt || { echo "BOOT RECEIVER MISSING"; exit 1; }
           echo "ALERTS_MANIFEST_GATE_OK"
