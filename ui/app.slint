@@ -370,7 +370,10 @@ component IdentityCard inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Falcon";
-    background: Theme.agate;
+    // Transparent so the home video surface behind Slint shows
+    // through on the home page; every other page paints the opaque
+    // living-world gradient below, so nothing else changes.
+    background: transparent;
     default-font-family: Theme.body-font;
 
     // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
@@ -447,6 +450,10 @@ export component AppWindow inherits Window {
     in property <string> exit-text: "";
 
     in-out property <bool> legacy-vo: false;
+    // animated home background: setting (persisted) + live state
+    // reported by the Java MediaPlayer surface (poster until true)
+    in-out property <bool> animated-bg: true;
+    in property <bool> bg-playing: false;
     in-out property <string> tmdb-key: "";
     in-out property <string> gemini-key: "";
     in-out property <string> simkl-key: "";
@@ -494,6 +501,7 @@ export component AppWindow inherits Window {
     callback play-music(int);
     callback set-yt-enabled(bool);
     callback set-identity(int);
+    callback set-animated-bg(bool);
     callback back();
 
     // content area beside/above/below the identity's navigation
@@ -504,11 +512,30 @@ export component AppWindow inherits Window {
     property <length> content-h: (Theme.nav-mode == 1 || Theme.nav-mode == 3)
         ? root.height - 84px : root.height;
 
+    // ---- home background poster: shown while the video is off,
+    // paused, or not yet presenting its first frame (reduced motion
+    // = poster). The video itself is a MediaPlayer surface BEHIND
+    // this Slint surface; the scrim gradient below sits over both.
+    if page == 1: Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../assets/falcon-home-bg-poster.jpg");
+        image-fit: cover;
+        opacity: (!root.animated-bg || !root.bg-playing) ? 1 : 0;
+        animate opacity { duration: 600ms; }
+    }
     // ---- living world background: falcon sky over every page ----
+    // On home it becomes an identity scrim over poster/video: light
+    // identity gets a stronger light wash so dark text stays
+    // readable; dark identities keep the sunset visible up top and
+    // deepen toward the rows.
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: @linear-gradient(180deg, Theme.agate-2 0%, Theme.agate 55%, Theme.agate 100%);
+        background: @linear-gradient(180deg,
+            Theme.agate-2.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.62 : 0.38) : 1) 0%,
+            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.78 : 0.58) : 1) 55%,
+            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.92 : 0.85) : 1) 100%);
     }
     // moon / eye disc
     Rectangle {
@@ -736,6 +763,7 @@ export component AppWindow inherits Window {
                     height: parent.height;
                     source: root.hero-backdrop;
                     image-fit: cover;
+                    opacity: root.animated-bg ? 0.88 : 1;
                 }
                 Rectangle {
                     width: parent.width;
@@ -1859,6 +1887,38 @@ export component AppWindow inherits Window {
                 color: Theme.ivory-dim;
                 font-size: 17px;
                 horizontal-alignment: right;
+            }
+            Rectangle {
+                height: 92px;
+                border-radius: Theme.panel-radius;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-between;
+                    Switch {
+                        checked <=> root.animated-bg;
+                        toggled => { root.set-animated-bg(self.checked); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: Str.animated-bg;
+                            color: Theme.ivory;
+                            font-size: 21px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: Str.animated-bg-sub;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
             }
             Rectangle {
                 height: 92px;
