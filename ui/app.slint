@@ -447,12 +447,6 @@ export component AppWindow inherits Window {
             font-size: 16px;
             horizontal-alignment: right;
         }
-        LineEdit {
-            height: 56px;
-            placeholder-text: "بحث في القنوات والمجموعات…";
-            text <=> root.channel-query;
-            edited => { root.search-channels(root.channel-query); }
-        }
         if root.status != "": Text {
             text: root.status;
             color: Theme.ivory-dim;
@@ -694,12 +688,6 @@ export component AppWindow inherits Window {
             font-size: 16px;
             horizontal-alignment: right;
             wrap: word-wrap;
-        }
-        if page == 2 && root.search-history != "": Text {
-            text: "بحث سابق: " + root.search-history;
-            color: Theme.ivory-dim;
-            font-size: 16px;
-            horizontal-alignment: right;
         }
         LineEdit {
             height: 56px;
