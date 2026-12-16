@@ -2,12 +2,12 @@
 //! poster loading, playback launch. Network/disk never on the UI thread.
 
 use crate::bridge;
-use crate::data::{RowData, Title};
+use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
 use crate::net::{addons, assistant, iptv, nuvio, servers, sports, tmdb, trackers, upcoming};
 use crate::sched::parallel_map;
 use crate::state::{lock, rows_from_json, rows_to_json, Shared};
 use crate::store;
-use crate::{AppWindow, Card, Channel as UiChannel, Episode as UiEpisode, MatchRow, Row, SourceRow, UpcomingRow};
+use crate::{AppWindow, Card, Channel as UiChannel, ChipRow, Episode as UiEpisode, GenreBar, MatchRow, Row, SourceRow, TimelineRow, UpcomingRow};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -19,6 +19,11 @@ thread_local! {
     static CHANNELS_MODEL: RefCell<Option<Rc<VecModel<UiChannel>>>> = const { RefCell::new(None) };
     static UPCOMING_MODEL: RefCell<Option<Rc<VecModel<UpcomingRow>>>> = const { RefCell::new(None) };
     static CONTINUE_CARDS: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
+    static PEOPLE_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
+    static COMPANIES_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
+    static E_WORKS_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
+    static E_GEMS_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
+    static E_COLLABS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -635,6 +640,395 @@ fn simkl_pin_link(st: &Shared, weak: &Weak<AppWindow>) {
     });
 }
 
+
+fn person_key(p: &PersonRef) -> String {
+    if p.id != 0 {
+        format!("person:{}", p.id)
+    } else {
+        format!("person-name:{}", p.name)
+    }
+}
+
+fn company_key(c: &CompanyRef) -> String {
+    if c.id != 0 {
+        format!("{}:{}", c.kind, c.id)
+    } else {
+        format!("{}-name:{}", c.kind, c.name)
+    }
+}
+
+/// Name-only people/companies from addon meta (no TMDB key, or the
+/// credits call failed): chips still open the entity page, which
+/// then explains activation or resolves by search.
+fn name_people(title: &Title) -> (Vec<PersonRef>, Vec<CompanyRef>) {
+    let mut people: Vec<PersonRef> = Vec::new();
+    for (names, role) in [
+        (&title.director, "إخراج"),
+        (&title.writer, "تأليف"),
+        (&title.cast, "تمثيل"),
+    ] {
+        for name in names.iter().take(14) {
+            if let Some(e) = people.iter_mut().find(|x| &x.name == name) {
+                if !e.role.split(" · ").any(|r| r == role) {
+                    e.role = format!("{} · {}", e.role, role);
+                }
+            } else {
+                people.push(PersonRef {
+                    name: name.clone(),
+                    role: role.to_string(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    people.truncate(18);
+    (people, title.companies.clone())
+}
+
+fn chip_model(
+    st: &Shared,
+    rows: Vec<(String, String, String, String)>, // key, name, role, image url
+    slot: &'static std::thread::LocalKey<RefCell<Option<Rc<VecModel<ChipRow>>>>>,
+) -> Rc<VecModel<ChipRow>> {
+    let model: Rc<VecModel<ChipRow>> = Rc::new(VecModel::default());
+    for (key, name, role, _) in &rows {
+        model.push(ChipRow {
+            key: key.clone().into(),
+            name: name.clone().into(),
+            role: role.clone().into(),
+            photo: Image::default(),
+        });
+    }
+    slot.with(|m| *m.borrow_mut() = Some(model.clone()));
+    for (i, (_, _, _, url)) in rows.into_iter().enumerate() {
+        if url.is_empty() {
+            continue;
+        }
+        load_image(st, url, 240, 240, move |img| {
+            slot.with(|m| {
+                if let Some(model) = m.borrow().as_ref() {
+                    if let Some(mut c) = model.row_data(i) {
+                        c.photo = img;
+                        model.set_row_data(i, c);
+                    }
+                }
+            });
+        });
+    }
+    model
+}
+
+fn render_people(
+    st: &Shared,
+    weak: &Weak<AppWindow>,
+    people: Vec<PersonRef>,
+    companies: Vec<CompanyRef>,
+    note: String,
+) {
+    {
+        let mut s = lock(st);
+        s.current_people = people.clone();
+        s.current_companies = companies.clone();
+    }
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        let people_rows: Vec<(String, String, String, String)> = people
+            .iter()
+            .map(|p| (person_key(p), p.name.clone(), p.role.clone(), p.photo.clone()))
+            .collect();
+        ui.set_t_people(ModelRc::from(chip_model(&st2, people_rows, &PEOPLE_MODEL)));
+        let company_rows: Vec<(String, String, String, String)> = companies
+            .iter()
+            .map(|c| {
+                (
+                    company_key(c),
+                    c.name.clone(),
+                    if c.kind == "network" {
+                        "شبكة عرض".to_string()
+                    } else {
+                        "شركة إنتاج".to_string()
+                    },
+                    c.logo.clone(),
+                )
+            })
+            .collect();
+        ui.set_t_companies(ModelRc::from(chip_model(
+            &st2,
+            company_rows,
+            &COMPANIES_MODEL,
+        )));
+        ui.set_t_people_note(note.into());
+    });
+}
+
+fn card_model(
+    st: &Shared,
+    titles: Vec<Title>,
+    slot: &'static std::thread::LocalKey<RefCell<Option<Rc<VecModel<Card>>>>>,
+) -> Rc<VecModel<Card>> {
+    let model: Rc<VecModel<Card>> = Rc::new(VecModel::default());
+    for t in &titles {
+        model.push(card(t));
+    }
+    slot.with(|m| *m.borrow_mut() = Some(model.clone()));
+    for (i, t) in titles.into_iter().enumerate() {
+        if t.poster.is_empty() {
+            continue;
+        }
+        load_image(st, t.poster.clone(), 336, 504, move |img| {
+            slot.with(|m| {
+                if let Some(model) = m.borrow().as_ref() {
+                    if let Some(mut c) = model.row_data(i) {
+                        c.poster = img;
+                        model.set_row_data(i, c);
+                    }
+                }
+            });
+        });
+    }
+    model
+}
+
+/// Render a fetched person/company page (phase D).
+fn render_entity(st: &Shared, weak: &Weak<AppWindow>, page: EntityPage) {
+    let weak2 = weak.clone();
+    let st2 = st.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak2.upgrade() else { return };
+        ui.set_e_name(page.name.clone().into());
+        ui.set_e_kind(
+            match page.kind.as_str() {
+                "person" => "صفحة شخص",
+                "network" => "صفحة شبكة عرض",
+                _ => "صفحة شركة",
+            }
+            .into(),
+        );
+        ui.set_e_meta(page.meta_line.clone().into());
+        ui.set_e_stats(page.stats_line.clone().into());
+        ui.set_e_bio(
+            if page.bio.is_empty() {
+                "لا نبذة متاحة في TMDB بعد.".to_string()
+            } else {
+                page.bio.clone()
+            }
+            .into(),
+        );
+        ui.set_e_note(page.note.clone().into());
+        ui.set_e_logo(page.kind != "person");
+        ui.set_e_needs_key(false);
+        ui.set_e_image(Image::default());
+        if !page.image.is_empty() {
+            let weak3 = weak2.clone();
+            load_image(&st2, page.image.clone(), 500, 750, move |img| {
+                if let Some(ui) = weak3.upgrade() {
+                    ui.set_e_image(img);
+                }
+            });
+        }
+        let famous: Vec<Title> = tmdb::famous(&page.works, 18)
+            .into_iter()
+            .map(|w| w.title)
+            .collect();
+        ui.set_e_works(ModelRc::from(card_model(&st2, famous, &E_WORKS_MODEL)));
+        let gems: Vec<Title> = tmdb::gems(&page.works, 10)
+            .into_iter()
+            .map(|w| w.title)
+            .collect();
+        ui.set_e_gems(ModelRc::from(card_model(&st2, gems, &E_GEMS_MODEL)));
+        let collab_rows: Vec<(String, String, String, String)> = page
+            .collaborators
+            .iter()
+            .map(|(p, n)| {
+                (
+                    person_key(p),
+                    p.name.clone(),
+                    format!("{} · أعمال مشتركة: {}", p.role, n),
+                    p.photo.clone(),
+                )
+            })
+            .collect();
+        ui.set_e_collabs(ModelRc::from(chip_model(
+            &st2,
+            collab_rows,
+            &E_COLLABS_MODEL,
+        )));
+        let genres: Rc<VecModel<GenreBar>> = Rc::new(VecModel::default());
+        for (label, frac, count) in &page.genre_bars {
+            genres.push(GenreBar {
+                label: label.clone().into(),
+                frac: *frac,
+                count: format!("{count} عملًا").into(),
+            });
+        }
+        ui.set_e_genres(ModelRc::from(genres));
+        let timeline: Rc<VecModel<TimelineRow>> = Rc::new(VecModel::default());
+        for w in tmdb::timeline(&page.works, 80) {
+            let mut detail = w.title.name.clone();
+            if !w.role.is_empty() {
+                detail = format!("{detail} — {}", w.role);
+            }
+            if w.votes >= 10 {
+                detail = format!("{detail} · ◉ {:.1}", w.rating_f);
+            }
+            timeline.push(TimelineRow {
+                id: w.title.id.clone().into(),
+                typ: w.title.typ.clone().into(),
+                year: if w.year_num > 0 {
+                    w.year_num.to_string()
+                } else {
+                    "—".to_string()
+                }
+                .into(),
+                detail: detail.into(),
+            });
+        }
+        ui.set_e_timeline(ModelRc::from(timeline));
+        ui.set_busy(false);
+    });
+}
+
+/// Open a person/company page from a chip key:
+/// person:{id} | person-name:{name} | company:{id} | network:{id} |
+/// company-name:{name}. Without a TMDB key the page is an honest
+/// activation state, never a fabricated profile.
+fn open_entity(st: &Shared, weak: &Weak<AppWindow>, key: String, from_page: i32) {
+    let (kind, id, name) = if let Some(rest) = key.strip_prefix("person-name:") {
+        ("person".to_string(), 0, rest.to_string())
+    } else if let Some(rest) = key.strip_prefix("company-name:") {
+        ("company".to_string(), 0, rest.to_string())
+    } else if let Some(rest) = key.strip_prefix("network-name:") {
+        ("network".to_string(), 0, rest.to_string())
+    } else if let Some((k, rest)) = key.split_once(':') {
+        let id: i64 = rest.parse().unwrap_or(0);
+        let name = {
+            let s = lock(st);
+            s.current_people
+                .iter()
+                .find(|p| p.id == id && k == "person")
+                .map(|p| p.name.clone())
+                .or_else(|| {
+                    s.current_companies
+                        .iter()
+                        .find(|c| c.id == id && c.kind == k)
+                        .map(|c| c.name.clone())
+                })
+                .or_else(|| {
+                    s.entity.as_ref().and_then(|e| {
+                        e.collaborators
+                            .iter()
+                            .find(|(p, _)| p.id == id)
+                            .map(|(p, _)| p.name.clone())
+                    })
+                })
+                .unwrap_or_default()
+        };
+        (k.to_string(), id, name)
+    } else {
+        return;
+    };
+    let tmdb_key = {
+        let mut s = lock(st);
+        s.back_stack.push(from_page);
+        s.entity_generation += 1;
+        s.keys.get("tmdb").cloned().unwrap_or_default()
+    };
+    let gen = lock(st).entity_generation;
+    let kind_label = match kind.as_str() {
+        "person" => "صفحة شخص",
+        "network" => "صفحة شبكة عرض",
+        _ => "صفحة شركة",
+    };
+    let weak2 = weak.clone();
+    let name2 = name.clone();
+    let is_logo = kind != "person";
+    let needs_key = tmdb_key.is_empty();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            ui.set_e_name(name2.into());
+            ui.set_e_kind(kind_label.into());
+            ui.set_e_meta(SharedString::default());
+            ui.set_e_stats(SharedString::default());
+            ui.set_e_bio(SharedString::default());
+            ui.set_e_image(Image::default());
+            ui.set_e_logo(is_logo);
+            ui.set_e_works(ModelRc::from(Rc::new(VecModel::<Card>::default())));
+            ui.set_e_gems(ModelRc::from(Rc::new(VecModel::<Card>::default())));
+            ui.set_e_collabs(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
+            ui.set_e_genres(ModelRc::from(Rc::new(VecModel::<GenreBar>::default())));
+            ui.set_e_timeline(ModelRc::from(Rc::new(VecModel::<TimelineRow>::default())));
+            if needs_key {
+                ui.set_e_needs_key(true);
+                ui.set_e_note(
+                    "تُبنى صفحات الأشخاص والشركات من بيانات TMDB الحقيقية: النبذة والمسيرة والأعمال والجواهر المخفية وأفضل المتعاونين. يُدخل مفتاح TMDB داخل التطبيق من «المفاتيح والحسابات» في الإعدادات لتفعيلها، ويُحفظ مشفّرًا بمخزن مفاتيح الجهاز. لا تُعرض صفحة وهمية قبل التفعيل."
+                        .into(),
+                );
+                ui.set_busy(false);
+            } else {
+                ui.set_e_needs_key(false);
+                ui.set_e_note("تُجلب البيانات من TMDB…".into());
+                ui.set_busy(true);
+            }
+            ui.set_page(12);
+        }
+    });
+    if tmdb_key.is_empty() {
+        return;
+    }
+    let pool = lock(st).pools.net.clone();
+    let st2 = st.clone();
+    let weak3 = weak.clone();
+    pool.submit(move || {
+        let resolved = if id != 0 {
+            Some(id)
+        } else {
+            tmdb::search_entity(&tmdb_key, &kind, &name)
+        };
+        let result = match resolved {
+            Some(id) => tmdb::entity_page(&tmdb_key, &kind, id),
+            None => Err(format!("لا نتيجة مطابقة في TMDB للاسم: {name}")),
+        };
+        if lock(&st2).entity_generation != gen {
+            return; // superseded by a newer entity page
+        }
+        match result {
+            Ok(page) => {
+                {
+                    let mut s = lock(&st2);
+                    for w in &page.works {
+                        s.titles
+                            .entry(format!("{}:{}", w.title.typ, w.title.id))
+                            .or_insert_with(|| w.title.clone());
+                    }
+                    s.log(format!(
+                        "entity page: {} {} works {}",
+                        page.kind,
+                        page.name,
+                        page.works.len()
+                    ));
+                    s.entity = Some(page.clone());
+                }
+                render_entity(&st2, &weak3, page);
+            }
+            Err(e) => {
+                lock(&st2).log(format!("entity page failed: {e}"));
+                let weak4 = weak3.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak4.upgrade() {
+                        ui.set_e_note(
+                            format!("تعذّر جلب الصفحة من TMDB: {e} — يُعاد النقر للمحاولة")
+                                .into(),
+                        );
+                        ui.set_busy(false);
+                    }
+                });
+            }
+        }
+    });
+}
+
 fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     let title = {
         let s = lock(st);
@@ -666,6 +1060,9 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             ui.set_t_overview(t2.overview.clone().into());
             ui.set_episodes(ModelRc::from(Rc::new(VecModel::<UiEpisode>::default())));
             ui.set_sources(ModelRc::from(Rc::new(VecModel::<SourceRow>::default())));
+            ui.set_t_people(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
+            ui.set_t_companies(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
+            ui.set_t_people_note("تُجلب بيانات الطاقم والشركات…".into());
             ui.set_sources_note("تُجلب المصادر من الإضافات…".into());
             ui.set_page(8);
             ui.set_busy(true);
@@ -698,6 +1095,47 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             s.current = Some(title.clone());
             s.episodes = episodes.clone();
             s.current_video = video_id.clone();
+        }
+        // people & companies: TMDB credits with the in-app key
+        // (ids + photos + logos), else name-only chips from addon
+        // meta with an honest activation note.
+        {
+            let tmdb_key = lock(&st2).keys.get("tmdb").cloned().unwrap_or_default();
+            let (people, companies, note) = if tmdb_key.is_empty() {
+                let (p, c) = name_people(&title);
+                let note = if p.is_empty() && c.is_empty() {
+                    "لا طاقم ولا شركات في بيانات الإضافات لهذا العمل — تُفعَّل صفحات الأشخاص والشركات بمفتاح TMDB من الإعدادات".to_string()
+                } else {
+                    "يُنقر الاسم لفتح صفحته — تُفعَّل النبذة والمسيرة والأعمال بمفتاح TMDB من «المفاتيح والحسابات»".to_string()
+                };
+                (p, c, note)
+            } else {
+                match tmdb::title_credits(&tmdb_key, &title) {
+                    Ok((p, c)) if !p.is_empty() || !c.is_empty() => {
+                        (p, c, "يُنقر اسم الشخص أو الشركة لفتح صفحته الكاملة".to_string())
+                    }
+                    Ok(_) => {
+                        let (p, c) = name_people(&title);
+                        (p, c, "لا طاقم ولا شركات لهذا العمل في TMDB بعد".to_string())
+                    }
+                    Err(e) => {
+                        lock(&st2).log(format!("title credits failed: {e}"));
+                        let (p, c) = name_people(&title);
+                        (
+                            p,
+                            c,
+                            "تعذّر جلب طاقم TMDB — تُعرض الأسماء من بيانات الإضافات، ويُنقر الاسم للمحاولة".to_string(),
+                        )
+                    }
+                }
+            };
+            let still_current = lock(&st2)
+                .current
+                .as_ref()
+                .is_some_and(|t| t.id == title.id && t.typ == title.typ);
+            if still_current {
+                render_people(&st2, &weak4, people, companies, note);
+            }
         }
         fetch_sources(&st2, &weak4, &title.typ, &video_id);
         // related: search first genre across addons
@@ -752,14 +1190,6 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
                 ui.set_t_name(title.name.clone().into());
                 ui.set_t_meta(title.meta_line().into());
                 ui.set_t_overview(title.overview.clone().into());
-                let mut cast_line = String::new();
-                if !title.director.is_empty() {
-                    cast_line.push_str(&format!("الإخراج: {}\n", title.director.iter().take(3).cloned().collect::<Vec<_>>().join("، ")));
-                }
-                if !title.cast.is_empty() {
-                    cast_line.push_str(&format!("التمثيل: {}", title.cast.iter().take(8).cloned().collect::<Vec<_>>().join("، ")));
-                }
-                ui.set_t_cast(cast_line.into());
                 let model: Rc<VecModel<UiEpisode>> = Rc::new(VecModel::default());
                 for e in &episodes {
                     model.push(UiEpisode {
@@ -1180,6 +1610,15 @@ fn diag_text(st: &Shared) -> String {
     }
     out.push_str(&format!("صفوف الرئيسية: {}\n", s.rows.len()));
     out.push_str(&format!("القادم: {} عنصرًا\n", s.upcoming.len()));
+    if let Some(e) = &s.entity {
+        out.push_str(&format!(
+            "آخر صفحة شخص/شركة: {} ({}) — {} عملًا، {} متعاونًا\n",
+            e.name,
+            e.kind,
+            e.works.len(),
+            e.collaborators.len()
+        ));
+    }
     out.push_str(&format!(
         "المشغّل: {}\n",
         if s.legacy_vo {
@@ -1260,6 +1699,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         let weak = weak.clone();
         ui.on_nav(move |page| {
+            lock(&st).back_stack.clear();
             if let Some(ui) = weak.upgrade() {
                 ui.set_page(page);
                 ui.set_status(SharedString::default());
@@ -1352,6 +1792,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         let weak = weak.clone();
         ui.on_open_card(move |id, typ| {
+            if let Some(ui) = weak.upgrade() {
+                lock(&st).back_stack.push(ui.get_page());
+            }
             open_title(&st, &weak, id.to_string(), typ.to_string());
         });
     }
@@ -1764,10 +2207,21 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     }
 
     {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_open_entity(move |key| {
+            let from = weak.upgrade().map(|ui| ui.get_page()).unwrap_or(8);
+            open_entity(&st, &weak, key.to_string(), from);
+        });
+    }
+
+    {
+        let st = st.clone();
         let weak = weak.clone();
         ui.on_back(move || {
+            let target = lock(&st).back_stack.pop().unwrap_or(1);
             if let Some(ui) = weak.upgrade() {
-                ui.set_page(1);
+                ui.set_page(if target == 12 || target == 8 { target } else { 1 });
             }
         });
     }
