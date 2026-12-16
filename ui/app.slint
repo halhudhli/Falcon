@@ -11,6 +11,7 @@ export struct UpcomingRow { id: string, typ: string, name: string, detail: strin
 export struct ChipRow { key: string, name: string, role: string, photo: image }
 export struct GenreBar { label: string, frac: float, count: string }
 export struct TimelineRow { id: string, typ: string, year: string, detail: string }
+export struct YtRow { title: string, meta: string, thumb: image }
 
 // One home catalog row (continue-watching / addon / TMDB), RTL flick.
 component CatalogRow inherits VerticalLayout {
@@ -168,7 +169,7 @@ export component AppWindow inherits Window {
 
     // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
     //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys, 11 upcoming,
-    //       12 person/company
+    //       12 person/company, 13 youtube (inside settings)
     in-out property <int> page: 0;
     in property <bool> busy: false;
     in property <string> status: "";
@@ -241,6 +242,11 @@ export component AppWindow inherits Window {
     in-out property <string> gemini-key: "";
     in-out property <string> simkl-key: "";
     in-out property <string> mdblist-key: "";
+    in-out property <string> youtube-key: "";
+    in-out property <string> yt-query: "";
+    in-out property <bool> yt-enabled: true;
+    in property <[YtRow]> yt-rows;
+    in property <string> yt-note: "";
     in property <string> keys-state: "";
     in property <string> simkl-state: "";
     in property <string> mdblist-state: "";
@@ -273,6 +279,10 @@ export component AppWindow inherits Window {
     callback copy-diag();
     callback share-diag();
     callback open-entity(string);
+    callback yt-search(string);
+    callback yt-trending();
+    callback yt-play(int);
+    callback set-yt-enabled(bool);
     callback back();
 
     // ---- living world background: falcon sky over every page ----
@@ -422,7 +432,7 @@ export component AppWindow inherits Window {
                     height: parent.height - 8px;
                     y: 4px;
                     border-radius: 18px;
-                    background: root.page == item.p || (item.p == 7 && (root.page == 9 || root.page == 10))
+                    background: root.page == item.p || (item.p == 7 && (root.page == 9 || root.page == 10 || root.page == 13))
                         || (item.p == 1 && root.page == 11)
                         ? #d4af3726 : transparent;
                     border-width: root.page == item.p ? 1px : 0px;
@@ -1512,6 +1522,20 @@ export component AppWindow inherits Window {
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
+                VerticalLayout {
+                    padding: 20px;
+                    alignment: center;
+                    Text { text: Str.youtube; color: Theme.ivory; font-size: 21px; font-weight: 700; horizontal-alignment: right; }
+                    Text { text: Str.youtube-sub; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; wrap: word-wrap; }
+                }
+                TouchArea { clicked => { root.nav(13); } }
+            }
+            Rectangle {
+                height: 92px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
                 HorizontalLayout {
                     padding: 20px;
                     alignment: space-between;
@@ -1669,6 +1693,9 @@ export component AppWindow inherits Window {
                 alignment: end;
                 GoldButton { width: 320px; text: Str.mdblist-sync; clicked => { root.sync-trackers(); } }
             }
+            Text { text: Str.youtube-key; color: Theme.ivory; font-size: 18px; horizontal-alignment: right; }
+            LineEdit { height: 56px; text <=> root.youtube-key; font-size: 17px; }
+            Text { text: Str.youtube-key-note; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; wrap: word-wrap; }
             if root.keys-state != "": Text {
                 text: root.keys-state;
                 color: Theme.ivory-dim;
@@ -1739,6 +1766,87 @@ export component AppWindow inherits Window {
                     width: 220px;
                     text: Str.share;
                     clicked => { root.share-diag(); }
+                }
+            }
+        }
+    }
+
+    // ================= YOUTUBE (inside settings) =================
+    if page == 13: ScrollView {
+        x: 0;
+        width: parent.width - 104px;
+        height: parent.height;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: space-between;
+                GhostButton { width: 160px; text: Str.back; clicked => { root.nav(7); } }
+                SectionTitle { text: Str.youtube; }
+            }
+            Text { text: Str.youtube-sub; color: Theme.ivory-dim; font-size: 16px; horizontal-alignment: right; wrap: word-wrap; }
+            Rectangle {
+                height: 92px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-between;
+                    Switch { checked <=> root.yt-enabled; toggled => { root.set-yt-enabled(self.checked); } }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: Str.youtube-enabled; color: Theme.ivory; font-size: 21px; font-weight: 700; horizontal-alignment: right; }
+                        Text { text: Str.youtube-enabled-sub; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; }
+                    }
+                }
+            }
+            if !root.yt-enabled: Text {
+                text: "ميزة يوتيوب موقوفة — تُشغَّل من المفتاح أعلاه لتُستخدم";
+                color: Theme.gold-soft; font-size: 17px; horizontal-alignment: right; wrap: word-wrap;
+            }
+            if root.yt-enabled: HorizontalLayout {
+                spacing: 14px;
+                GhostButton { width: 200px; height: 60px; text: Str.youtube-trending; clicked => { root.yt-trending(); } }
+                GoldButton { width: 200px; height: 60px; text: Str.search; clicked => { root.yt-search(root.yt-query); } }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 60px;
+                    placeholder-text: Str.youtube-search-hint;
+                    text <=> root.yt-query;
+                    accepted => { root.yt-search(root.yt-query); }
+                }
+            }
+            if root.yt-note != "": Text { text: root.yt-note; color: Theme.ivory-dim; font-size: 16px; horizontal-alignment: right; wrap: word-wrap; }
+            if root.yt-enabled: VerticalLayout {
+                spacing: 14px;
+                for v[i] in root.yt-rows: Rectangle {
+                    height: 118px;
+                    border-radius: 16px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    clip: true;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            alignment: center;
+                            Text { text: v.title; color: Theme.ivory; font-size: 20px; font-weight: 700; horizontal-alignment: right; overflow: elide; }
+                            Text { text: v.meta; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; overflow: elide; }
+                        }
+                        Rectangle {
+                            width: 160px;
+                            border-radius: 12px;
+                            background: Theme.surface-2;
+                            clip: true;
+                            Image { width: parent.width; height: parent.height; source: v.thumb; image-fit: cover; }
+                        }
+                    }
+                    TouchArea { clicked => { root.yt-play(i); } }
                 }
             }
         }
