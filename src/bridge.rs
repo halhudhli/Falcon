@@ -168,6 +168,137 @@ mod android {
         out
     }
 
+
+    /// Episode alerts (EpisodeAlerts.java): AlarmManager schedule,
+    /// periodic check, notification permission, and the open-title
+    /// request a notification tap leaves in the activity intent.
+    pub fn alerts_schedule(plan_json: &str) {
+        alerts_call("schedule", Some(plan_json));
+    }
+    pub fn alerts_cancel() {
+        alerts_call("cancelAll", None);
+    }
+    pub fn alerts_rearm() {
+        alerts_call("rearm", None);
+    }
+    pub fn alerts_request_permission() {
+        with_env(|env, activity| {
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.EpisodeAlerts") {
+                let _ = env.call_static_method(
+                    &cls,
+                    "requestPermission",
+                    "(Landroid/app/Activity;)V",
+                    &[jni::objects::JValue::Object(activity)],
+                );
+            }
+            let _ = env.exception_clear();
+        });
+    }
+    pub fn alerts_permission() -> bool {
+        let mut out = false;
+        with_env(|env, activity| {
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.EpisodeAlerts") {
+                if let Ok(v) = env.call_static_method(
+                    &cls,
+                    "permissionGranted",
+                    "(Landroid/content/Context;)Z",
+                    &[jni::objects::JValue::Object(activity)],
+                ) {
+                    out = v.z().unwrap_or(false);
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        out
+    }
+    fn alerts_call(method: &str, arg: Option<&str>) {
+        let method = method.to_string();
+        let arg = arg.map(|a| a.replace('\0', ""));
+        with_env(|env, activity| {
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.EpisodeAlerts") {
+                match &arg {
+                    Some(text) => {
+                        if let Ok(jt) = env.new_string(text) {
+                            let _ = env.call_static_method(
+                                &cls,
+                                &method,
+                                "(Landroid/content/Context;Ljava/lang/String;)V",
+                                &[
+                                    jni::objects::JValue::Object(activity),
+                                    jni::objects::JValue::Object(&jt),
+                                ],
+                            );
+                        }
+                    }
+                    None => {
+                        let _ = env.call_static_method(
+                            &cls,
+                            &method,
+                            "(Landroid/content/Context;)V",
+                            &[jni::objects::JValue::Object(activity)],
+                        );
+                    }
+                }
+            }
+            let _ = env.exception_clear();
+        });
+    }
+
+    /// (typ, id) from a notification tap, consumed exactly once:
+    /// the extras are removed from the intent as they are read, so
+    /// the 300ms UI timer can poll without reopening the title.
+    pub fn poll_open_request() -> Option<(String, String)> {
+        let mut out: Option<(String, String)> = None;
+        with_env(|env, activity| {
+            let Ok(intent) = env
+                .call_method(activity, "getIntent", "()Landroid/content/Intent;", &[])
+                .and_then(|v| v.l())
+            else {
+                return;
+            };
+            if intent.is_null() {
+                return;
+            }
+            let mut read = |env: &mut jni::JNIEnv, key: &str| -> Option<String> {
+                let jk = env.new_string(key).ok()?;
+                let obj = env
+                    .call_method(
+                        &intent,
+                        "getStringExtra",
+                        "(Ljava/lang/String;)Ljava/lang/String;",
+                        &[jni::objects::JValue::Object(&jk)],
+                    )
+                    .ok()?
+                    .l()
+                    .ok()?;
+                if obj.is_null() {
+                    return None;
+                }
+                let js = jni::objects::JString::from(obj);
+                env.get_string(&js).ok().map(String::from)
+            };
+            let typ = read(env, "open_typ");
+            let id = read(env, "open_id");
+            if let (Some(typ), Some(id)) = (typ, id) {
+                if !typ.is_empty() && !id.is_empty() {
+                    for key in ["open_typ", "open_id"] {
+                        if let Ok(jk) = env.new_string(key) {
+                            let _ = env.call_method(
+                                &intent,
+                                "removeExtra",
+                                "(Ljava/lang/String;)V",
+                                &[jni::objects::JValue::Object(&jk)],
+                            );
+                        }
+                    }
+                    out = Some((typ, id));
+                }
+            }
+            let _ = env.exception_clear();
+        });
+        out
+    }
+
     /// SecureStore (Android Keystore AES/GCM). None on any failure; the
     /// caller must then refuse clear-text storage, never fall back.
     pub fn secure_encrypt(plain: &str) -> Option<String> {
@@ -295,6 +426,17 @@ mod stub {
     pub fn home_bg_playing() -> bool {
         false
     }
+    pub fn alerts_schedule(_plan: &str) {}
+    pub fn alerts_cancel() {}
+    pub fn alerts_rearm() {}
+    pub fn alerts_request_permission() {}
+    pub fn alerts_permission() -> bool {
+        false
+    }
+    pub fn poll_open_request() -> Option<(String, String)> {
+        None
+    }
+
     // No Android Keystore off-device: encryption honestly unavailable.
     pub fn secure_encrypt(_plain: &str) -> Option<String> {
         None
