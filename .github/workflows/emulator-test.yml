@@ -167,6 +167,20 @@ jobs:
             adb logcat -d > shots/logcat-identities.txt
             for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
             echo "IDENTITIES_GATE_OK"
+            # seasonal layer: auto by Riyadh date at start, manual
+            # National Day preview from the settings chips (device px
+            # = logical x2, fixed panel geometry), back to auto; the
+            # identity and home background must be untouched
+            adb shell input tap 650 1256; sleep 3
+            adb exec-out screencap -p > shots/05g-season-national.png
+            adb shell input tap 1879 1132; sleep 3
+            adb exec-out screencap -p > shots/05h-season-auto.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING SEASON SWITCH"; adb logcat -d > shots/logcat.txt; exit 1)
+            adb logcat -d > shots/logcat-season.txt
+            grep -q "season active: 5" shots/logcat-season.txt || (echo "MANUAL SEASON NOT APPLIED"; exit 1)
+            grep -c "season active:" shots/logcat-season.txt | tee shots/season-applies.txt
+            grep -qE "^[3-9]" shots/season-applies.txt || (echo "SEASON AUTO/MANUAL/AUTO NOT ALL APPLIED"; exit 1)
+            echo "SEASON_GATE_OK"
             adb shell input tap 2456 254; sleep 6
             adb exec-out screencap -p > shots/06-home.png
             adb logcat -d > shots/logcat-home-bg-resumed.txt
