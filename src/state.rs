@@ -42,6 +42,14 @@ pub struct State {
     pub upcoming_note: String,
     pub simkl_line: String,
     pub mdblist_line: String,
+    /// Write-back counters (Simkl/MDBList), shown in diagnostics.
+    /// Session-only, honest zeros until a write actually lands.
+    pub tracker_write_ok: u64,
+    pub tracker_write_fail: u64,
+    pub tracker_write_last: String,
+    /// Dedup guards: last play-start / completion already mirrored.
+    pub tracker_last_play: String,
+    pub tracker_last_completion: String,
     pub current_people: Vec<PersonRef>,
     pub current_companies: Vec<CompanyRef>,
     pub entity: Option<EntityPage>,
@@ -86,6 +94,11 @@ impl State {
             upcoming_note: String::new(),
             simkl_line: String::new(),
             mdblist_line: String::new(),
+            tracker_write_ok: 0,
+            tracker_write_fail: 0,
+            tracker_write_last: String::new(),
+            tracker_last_play: String::new(),
+            tracker_last_completion: String::new(),
             current_people: Vec::new(),
             current_companies: Vec::new(),
             entity: None,
