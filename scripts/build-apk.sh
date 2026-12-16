@@ -53,6 +53,7 @@ mkdir -p "$OUT/classes" "$OUT/dex"
 javac -source 17 -target 17 \
   -cp "$PLATFORM/android.jar:$MPV_DIR/classes.jar:$MPV_DIR/kotlin-stdlib-2.3.0.jar" \
   -d "$OUT/classes" android/java/com/halhudhli/falcon/PlayerActivity.java \
+  android/java/com/halhudhli/falcon/HomeBg.java \
   android/java/com/halhudhli/falcon/SecureStore.java \
   android/java/com/halhudhli/falcon/ExitReasons.java \
   android/java/com/halhudhli/falcon/ShareUtil.java
@@ -81,12 +82,16 @@ cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TARGET/libc++_sh
 cp "$MPV_DIR/jni/$ABI/"*.so "$OUT/stage/lib/$ABI/"
 mkdir -p "$OUT/stage/assets"
 cp "$MPV_DIR/assets/cacert.pem" "$MPV_DIR/assets/subfont.ttf" "$OUT/stage/assets/"
+# Animated home background loop (silent H.264). Stored uncompressed
+# below so AssetManager.openFd gives MediaPlayer a seekable fd.
+cp assets/falcon-home-bg.mp4 "$OUT/stage/assets/"
 cp "$OUT/dex/"*.dex "$OUT/stage/"
 # Compress everything (extractNativeLibs=true, so native libs are extracted
 # at install and need not be stored). Stored-only packaging made an 86MB APK;
 # a truncated download of that size surfaces on the tablet as the generic
 # "app not installed". Compressed it is ~36MB.
-(cd "$OUT/stage" && zip -q -9 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex)
+(cd "$OUT/stage" && zip -q -9 -r "$OUT/falcon-unsigned.apk" lib assets classes*.dex \
+  -x "assets/falcon-home-bg.mp4" && zip -q -0 "$OUT/falcon-unsigned.apk" assets/falcon-home-bg.mp4)
 "$BT/zipalign" -f -p 4 "$OUT/falcon-unsigned.apk" "$OUT/falcon-aligned.apk"
 
 # Stable signing: keystore + password come from Falcon Actions secrets
