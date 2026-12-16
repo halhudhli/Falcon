@@ -4,6 +4,7 @@ pub mod iptv;
 pub mod nuvio;
 pub mod servers;
 pub mod tmdb;
+pub mod trackers;
 
 use serde_json::Value;
 use std::io::Read;
