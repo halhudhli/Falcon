@@ -262,18 +262,12 @@ fn fetch_meta(addons: &[Addon], title: &Title) -> Option<(String, Value)> {
     None
 }
 
-/// Earliest future episode of a followed series from addon meta
-/// `videos[].released` dates: (label, release days, addon name), plus
-/// whether any meta was actually fetched (honest empty vs failure).
-pub fn upcoming_episode(
-    addons: &[Addon],
-    title: &Title,
-    today: i64,
-) -> (Option<(String, i64, String)>, bool) {
-    let Some((addon_name, m)) = fetch_meta(addons, title) else {
-        return (None, false);
-    };
-    let mut best: Option<(i64, String)> = None;
+/// Dated episodes of a followed series from addon meta
+/// `videos[].released`: (label, release days, season, episode).
+/// Window covers two catch-up days back (episode alerts) through
+/// the upcoming horizon; undated videos never invent a date.
+pub fn parse_episode_dates(m: &Value, today: i64) -> Vec<(String, i64, i64, i64)> {
+    let mut out: Vec<(String, i64, i64, i64)> = Vec::new();
     if let Some(videos) = m["videos"].as_array() {
         for vid in videos.iter().take(600) {
             let Some(days) = vid["released"]
@@ -282,7 +276,7 @@ pub fn upcoming_episode(
             else {
                 continue;
             };
-            if days < today || days > today + super::upcoming::HORIZON_DAYS {
+            if days < today - 2 || days > today + super::upcoming::HORIZON_DAYS {
                 continue;
             }
             let season = vid["season"].as_i64().unwrap_or(0);
@@ -297,12 +291,29 @@ pub fn upcoming_episode(
                     label = format!("{label} — {name}");
                 }
             }
-            if best.as_ref().is_none_or(|(d, _)| days < *d) {
-                best = Some((days, label));
+            if episode > 0
+                && out.iter().any(|(_, _, s, e)| *s == season && *e == episode)
+            {
+                continue;
             }
+            out.push((label, days, season, episode));
         }
     }
-    (best.map(|(days, label)| (label, days, addon_name)), true)
+    out.sort_by_key(|(_, days, _, _)| *days);
+    out
+}
+
+/// All dated episodes of a followed series from the first addon
+/// serving its meta, plus whether meta was actually fetched.
+pub fn episode_dates(
+    addons: &[Addon],
+    title: &Title,
+    today: i64,
+) -> (Vec<(String, i64, i64, i64)>, Option<String>) {
+    let Some((addon_name, m)) = fetch_meta(addons, title) else {
+        return (Vec::new(), None);
+    };
+    (parse_episode_dates(&m, today), Some(addon_name))
 }
 
 /// Enrich a title from the first addon that serves its meta; returns
@@ -517,6 +528,23 @@ mod tests {
         let cached = score_source("Torrentio ⚡ 1080p", 4_000_000_000);
         let cam = score_source("2160p CAM", 8_000_000_000);
         assert!(cached > cam);
+    }
+
+    #[test]
+    fn episode_dates_window_and_dedup() {
+        let today = super::super::upcoming::parse_date_days("2026-12-16").unwrap();
+        let m = serde_json::json!({"videos":[
+            {"season":2,"episode":5,"released":"2026-12-20T11:00:00.000Z","title":"العودة"},
+            {"season":2,"episode":5,"released":"2026-12-20"},
+            {"season":2,"episode":4,"released":"2026-12-15"},
+            {"season":2,"episode":3,"released":"2026-12-01"},
+            {"season":2,"episode":6}
+        ]});
+        let out = parse_episode_dates(&m, today);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].1, today - 1);
+        assert_eq!(out[1].0, "الموسم 2 · الحلقة 5 — العودة");
+        assert_eq!(out[1].1, today + 4);
     }
 
     #[test]
