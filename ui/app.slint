@@ -12,6 +12,7 @@ export struct ChipRow { key: string, name: string, role: string, photo: image }
 export struct GenreBar { label: string, frac: float, count: string }
 export struct TimelineRow { id: string, typ: string, year: string, detail: string }
 export struct YtRow { title: string, meta: string, thumb: image }
+export struct MusicRow { label: string, detail: string, thumb: image }
 
 // One home catalog row (continue-watching / addon / TMDB), RTL flick.
 component CatalogRow inherits VerticalLayout {
@@ -187,6 +188,9 @@ export component AppWindow inherits Window {
     in property <[ChipRow]> t-people;
     in property <[ChipRow]> t-companies;
     in property <string> t-people-note: "";
+    // work music: empty model = no trusted match, section hidden
+    in property <[MusicRow]> t-music;
+    in property <string> t-music-note: "";
     // person/company page (12)
     in property <string> e-name: "";
     in property <string> e-kind: "";
@@ -282,6 +286,7 @@ export component AppWindow inherits Window {
     callback yt-search(string);
     callback yt-trending();
     callback yt-play(int);
+    callback play-music(int);
     callback set-yt-enabled(bool);
     callback back();
 
@@ -932,6 +937,71 @@ export component AppWindow inherits Window {
                     font-size: 15px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
+                }
+                if root.t-music.length > 0: SectionTitle { text: "موسيقى العمل"; }
+                if root.t-music.length > 0 && root.t-music-note != "": Text {
+                    text: root.t-music-note;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                for track[i] in root.t-music: Rectangle {
+                    height: 76px;
+                    border-radius: 14px;
+                    background: #141822cc;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    clip: true;
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: track.label;
+                                color: Theme.ivory;
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: track.detail;
+                                color: Theme.ivory-dim;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle {
+                            width: 56px;
+                            height: 56px;
+                            y: 10px;
+                            border-radius: 12px;
+                            background: Theme.surface-2;
+                            border-width: 1px;
+                            border-color: Theme.gold;
+                            clip: true;
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: track.thumb;
+                                image-fit: cover;
+                            }
+                            Text {
+                                text: "▶";
+                                color: Theme.gold-soft;
+                                font-size: 20px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    TouchArea { clicked => { root.play-music(i); } }
                 }
                 if root.related.length > 0: SectionTitle { text: "أعمال مشابهة"; }
                 if root.related.length > 0: Flickable {
