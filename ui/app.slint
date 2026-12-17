@@ -2,7 +2,7 @@ import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 export { Theme } from "theme.slint";
 import { Str } from "strings.slint";
-import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SectionTitle, IdentityMark } from "components.slint";
+import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SkeletonCard, SectionTitle, IdentityMark } from "components.slint";
 
 export struct Episode { id: string, label: string, meta: string }
 export struct SourceRow { label: string, detail: string }
@@ -64,7 +64,7 @@ component UpcomingSection inherits VerticalLayout {
     if root.items.length == 0: Rectangle {
         height: 92px;
         border-radius: Theme.panel-radius;
-        background: Theme.surface;
+        background: Theme.panel;
         border-width: 1px;
         border-color: Theme.line;
         Text {
@@ -88,7 +88,7 @@ component UpcomingSection inherits VerticalLayout {
             width: root.up-w;
             height: Theme.identity == 4 ? 120px : 152px;
             border-radius: Theme.panel-radius;
-            background: Theme.surface;
+            background: Theme.panel;
             border-width: 1px;
             border-color: Theme.line;
             clip: true;
@@ -126,7 +126,7 @@ component UpcomingSection inherits VerticalLayout {
                 Rectangle {
                     width: 84px;
                     border-radius: Theme.card-radius;
-                    background: Theme.surface-2;
+                    background: Theme.panel-2;
                     clip: true;
                     Image {
                         width: parent.width;
@@ -202,7 +202,7 @@ component TasteBars inherits VerticalLayout {
             height: 14px;
             y: 7px;
             border-radius: 7px;
-            background: Theme.surface-2;
+            background: Theme.panel-2;
             Rectangle {
                 x: parent.width - parent.width * g.frac;
                 width: parent.width * g.frac;
@@ -256,7 +256,9 @@ component NavItem inherits Rectangle {
         y: 4px;
         border-radius: Theme.identity == 1 ? 2px
             : Theme.identity == 3 ? 24px : Theme.panel-radius;
-        background: root.active ? Theme.gold.with-alpha(0.15) : transparent;
+        background: root.active
+            ? @linear-gradient(180deg, Theme.gold.with-alpha(0.26) 0%, Theme.gold.with-alpha(0.1) 100%)
+            : transparent;
         border-width: root.current == root.p ? 1px : 0px;
         border-color: Theme.gold;
         animate background { duration: Theme.fast; }
@@ -376,6 +378,14 @@ component IdentityCard inherits Rectangle {
         background: root.surf;
         border-width: 1px;
         border-color: root.dim.with-alpha(0.5);
+    }
+    Rectangle {
+        x: parent.width * 0.2; y: 74px; width: parent.width * 0.6; height: 2px;
+        background: root.accent.with-alpha(0.7);
+    }
+    Rectangle {
+        x: parent.width * 0.68; y: 58px; width: 14px; height: 14px;
+        border-radius: 7px; background: root.accent.with-alpha(0.85);
     }
     IdentityMark {
         x: parent.width * 0.28; y: 40px; size: 36px;
@@ -691,28 +701,90 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         background: @linear-gradient(180deg,
-            Theme.agate-2.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.62 : 0.38) : 1) 0%,
-            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.78 : 0.58) : 1) 55%,
-            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.92 : 0.85) : 1) 100%);
+            Theme.sky.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.55 : 0.3) : 0.92) 0%,
+            Theme.agate-2.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.72 : 0.52) : 1) 42%,
+            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.88 : 0.74) : 1) 72%,
+            Theme.sea.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.94 : 0.88) : 1) 100%);
     }
-    // moon / eye disc
+    // sun point on the far horizon (right of centre, as in the
+    // loop): bright core + two halo rings, static and cheap
     Rectangle {
-        x: parent.width * 0.72;
-        y: -parent.height * 0.22;
-        width: parent.height * 0.62;
-        height: parent.height * 0.62;
-        border-radius: parent.height * 0.31;
-        background: Theme.gold-soft.with-alpha(0.08);
-        border-width: 1px;
-        border-color: Theme.gold.with-alpha(0.15);
+        x: parent.width * 0.78 - parent.height * 0.21;
+        y: parent.height * 0.52 - parent.height * 0.21;
+        width: parent.height * 0.42;
+        height: parent.height * 0.42;
+        border-radius: parent.height * 0.21;
+        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.16 : 0.1);
     }
     Rectangle {
-        x: parent.width * 0.72 + parent.height * 0.24;
-        y: -parent.height * 0.22 + parent.height * 0.24;
-        width: parent.height * 0.14;
-        height: parent.height * 0.14;
-        border-radius: parent.height * 0.07;
-        background: Theme.gold.with-alpha(0.12);
+        x: parent.width * 0.78 - parent.height * 0.11;
+        y: parent.height * 0.52 - parent.height * 0.11;
+        width: parent.height * 0.22;
+        height: parent.height * 0.22;
+        border-radius: parent.height * 0.11;
+        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.28 : 0.18);
+    }
+    Rectangle {
+        x: parent.width * 0.78 - 26px;
+        y: parent.height * 0.52 - 26px;
+        width: 52px;
+        height: 52px;
+        border-radius: 26px;
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.5 : 0.34);
+    }
+    // horizon line where sky meets sea
+    Rectangle {
+        y: parent.height * 0.52;
+        width: parent.width;
+        height: 2px;
+        background: @linear-gradient(90deg,
+            Theme.horizon.with-alpha(0) 0%,
+            Theme.horizon.with-alpha(0.4) 72%,
+            Theme.horizon.with-alpha(0.75) 82%,
+            Theme.horizon.with-alpha(0) 100%);
+    }
+    // drifting cloud bands: two translucent layers crossing at
+    // drift tempo, alternate direction, no touch, under content
+    Rectangle {
+        x: -parent.width * 0.1;
+        y: parent.height * 0.14;
+        width: parent.width * 0.62;
+        height: 64px;
+        border-radius: 32px;
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.35 : 0.07);
+        animate x {
+            duration: Theme.drift;
+            iteration-count: -1;
+            direction: alternate;
+            easing: ease-in-out;
+        }
+    }
+    Rectangle {
+        x: parent.width * 0.42;
+        y: parent.height * 0.34;
+        width: parent.width * 0.55;
+        height: 48px;
+        border-radius: 24px;
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.28 : 0.05);
+        animate x {
+            duration: Theme.drift * 1.4;
+            iteration-count: -1;
+            direction: alternate-reverse;
+            easing: ease-in-out;
+        }
+    }
+    // sea glitter: the sun path broken on water, static dashes
+    for g in [
+        { fx: 0.72, fy: 0.6, w: 150px }, { fx: 0.76, fy: 0.66, w: 210px },
+        { fx: 0.7, fy: 0.73, w: 260px }, { fx: 0.75, fy: 0.81, w: 330px },
+        { fx: 0.68, fy: 0.9, w: 420px },
+    ]: Rectangle {
+        x: parent.width * g.fx;
+        y: parent.height * g.fy;
+        width: g.w;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.3 : 0.16);
     }
 
     SeasonalOrnament {
@@ -813,7 +885,7 @@ export component AppWindow inherits Window {
         x: Theme.nav-mode == 2 ? 0px : parent.width - 104px;
         width: 104px;
         height: parent.height;
-        background: Theme.agate-2.with-alpha(0.92);
+        background: Theme.panel-strong;
         border-width: 1px;
         border-color: Theme.line;
         // hanging cords of the burqa / the taut thread
@@ -870,7 +942,7 @@ export component AppWindow inherits Window {
         width: Theme.nav-mode == 3 ? parent.width - 56px : parent.width;
         height: Theme.nav-mode == 3 ? 72px : 84px;
         border-radius: Theme.nav-mode == 3 ? 36px : 0px;
-        background: Theme.agate-2.with-alpha(0.94);
+        background: Theme.panel-strong;
         border-width: 1px;
         border-color: Theme.line;
         if Theme.identity == 1: Path {
@@ -947,7 +1019,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: @linear-gradient(90deg, Theme.agate.with-alpha(Theme.identity == 3 ? 0.12 : 0.95) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.05 : 0.6) 45%, Theme.agate.with-alpha(0.1) 100%);
+                    background: @linear-gradient(90deg, Theme.sea.with-alpha(Theme.identity == 3 ? 0.12 : 0.95) 0%, Theme.sea.with-alpha(Theme.identity == 3 ? 0.05 : 0.6) 45%, Theme.sea.with-alpha(0.1) 100%);
                 }
                 Rectangle {
                     y: parent.height - 180px;
@@ -960,7 +1032,7 @@ export component AppWindow inherits Window {
                     x: parent.width * 0.52;
                     width: parent.width * 0.48;
                     height: parent.height;
-                    background: Theme.agate-2.with-alpha(0.93);
+                    background: Theme.panel-strong;
                     border-width: 1px;
                     border-color: Theme.line;
                 }
@@ -1169,6 +1241,13 @@ export component AppWindow inherits Window {
                 wrap: word-wrap;
             }
 
+            if root.busy && root.rows.length == 0 && !root.has-hero: HorizontalLayout {
+                padding-left: Theme.page-pad;
+                padding-right: Theme.page-pad;
+                spacing: Theme.card-step - Theme.card-w;
+                alignment: end;
+                for i in [0, 1, 2, 3]: SkeletonCard { }
+            }
             if root.has-continue: CatalogRow {
                 data: root.continue-row;
                 open(id, typ) => { root.open-card(id, typ); }
@@ -1211,7 +1290,7 @@ export component AppWindow inherits Window {
         }
         if page == 5 && root.taste-open: Rectangle {
             border-radius: Theme.panel-radius;
-            background: Theme.surface;
+            background: Theme.panel;
             border-width: 1px;
             border-color: Theme.line;
             VerticalLayout {
@@ -1287,6 +1366,11 @@ export component AppWindow inherits Window {
             horizontal-alignment: right;
             wrap: word-wrap;
         }
+        if root.busy && root.grid.length == 0: HorizontalLayout {
+            spacing: Theme.card-step - Theme.card-w;
+            alignment: end;
+            for i in [0, 1, 2, 3]: SkeletonCard { }
+        }
         Flickable {
             vertical-stretch: 1;
             content-height: max(self.height, ceil(root.grid.length / Theme.grid-cols) * Theme.grid-row-step + 24px);
@@ -1337,7 +1421,7 @@ export component AppWindow inherits Window {
             for u in root.upcoming: Rectangle {
                 height: 128px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 clip: true;
@@ -1375,7 +1459,7 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 72px;
                         border-radius: Theme.card-radius;
-                        background: Theme.surface-2;
+                        background: Theme.panel-2;
                         clip: true;
                         Image {
                             width: parent.width;
@@ -1406,14 +1490,14 @@ export component AppWindow inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            background: @linear-gradient(90deg, Theme.agate.with-alpha(Theme.identity == 3 ? 0.55 : 0.96) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.35 : 0.72) 52%, Theme.agate.with-alpha(0.25) 100%);
+            background: @linear-gradient(90deg, Theme.sea.with-alpha(Theme.identity == 3 ? 0.55 : 0.96) 0%, Theme.sea.with-alpha(Theme.identity == 3 ? 0.35 : 0.72) 52%, Theme.sea.with-alpha(0.25) 100%);
         }
         // ديوان ledger panel right / سماء light wash / خيوط thread
         if Theme.identity == 0: Rectangle {
             x: parent.width * 0.58;
             width: parent.width * 0.42;
             height: parent.height;
-            background: Theme.agate-2.with-alpha(0.82);
+            background: Theme.panel-strong;
         }
         if Theme.identity == 0: Rectangle {
             x: parent.width * 0.58;
@@ -1520,7 +1604,7 @@ export component AppWindow inherits Window {
                 if root.t-is-series: Rectangle {
                     height: 92px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface.with-alpha(0.85);
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     HorizontalLayout {
@@ -1559,7 +1643,7 @@ export component AppWindow inherits Window {
                         width: 160px;
                         height: 160px;
                         border-radius: Theme.panel-radius;
-                        background: Theme.surface.with-alpha(0.8);
+                        background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.line;
                         clip: true;
@@ -1573,7 +1657,7 @@ export component AppWindow inherits Window {
                                     width: 76px;
                                     height: 76px;
                                     border-radius: 38px;
-                                    background: Theme.surface-2;
+                                    background: Theme.panel-2;
                                     border-width: 2px;
                                     border-color: Theme.gold;
                                     clip: true;
@@ -1614,7 +1698,7 @@ export component AppWindow inherits Window {
                         width: 220px;
                         height: 116px;
                         border-radius: Theme.panel-radius;
-                        background: Theme.surface.with-alpha(0.8);
+                        background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.line;
                         clip: true;
@@ -1664,7 +1748,7 @@ export component AppWindow inherits Window {
                     height: Theme.identity == 4 ? 66px
                         : Theme.identity == 1 ? 48px : 54px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface.with-alpha(0.8);
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     HorizontalLayout {
@@ -1708,7 +1792,7 @@ export component AppWindow inherits Window {
                         width: 220px;
                         height: 116px;
                         border-radius: Theme.panel-radius;
-                        background: Theme.surface.with-alpha(0.8);
+                        background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.line;
                         clip: true;
@@ -1758,7 +1842,7 @@ export component AppWindow inherits Window {
                 for track[i] in root.t-music: Rectangle {
                     height: 76px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface.with-alpha(0.8);
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     clip: true;
@@ -1791,7 +1875,7 @@ export component AppWindow inherits Window {
                             height: 56px;
                             y: 10px;
                             border-radius: Theme.card-radius;
-                            background: Theme.surface-2;
+                            background: Theme.panel-2;
                             border-width: 1px;
                             border-color: Theme.gold;
                             clip: true;
@@ -1851,7 +1935,7 @@ export component AppWindow inherits Window {
                 for ep in root.episodes: Rectangle {
                     height: 64px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface.with-alpha(0.8);
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     HorizontalLayout {
@@ -1982,7 +2066,7 @@ export component AppWindow inherits Window {
                     width: 230px;
                     height: 310px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface;
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.gold;
                     clip: true;
@@ -2004,7 +2088,7 @@ export component AppWindow inherits Window {
             }
             if root.e-needs-key: Rectangle {
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.gold;
                 VerticalLayout {
@@ -2051,7 +2135,7 @@ export component AppWindow inherits Window {
                     height: 16px;
                     y: 9px;
                     border-radius: 8px;
-                    background: Theme.surface-2;
+                    background: Theme.panel-2;
                     Rectangle {
                         x: parent.width - parent.width * g.frac;
                         width: parent.width * g.frac;
@@ -2090,7 +2174,7 @@ export component AppWindow inherits Window {
                     width: 160px;
                     height: 188px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface;
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     clip: true;
@@ -2104,7 +2188,7 @@ export component AppWindow inherits Window {
                                 width: 84px;
                                 height: 84px;
                                 border-radius: 42px;
-                                background: Theme.surface-2;
+                                background: Theme.panel-2;
                                 border-width: 2px;
                                 border-color: Theme.gold;
                                 clip: true;
@@ -2139,7 +2223,7 @@ export component AppWindow inherits Window {
             for entry in root.e-timeline: Rectangle {
                 height: 62px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 HorizontalLayout {
@@ -2263,7 +2347,7 @@ export component AppWindow inherits Window {
                 width: 340px;
                 height: 152px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: m.live ? 2px : 1px;
                 border-color: m.live ? Theme.gold : Theme.line;
                 clip: true;
@@ -2321,7 +2405,7 @@ export component AppWindow inherits Window {
                 width: 284px;
                 height: 134px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 clip: true;
@@ -2379,11 +2463,11 @@ export component AppWindow inherits Window {
                 spacing: 14px;
                 alignment: stretch;
                 for idc[i] in [
-                    { idx: 4, name: "خيوط مشدودة", desc: "قائمة خيوط أفقية بعُقد", fonts: "Cairo + Almarai", bg: #051114, surf: #10262b, accent: #2fc4a8, ink: #eaf6f2, dim: #9fc4bd, display: "Cairo", body: "Almarai", rad: 12px },
-                    { idx: 3, name: "سماء مقلوبة", desc: "شبكة نهارية كثيفة مستديرة", fonts: "Readex Pro + Rubik", bg: #e9f0f7, surf: #ffffff, accent: #d97706, ink: #152433, dim: #51657c, display: "Readex Pro", body: "Rubik", rad: 30px },
-                    { idx: 2, name: "البرقع", desc: "بطل مركزي وبطاقات كبيرة", fonts: "El Messiri + Almarai", bg: #100812, surf: #26172c, accent: #c9a7e8, ink: #f7ecf4, dim: #c4a8c2, display: "El Messiri", body: "Almarai", rad: 26px },
-                    { idx: 1, name: "الانقضاض", desc: "بطاقات أفقية وعناوين يسار", fonts: "Reem Kufi + Tajawal", bg: #0b0403, surf: #22100b, accent: #ff5a26, ink: #fff0e4, dim: #c9a68f, display: "Reem Kufi", body: "Tajawal", rad: 2px },
-                    { idx: 0, name: "المِجثم والديوان", desc: "لوحة ديوان وصفوف دفترية", fonts: "Amiri + IBM Plex Sans Arabic", bg: #080a0e, surf: #141822, accent: #d4af37, ink: #f4eee1, dim: #b8b0a0, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 8px },
+                    { idx: 4, name: "خيوط مشدودة", desc: "قائمة خيوط أفقية بعُقد", fonts: "Cairo + Almarai", bg: #071a24, surf: #123442, accent: #35c4b5, ink: #eaf4f2, dim: #a8c8c4, display: "Cairo", body: "Almarai", rad: 12px },
+                    { idx: 3, name: "سماء مقلوبة", desc: "شبكة نهارية كثيفة مستديرة", fonts: "Readex Pro + Rubik", bg: #eaf2f9, surf: #ffffff, accent: #b96a12, ink: #14233a, dim: #47617f, display: "Readex Pro", body: "Rubik", rad: 30px },
+                    { idx: 2, name: "البرقع", desc: "بطل مركزي وبطاقات كبيرة", fonts: "El Messiri + Almarai", bg: #17142b, surf: #2b2450, accent: #d3b8f0, ink: #f3ecf7, dim: #c4b8d8, display: "El Messiri", body: "Almarai", rad: 26px },
+                    { idx: 1, name: "الانقضاض", desc: "بطاقات أفقية وعناوين يسار", fonts: "Reem Kufi + Tajawal", bg: #160e12, surf: #2e1a1e, accent: #ff7a3c, ink: #fff0e4, dim: #d8b49c, display: "Reem Kufi", body: "Tajawal", rad: 2px },
+                    { idx: 0, name: "المِجثم والديوان", desc: "لوحة ديوان وصفوف دفترية", fonts: "Amiri + IBM Plex Sans Arabic", bg: #0b1626, surf: #1a2e47, accent: #e0b26b, ink: #f5e9d8, dim: #b7b0be, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 8px },
                 ]: IdentityCard {
                     idx: idc.idx;
                     name: idc.name;
@@ -2417,7 +2501,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 256px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 VerticalLayout {
@@ -2489,7 +2573,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 92px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 HorizontalLayout {
@@ -2521,7 +2605,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 128px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 HorizontalLayout {
@@ -2561,7 +2645,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 92px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 VerticalLayout {
@@ -2587,7 +2671,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 92px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 VerticalLayout {
@@ -2601,7 +2685,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 92px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 HorizontalLayout {
@@ -2632,7 +2716,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 80px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 Text {
@@ -2683,7 +2767,7 @@ export component AppWindow inherits Window {
             for a in root.addon-rows: Rectangle {
                 height: 72px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 VerticalLayout {
@@ -2852,7 +2936,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 92px;
                 border-radius: Theme.panel-radius;
-                background: Theme.surface;
+                background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
                 HorizontalLayout {
@@ -2888,7 +2972,7 @@ export component AppWindow inherits Window {
                 for v[i] in root.yt-rows: Rectangle {
                     height: 118px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface;
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     clip: true;
@@ -2905,7 +2989,7 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 160px;
                             border-radius: Theme.card-radius;
-                            background: Theme.surface-2;
+                            background: Theme.panel-2;
                             clip: true;
                             Image { width: parent.width; height: parent.height; source: v.thumb; image-fit: cover; }
                         }
