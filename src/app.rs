@@ -38,9 +38,10 @@ fn card(t: &Title) -> Card {
         id: t.id.clone().into(),
         typ: t.typ.clone().into(),
         name: t.name.clone().into(),
-        meta: t.meta_line().into(),
+        meta: t.card_meta().into(),
         poster: Image::default(),
         progress: t.progress,
+        rating: t.rating.clone().into(),
     }
 }
 
