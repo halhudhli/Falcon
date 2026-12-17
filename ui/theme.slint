@@ -1,11 +1,24 @@
-// Falcon identity tokens — all five identities kept, none deleted
-// (owner order, v1.0.44): 0 المِجثم والديوان, 1 الانقضاض,
-// 2 البرقع, 3 سماء مقلوبة, 4 خيوط مشدودة. Every token is a function
-// of `identity`, so one switch re-skins every page at once: colours,
-// font pair, corner geometry, motion, hero height, navigation
-// placement (nav-mode: 0 right rail, 1 top blade bar, 2 left rail,
-// 3 bottom floating bar). Token names keep stage-A meaning
-// (agate = depth, gold = accent/focus only, ivory = text).
+// Falcon identity tokens — «سماء الصقر الحية» (living falcon sky).
+// All five identities kept, none deleted (owner order, v1.0.44):
+// 0 المِجثم والديوان, 1 الانقضاض, 2 البرقع, 3 سماء مقلوبة,
+// 4 خيوط مشدودة. Every token is a function of `identity`, so one
+// switch re-skins every page at once: colours, font pair, corner
+// geometry, motion, hero height, navigation placement (nav-mode:
+// 0 right rail, 1 top blade bar, 2 left rail, 3 bottom floating
+// bar). Token names keep stage-A meaning (agate = depth,
+// gold = accent/focus only, ivory = text).
+//
+// Palette extracted from the approved home loop itself
+// (assets/falcon-home-bg.mp4, 9 frames analysed 2026-12-17):
+// deep azure sky #194f9e, sea-night #14233a, slate cloud-shadow
+// #454b65 / #576fa6, cloud ivory #dac1ad, brightest sun point
+// #f5e1c7, warm horizon gold mean #d2ad90, falcon shadow #130b0c.
+// Each identity is a different hour/angle of that same sky, never
+// a copy of another: ديوان = dusk ledger over the sea, انقضاض =
+// ember sunset stoop, برقع = violet-slate cloud shadow, سماء
+// مقلوبة = bright noon cloud (light, readable), خيوط = sea-glitter
+// teal under the horizon. Gold stays signal-only: focus, progress,
+// primary action.
 export global Theme {
     in-out property <int> identity: 0;
     // Seasonal layer over the chosen identity (never replaces it):
@@ -25,44 +38,47 @@ export global Theme {
         : identity == 3 ? 3
         : (identity == 2 || identity == 4) ? 2 : 0;
 
-    out property <color> agate: identity == 1 ? #0b0403
-        : identity == 2 ? #100812
-        : identity == 3 ? #e9f0f7
-        : identity == 4 ? #051114 : #080a0e;
-    out property <color> agate-2: identity == 1 ? #160806
-        : identity == 2 ? #1a0f1e
-        : identity == 3 ? #dce8f2
-        : identity == 4 ? #0a1c20 : #0d1017;
-    out property <color> surface: identity == 1 ? #22100b
-        : identity == 2 ? #26172c
+    // ---- sky family, per identity hour ----
+    // agate = deepest sea-night ground, agate-2 = raised sky,
+    // surface/-2 = cloud-shadow panels, line = slate edge.
+    out property <color> agate: identity == 1 ? #160e12
+        : identity == 2 ? #17142b
+        : identity == 3 ? #eaf2f9
+        : identity == 4 ? #071a24 : #0b1626;
+    out property <color> agate-2: identity == 1 ? #241318
+        : identity == 2 ? #211c3d
+        : identity == 3 ? #dce9f5
+        : identity == 4 ? #0c2836 : #12233a;
+    out property <color> surface: identity == 1 ? #2e1a1e
+        : identity == 2 ? #2b2450
         : identity == 3 ? #ffffff
-        : identity == 4 ? #10262b : #141822;
-    out property <color> surface-2: identity == 1 ? #301710
-        : identity == 2 ? #33203a
+        : identity == 4 ? #123442 : #1a2e47;
+    out property <color> surface-2: identity == 1 ? #3d2226
+        : identity == 2 ? #382f63
         : identity == 3 ? #eef4fa
-        : identity == 4 ? #17333a : #1b2130;
-    out property <color> line: identity == 1 ? #4a2418
-        : identity == 2 ? #4c3357
-        : identity == 3 ? #b9cbdd
-        : identity == 4 ? #24505a : #2a3042;
+        : identity == 4 ? #1a4356 : #243a56;
+    out property <color> line: identity == 1 ? #6b4038
+        : identity == 2 ? #5a4e8a
+        : identity == 3 ? #a9c2dc
+        : identity == 4 ? #2a637c : #3d5d93;
     out property <color> ivory: identity == 1 ? #fff0e4
-        : identity == 2 ? #f7ecf4
-        : identity == 3 ? #152433
-        : identity == 4 ? #eaf6f2 : #f4eee1;
-    out property <color> ivory-dim: identity == 1 ? #c9a68f
-        : identity == 2 ? #c4a8c2
-        : identity == 3 ? #51657c
-        : identity == 4 ? #9fc4bd : #b8b0a0;
-    // accent: gold ديوان / ember شفرة / silver-lilac برقع /
-    // sun amber سماء / thread teal خيوط
-    property <color> identity-gold: identity == 1 ? #ff5a26
-        : identity == 2 ? #c9a7e8
-        : identity == 3 ? #d97706
-        : identity == 4 ? #2fc4a8 : #d4af37;
-    property <color> identity-gold-soft: identity == 1 ? #ffa06b
-        : identity == 2 ? #e3ccff
-        : identity == 3 ? #b45309
-        : identity == 4 ? #7fe0cd : #e9cf7a;
+        : identity == 2 ? #f3ecf7
+        : identity == 3 ? #14233a
+        : identity == 4 ? #eaf4f2 : #f5e9d8;
+    out property <color> ivory-dim: identity == 1 ? #d8b49c
+        : identity == 2 ? #c4b8d8
+        : identity == 3 ? #47617f
+        : identity == 4 ? #a8c8c4 : #b7b0be;
+    // accent: horizon gold ديوان / ember sunset شفرة / cloud-lilac
+    // برقع / sun amber سماء / sea-glitter teal خيوط
+    property <color> identity-gold: identity == 1 ? #ff7a3c
+        : identity == 2 ? #d3b8f0
+        : identity == 3 ? #b96a12
+        : identity == 4 ? #35c4b5 : #e0b26b;
+    property <color> identity-gold-soft: identity == 1 ? #ffb37e
+        : identity == 2 ? #e9dcff
+        : identity == 3 ? #96550e
+        : identity == 4 ? #8fe3d8 : #f5d9a8;
     // Signal colour tinted toward the season; the light identity is
     // tinted less so its dark-on-light text contrast is preserved.
     out property <color> gold: season == 0 ? identity-gold
@@ -72,9 +88,39 @@ export global Theme {
     out property <color> gold-ink: identity == 1 ? #2a0d02
         : identity == 2 ? #1d1030
         : identity == 3 ? #ffffff
-        : identity == 4 ? #04231c : #201605;
+        : identity == 4 ? #04231c : #241703;
     out property <color> danger: identity == 3 ? #c0392b : #e0655a;
     out property <color> ok: identity == 3 ? #2e7d32 : #7fc97f;
+
+    // ---- living-sky tokens (from the loop palette) ----
+    // sky = upper azure of the hour, sea = lower water, horizon =
+    // sun point, cloud = lit cloud ivory, scrim = dark wash that
+    // keeps text readable over artwork/video, edge = horizon light
+    // caught on a rim, shadow = layered depth under posters.
+    out property <color> sky: identity == 1 ? #4a2430
+        : identity == 2 ? #3a3468
+        : identity == 3 ? #bcd8f2
+        : identity == 4 ? #14506b : #194f9e;
+    out property <color> sea: identity == 1 ? #1d0f16
+        : identity == 2 ? #1c1838
+        : identity == 3 ? #cfe2f2
+        : identity == 4 ? #0a2e40 : #14233a;
+    out property <color> horizon: identity == 1 ? #ff9a54
+        : identity == 2 ? #e6ccff
+        : identity == 3 ? #e8a33d
+        : identity == 4 ? #7fe0cd : #f5d9a8;
+    out property <color> cloud: identity == 3 ? #ffffff : #dac1ad;
+    out property <color> scrim: identity == 3 ? #dce9f5 : #081222;
+    out property <color> edge: gold-soft.mix(ivory, 0.35);
+    out property <color> shadow: identity == 3 ? #47617f : #04090f;
+    // translucent panels over the sky scrim (posters stay solid);
+    // the light identity stays near-opaque so dark text reads.
+    out property <color> panel: surface.with-alpha(identity == 3 ? 0.92 : 0.82);
+    out property <color> panel-2: surface-2.with-alpha(identity == 3 ? 0.9 : 0.68);
+    out property <color> panel-strong: agate-2.with-alpha(identity == 3 ? 0.96 : 0.94);
+    // text that sits on artwork/poster scrims in every identity
+    out property <color> on-art: #fff6e8;
+    out property <color> on-art-dim: #e8dcc8;
 
     // OFL font pairs, bundled, SHA-256 pinned in CI
     // (scripts/fetch-fonts.sh): الأميري+IBM Plex / الكوفي+Tajawal /
@@ -112,6 +158,9 @@ export global Theme {
     // 2 برقع: بطاقات عمودية كبيرة متباعدة، شبكة 4، عناوين وسط
     // 3 سماء: بطاقات صغيرة مستديرة كثيفة، شبكة 7
     // 4 خيوط: قائمة أفقية بملصق صغير ونص، عمودان
+    // Poster fills the card (title rides its bottom scrim), so
+    // poster-h = card-h minus the layered-shadow foot; خيوط keeps
+    // its small list poster with text beside it.
     out property <length> card-w: identity == 1 ? 340px
         : identity == 2 ? 248px
         : identity == 3 ? 140px
@@ -120,10 +169,10 @@ export global Theme {
         : identity == 2 ? 408px
         : identity == 3 ? 252px
         : identity == 4 ? 112px : 300px;
-    out property <length> poster-h: identity == 1 ? 168px
-        : identity == 2 ? 348px
-        : identity == 3 ? 204px
-        : identity == 4 ? 112px : 252px;
+    out property <length> poster-h: identity == 1 ? 220px
+        : identity == 2 ? 400px
+        : identity == 3 ? 244px
+        : identity == 4 ? 112px : 292px;
     out property <length> card-step: identity == 1 ? 356px
         : identity == 2 ? 264px
         : identity == 3 ? 152px
@@ -149,17 +198,16 @@ export global Theme {
         : identity == 3 ? 26px
         : identity == 4 ? 28px : 30px;
 
-    // motion tempo per identity (انقضاض أسرع، برقع أهدأ)
-    out property <duration> fast: identity == 1 ? 90ms
-        : identity == 2 ? 240ms
-        : identity == 3 ? 200ms
-        : identity == 4 ? 130ms : 160ms;
-    out property <duration> medium: identity == 1 ? 160ms
-        : identity == 2 ? 420ms
-        : identity == 3 ? 340ms
-        : identity == 4 ? 240ms : 280ms;
-    out property <duration> slow: identity == 1 ? 260ms
-        : identity == 2 ? 640ms
-        : identity == 3 ? 520ms
-        : identity == 4 ? 380ms : 450ms;
+    // One motion scale for every identity (wingbeat tempo), with
+    // only a breath of character: انقضاض quicker, برقع calmer.
+    // UI motion stays 120-320ms ease-out, transform/opacity only;
+    // wingbeat = loading pulse, drift = cloud bands crossing.
+    out property <duration> fast: identity == 1 ? 120ms
+        : identity == 2 ? 200ms : 160ms;
+    out property <duration> medium: identity == 1 ? 200ms
+        : identity == 2 ? 320ms : 260ms;
+    out property <duration> slow: identity == 1 ? 320ms
+        : identity == 2 ? 480ms : 420ms;
+    out property <duration> wingbeat: 900ms;
+    out property <duration> drift: 14000ms;
 }
