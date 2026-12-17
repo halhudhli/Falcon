@@ -680,11 +680,16 @@ export component AppWindow inherits Window {
     property <length> content-h: (Theme.nav-mode == 1 || Theme.nav-mode == 3)
         ? root.height - 84px : root.height;
 
-    // ---- home background poster: shown while the video is off,
-    // paused, or not yet presenting its first frame (reduced motion
-    // = poster). The video itself is a MediaPlayer surface BEHIND
-    // this Slint surface; the scrim gradient below sits over both.
-    if page == 1: Image {
+    // ---- fixed falcon-sky background behind EVERY page (owner
+    // order): the approved loop plays on one MediaPlayer surface
+    // BEHIND this Slint surface and never scrolls; posters and
+    // content move over it, every surface above is translucent
+    // glass over a light identity scrim (Mawj manner), posters
+    // themselves solid. This poster frame covers the video until
+    // frames present and whenever the setting is off (reduced
+    // motion = still sky on every page). The player activity is
+    // the only place it pauses (activity lifecycle in HomeBg).
+    Image {
         width: parent.width;
         height: parent.height;
         source: @image-url("../assets/falcon-home-bg-poster.jpg");
@@ -692,99 +697,19 @@ export component AppWindow inherits Window {
         opacity: (!root.animated-bg || !root.bg-playing) ? 1 : 0;
         animate opacity { duration: 600ms; }
     }
-    // ---- living world background: falcon sky over every page ----
-    // On home it becomes an identity scrim over poster/video: light
-    // identity gets a stronger light wash so dark text stays
-    // readable; dark identities keep the sunset visible up top and
-    // deepen toward the rows.
+    // identity scrim over poster/video on every page: light
+    // identity a stronger light wash so dark text reads, dark
+    // identities keep the sky bright up top and deepen downward
+    // where rows and panels sit. Light enough that the falcon,
+    // clouds and sea glitter stay alive behind the glass.
     Rectangle {
         width: parent.width;
         height: parent.height;
         background: @linear-gradient(180deg,
-            Theme.sky.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.55 : 0.3) : 0.92) 0%,
-            Theme.agate-2.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.72 : 0.52) : 1) 42%,
-            Theme.agate.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.88 : 0.74) : 1) 72%,
-            Theme.sea.with-alpha(root.page == 1 ? (Theme.identity == 3 ? 0.94 : 0.88) : 1) 100%);
-    }
-    // sun point on the far horizon (right of centre, as in the
-    // loop): bright core + two halo rings, static and cheap
-    Rectangle {
-        x: parent.width * 0.78 - parent.height * 0.15;
-        y: parent.height * 0.52 - parent.height * 0.15;
-        width: parent.height * 0.3;
-        height: parent.height * 0.3;
-        border-radius: parent.height * 0.15;
-        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.1 : 0.06);
-    }
-    Rectangle {
-        x: parent.width * 0.78 - parent.height * 0.08;
-        y: parent.height * 0.52 - parent.height * 0.08;
-        width: parent.height * 0.16;
-        height: parent.height * 0.16;
-        border-radius: parent.height * 0.08;
-        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.18 : 0.12);
-    }
-    Rectangle {
-        x: parent.width * 0.78 - 20px;
-        y: parent.height * 0.52 - 20px;
-        width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.45 : 0.3);
-    }
-    // horizon line where sky meets sea
-    Rectangle {
-        x: parent.width * 0.55;
-        y: parent.height * 0.52;
-        width: parent.width * 0.4;
-        height: 2px;
-        background: @linear-gradient(90deg,
-            Theme.horizon.with-alpha(0) 0%,
-            Theme.horizon.with-alpha(0.45) 58%,
-            Theme.horizon.with-alpha(0) 100%);
-    }
-    // drifting cloud bands: two translucent layers crossing at
-    // drift tempo, alternate direction, no touch, under content
-    Rectangle {
-        x: -parent.width * 0.1;
-        y: parent.height * 0.14;
-        width: parent.width * 0.62;
-        height: 64px;
-        border-radius: 32px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.3 : 0.045);
-        animate x {
-            duration: Theme.drift;
-            iteration-count: -1;
-            direction: alternate;
-            easing: ease-in-out;
-        }
-    }
-    Rectangle {
-        x: parent.width * 0.42;
-        y: parent.height * 0.34;
-        width: parent.width * 0.55;
-        height: 48px;
-        border-radius: 24px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.24 : 0.035);
-        animate x {
-            duration: Theme.drift * 1.4;
-            iteration-count: -1;
-            direction: alternate-reverse;
-            easing: ease-in-out;
-        }
-    }
-    // sea glitter: the sun path broken on water, static dashes
-    for g in [
-        { fx: 0.72, fy: 0.6, w: 150px }, { fx: 0.76, fy: 0.66, w: 210px },
-        { fx: 0.7, fy: 0.73, w: 260px }, { fx: 0.75, fy: 0.81, w: 330px },
-        { fx: 0.68, fy: 0.9, w: 420px },
-    ]: Rectangle {
-        x: parent.width * g.fx;
-        y: parent.height * g.fy;
-        width: g.w;
-        height: 3px;
-        border-radius: 1.5px;
-        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.3 : 0.16);
+            Theme.sky.with-alpha(Theme.identity == 3 ? 0.5 : 0.34) 0%,
+            Theme.agate-2.with-alpha(Theme.identity == 3 ? 0.66 : 0.56) 42%,
+            Theme.agate.with-alpha(Theme.identity == 3 ? 0.8 : 0.72) 72%,
+            Theme.sea.with-alpha(Theme.identity == 3 ? 0.88 : 0.84) 100%);
     }
 
     SeasonalOrnament {
@@ -1025,7 +950,7 @@ export component AppWindow inherits Window {
                     y: parent.height - 180px;
                     width: parent.width;
                     height: 180px;
-                    background: @linear-gradient(180deg, Theme.agate.with-alpha(0) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.25 : 1) 100%);
+                    background: @linear-gradient(180deg, Theme.agate.with-alpha(0) 0%, Theme.agate.with-alpha(Theme.identity == 3 ? 0.25 : 0.85) 100%);
                 }
                 // ديوان solid ledger panel on the right (RTL start)
                 if Theme.identity == 0: Rectangle {
@@ -1055,7 +980,7 @@ export component AppWindow inherits Window {
                     y: parent.height * 0.6;
                     width: parent.width;
                     height: parent.height * 0.4;
-                    background: Theme.surface.with-alpha(0.96);
+                    background: Theme.surface.with-alpha(0.85);
                     border-width: 1px;
                     border-color: Theme.line;
                 }
@@ -1169,7 +1094,7 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     height: Theme.identity == 1 ? 300px : 360px;
                     border-radius: Theme.panel-radius;
-                    background: Theme.surface.with-alpha(Theme.identity == 3 ? 0.94 : 0.72);
+                    background: Theme.panel;
                     border-width: 1px;
                     border-color: Theme.identity == 0 ? Theme.gold : Theme.line;
                     clip: true;
@@ -1994,7 +1919,7 @@ export component AppWindow inherits Window {
                 for src[i] in root.sources: Rectangle {
                     height: 72px;
                     border-radius: Theme.panel-radius;
-                    background: i == 0 ? Theme.gold.with-alpha(0.13) : Theme.surface.with-alpha(0.8);
+                    background: i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
                     border-width: 1px;
                     border-color: i == 0 ? Theme.gold : Theme.line;
                     VerticalLayout {
