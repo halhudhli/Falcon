@@ -112,9 +112,9 @@ public class PlayerActivity extends Activity {
         startSecs = getIntent().getDoubleExtra("start", 0);
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(8, 10, 14));
+        root.setBackgroundColor(Color.rgb(10, 22, 38)); // sea-night #0a1626, living-sky palette
         status = new TextView(this);
-        status.setTextColor(Color.rgb(240, 217, 140));
+        status.setTextColor(Color.rgb(245, 217, 168)); // horizon gold #f5d9a8
         status.setTextSize(19);
         status.setGravity(Gravity.CENTER);
         status.setText("يُفتح البث…\n" + title);
@@ -192,8 +192,8 @@ public class PlayerActivity extends Activity {
     private Button controlButton(String text, View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextColor(Color.rgb(244, 238, 225));
-        b.setBackgroundColor(Color.argb(150, 20, 22, 30));
+        b.setTextColor(Color.rgb(255, 246, 232)); // cloud ivory #fff6e8
+        b.setBackgroundColor(Color.argb(165, 18, 35, 58)); // translucent sea panel #12233a
         b.setOnClickListener(click);
         return b;
     }
