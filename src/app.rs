@@ -2577,7 +2577,7 @@ fn diag_text(st: &Shared) -> String {
         }
     ));
     out.push_str(&format!(
-        "خلفية الرئيسية: {}\n",
+        "خلفية الصقر خلف كل الصفحات: {}\n",
         if s.animated_bg { "متحركة" } else { "ملصق ثابت (الحركة موقوفة)" }
     ));
     out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
@@ -3422,11 +3422,12 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         ));
     }
     render_alerts_note(st, &weak);
-    // Home background reconciler: the video runs only on the home
-    // page with the setting on; every page change (nav, back, card,
-    // login) is caught here within 300ms, and the Java layer also
-    // pauses on activity pause (player opened / app hidden). The
-    // poster in Slint covers home until frames actually present.
+    // Sky background reconciler (owner order): the falcon loop is
+    // a fixed background behind EVERY page while the setting is
+    // on — one surface, never recreated on navigation, content
+    // scrolls over it. Only the player activity / hiding the app
+    // pauses it (Java activity lifecycle). The poster in Slint
+    // covers every page until frames actually present.
     {
         let weak_bg = weak.clone();
         let st_tick = st.clone();
@@ -3439,11 +3440,11 @@ pub fn start(ui: &AppWindow, st: &Shared) {
             move || {
                 let Some(ui) = weak_bg.upgrade() else { return };
                 let page = ui.get_page();
-                let active = page == 1 && ui.get_animated_bg();
+                let active = ui.get_animated_bg();
                 if last.get() != Some(active) {
                     last.set(Some(active));
                     bridge::home_bg_set_active(active);
-                    crate::log_stage(&format!("home bg desired active={active}"));
+                    crate::log_stage(&format!("sky bg desired active={active}"));
                 }
                 ui.set_bg_playing(active && bridge::home_bg_playing());
                 // Seasonal layer follows the Riyadh date; a no-op
