@@ -16,7 +16,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 
 /**
- * Animated home background: the bundled falcon loop (9s real flapping
+ * Fixed sky background behind every page: the bundled falcon loop (9s real flapping
  * flight, 1280x720, H.264, silent; owner-approved, last frame returns
  * to the first frame's composition so looping has no jump) played by
  * the platform MediaPlayer (hardware decode,
@@ -26,9 +26,10 @@ import android.view.Window;
  * above the video, so text stays readable in all five identities
  * and the poster shows whenever the video is off or not yet playing.
  *
- * Playback runs only while Rust reports (home page && setting on)
- * and the activity is resumed: leaving home, opening the player
- * activity, or hiding the app pauses it and hides the surface.
+ * Playback runs while Rust reports the setting on (every page,
+ * login included) and the activity is resumed: one surface,
+ * never recreated on navigation, content scrolls over it. Only
+ * opening the player activity or hiding the app pauses it.
  * The view never takes touches or focus.
  */
 public final class HomeBg {
@@ -40,7 +41,7 @@ public final class HomeBg {
     private static MediaPlayer player;
     private static boolean installed;
     private static boolean lifecycleHooked;
-    private static boolean desired;      // home page && setting on (from Rust)
+    private static boolean desired;      // setting on, every page (from Rust)
     private static boolean resumed = true;
     private static boolean surfaceReady;
     private static boolean prepared;
@@ -48,9 +49,9 @@ public final class HomeBg {
 
     private HomeBg() {}
 
-    /** Called from Rust (any thread) when home/setting state changes. */
+    /** Called from Rust (any thread) when the setting state changes. */
     public static void setActive(final Activity activity, final boolean active) {
-        Log.i(TAG, "home bg setActive called active=" + active);
+        Log.i(TAG, "sky bg setActive called active=" + active);
         if (activity == null) return;
         activity.runOnUiThread(() -> {
             mainActivity = activity;
@@ -75,7 +76,7 @@ public final class HomeBg {
             decor.setBackgroundColor(Color.TRANSPARENT);
             ViewGroup content = activity.findViewById(android.R.id.content);
             if (content == null) {
-                Log.w(TAG, "home bg: no content view, poster only");
+                Log.w(TAG, "sky bg: no content view, poster only");
                 return;
             }
             content.setBackgroundColor(Color.TRANSPARENT);
@@ -86,12 +87,12 @@ public final class HomeBg {
             // So: window format translucent + transparent decor
             // (above), and the video SurfaceView sits behind the
             // window surface by default, showing through wherever
-            // Slint paints transparent (home page scrim/poster).
+            // Slint paints transparent (page scrim/poster).
             StringBuilder kids = new StringBuilder();
             for (int i = 0; i < content.getChildCount(); i++) {
                 kids.append(content.getChildAt(i).getClass().getSimpleName()).append(' ');
             }
-            Log.i(TAG, "home bg content children: " + kids);
+            Log.i(TAG, "sky bg content children: " + kids);
 
             videoView = new SurfaceView(activity);
             videoView.setZOrderMediaOverlay(false);
@@ -112,7 +113,7 @@ public final class HomeBg {
                     // Release outright: a paused player reattached
                     // to a new surface logs "playing" but presents
                     // black frames (run #240 screenshot). A fresh
-                    // player per home entry prepares in ~0.3s while
+                    // player per activation prepares in ~0.3s while
                     // the poster covers, and cannot error on a dead
                     // surface (run #239).
                     if (player != null) {
@@ -128,10 +129,10 @@ public final class HomeBg {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             hookLifecycle(activity);
             installed = true;
-            Log.i(TAG, "home bg installed (mediaplayer surface behind slint)");
+            Log.i(TAG, "sky bg installed (mediaplayer surface behind slint)");
         } catch (Throwable t) {
             // Never break the app for a background: Slint poster stays.
-            Log.w(TAG, "home bg install failed, poster only: " + t);
+            Log.w(TAG, "sky bg install failed, poster only: " + t);
         }
     }
 
@@ -179,24 +180,24 @@ public final class HomeBg {
                     // Fit-within is an acceptable fallback.
                 }
                 prepared = true;
-                Log.i(TAG, "home bg prepared");
+                Log.i(TAG, "sky bg prepared");
                 apply();
             });
             player.setOnInfoListener((mp, what, extra) -> {
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     playing = true;
-                    Log.i(TAG, "home bg first frame");
+                    Log.i(TAG, "sky bg first frame");
                 }
                 return false;
             });
             player.setOnErrorListener((mp, what, extra) -> {
                 // Release and forget: apply()/surfaceCreated will
-                // rebuild a fresh player on the next home entry
+                // rebuild a fresh player on the next activation
                 // instead of staying on the poster forever (#239).
                 playing = false;
                 prepared = false;
-                Log.w(TAG, "home bg player error what=" + what + " extra=" + extra
-                        + ", will rebuild on next home entry");
+                Log.w(TAG, "sky bg player error what=" + what + " extra=" + extra
+                        + ", will rebuild on next activation");
                 try { mp.release(); } catch (Throwable ignored) {}
                 if (player == mp) player = null;
                 return true;
@@ -210,7 +211,7 @@ public final class HomeBg {
                         afd.getStartOffset(), afd.getLength());
                 afd.close();
             } catch (Throwable fdFailure) {
-                Log.w(TAG, "home bg asset fd failed (" + fdFailure
+                Log.w(TAG, "sky bg asset fd failed (" + fdFailure
                         + "), extracting to cache");
                 java.io.File out = new java.io.File(activity.getCacheDir(), ASSET);
                 try (java.io.InputStream in = activity.getAssets().open(ASSET);
@@ -225,7 +226,7 @@ public final class HomeBg {
             player.prepareAsync();
         } catch (Throwable t) {
             playing = false;
-            Log.w(TAG, "home bg player setup failed, poster only: " + t);
+            Log.w(TAG, "sky bg player setup failed, poster only: " + t);
         }
     }
 
@@ -243,16 +244,16 @@ public final class HomeBg {
                 try {
                     if (!player.isPlaying()) {
                         player.start();
-                        Log.i(TAG, "home bg video playing");
+                        Log.i(TAG, "sky bg video playing");
                     }
                     playing = true;
                 } catch (Throwable t) {
                     playing = false;
-                    Log.w(TAG, "home bg start failed, poster only: " + t);
+                    Log.w(TAG, "sky bg start failed, poster only: " + t);
                 }
             }
         } else {
-            pausePlayer("not on home or setting off");
+            pausePlayer("setting off");
             videoView.setVisibility(View.GONE);
         }
     }
@@ -264,9 +265,9 @@ public final class HomeBg {
             try {
                 if (player.isPlaying()) player.pause();
             } catch (Throwable ignored) {
-                // Player in a bad state: poster covers the home page.
+                // Player in a bad state: poster covers the pages.
             }
         }
-        if (was) Log.i(TAG, "home bg paused (" + why + ")");
+        if (was) Log.i(TAG, "sky bg paused (" + why + ")");
     }
 }
