@@ -113,11 +113,11 @@ export global Theme {
     out property <color> scrim: identity == 3 ? #dce9f5 : #081222;
     out property <color> edge: gold-soft.mix(ivory, 0.35);
     out property <color> shadow: identity == 3 ? #47617f : #04090f;
-    // translucent panels over the sky scrim (posters stay solid);
+    // glass panels over the fixed sky video (posters stay solid);
     // the light identity stays near-opaque so dark text reads.
-    out property <color> panel: surface.with-alpha(identity == 3 ? 0.92 : 0.82);
-    out property <color> panel-2: surface-2.with-alpha(identity == 3 ? 0.9 : 0.68);
-    out property <color> panel-strong: agate-2.with-alpha(identity == 3 ? 0.96 : 0.94);
+    out property <color> panel: surface.with-alpha(identity == 3 ? 0.78 : 0.62);
+    out property <color> panel-2: surface-2.with-alpha(identity == 3 ? 0.68 : 0.5);
+    out property <color> panel-strong: agate-2.with-alpha(identity == 3 ? 0.88 : 0.78);
     // text that sits on artwork/poster scrims in every identity
     out property <color> on-art: #fff6e8;
     out property <color> on-art-dim: #e8dcc8;
