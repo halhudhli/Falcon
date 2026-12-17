@@ -79,12 +79,13 @@ export global Theme {
         : identity == 2 ? #e9dcff
         : identity == 3 ? #96550e
         : identity == 4 ? #8fe3d8 : #f5d9a8;
-    // Signal colour tinted toward the season; the light identity is
-    // tinted less so its dark-on-light text contrast is preserved.
+    // Signal colour tinted toward the season (Slint mix factor is
+    // the weight of the FIRST colour, so 0.85 = 15% season); the
+    // light identity is tinted less to preserve text contrast.
     out property <color> gold: season == 0 ? identity-gold
-        : identity-gold.mix(season-accent, identity == 3 ? 0.12 : 0.15);
+        : identity-gold.mix(season-accent, identity == 3 ? 0.88 : 0.85);
     out property <color> gold-soft: season == 0 ? identity-gold-soft
-        : identity-gold-soft.mix(season-accent, identity == 3 ? 0.08 : 0.1);
+        : identity-gold-soft.mix(season-accent, identity == 3 ? 0.92 : 0.9);
     out property <color> gold-ink: identity == 1 ? #2a0d02
         : identity == 2 ? #1d1030
         : identity == 3 ? #ffffff
