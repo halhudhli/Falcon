@@ -82,9 +82,9 @@ export global Theme {
     // Signal colour tinted toward the season; the light identity is
     // tinted less so its dark-on-light text contrast is preserved.
     out property <color> gold: season == 0 ? identity-gold
-        : identity-gold.mix(season-accent, identity == 3 ? 0.25 : 0.45);
+        : identity-gold.mix(season-accent, identity == 3 ? 0.2 : 0.3);
     out property <color> gold-soft: season == 0 ? identity-gold-soft
-        : identity-gold-soft.mix(season-accent, identity == 3 ? 0.2 : 0.35);
+        : identity-gold-soft.mix(season-accent, identity == 3 ? 0.15 : 0.22);
     out property <color> gold-ink: identity == 1 ? #2a0d02
         : identity == 2 ? #1d1030
         : identity == 3 ? #ffffff
