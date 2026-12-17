@@ -709,38 +709,38 @@ export component AppWindow inherits Window {
     // sun point on the far horizon (right of centre, as in the
     // loop): bright core + two halo rings, static and cheap
     Rectangle {
-        x: parent.width * 0.78 - parent.height * 0.21;
-        y: parent.height * 0.52 - parent.height * 0.21;
-        width: parent.height * 0.42;
-        height: parent.height * 0.42;
-        border-radius: parent.height * 0.21;
-        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.16 : 0.1);
+        x: parent.width * 0.78 - parent.height * 0.15;
+        y: parent.height * 0.52 - parent.height * 0.15;
+        width: parent.height * 0.3;
+        height: parent.height * 0.3;
+        border-radius: parent.height * 0.15;
+        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.1 : 0.06);
     }
     Rectangle {
-        x: parent.width * 0.78 - parent.height * 0.11;
-        y: parent.height * 0.52 - parent.height * 0.11;
-        width: parent.height * 0.22;
-        height: parent.height * 0.22;
-        border-radius: parent.height * 0.11;
-        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.28 : 0.18);
+        x: parent.width * 0.78 - parent.height * 0.08;
+        y: parent.height * 0.52 - parent.height * 0.08;
+        width: parent.height * 0.16;
+        height: parent.height * 0.16;
+        border-radius: parent.height * 0.08;
+        background: Theme.horizon.with-alpha(Theme.identity == 3 ? 0.18 : 0.12);
     }
     Rectangle {
-        x: parent.width * 0.78 - 26px;
-        y: parent.height * 0.52 - 26px;
-        width: 52px;
-        height: 52px;
-        border-radius: 26px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.5 : 0.34);
+        x: parent.width * 0.78 - 20px;
+        y: parent.height * 0.52 - 20px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.45 : 0.3);
     }
     // horizon line where sky meets sea
     Rectangle {
+        x: parent.width * 0.55;
         y: parent.height * 0.52;
-        width: parent.width;
+        width: parent.width * 0.4;
         height: 2px;
         background: @linear-gradient(90deg,
             Theme.horizon.with-alpha(0) 0%,
-            Theme.horizon.with-alpha(0.4) 72%,
-            Theme.horizon.with-alpha(0.75) 82%,
+            Theme.horizon.with-alpha(0.45) 58%,
             Theme.horizon.with-alpha(0) 100%);
     }
     // drifting cloud bands: two translucent layers crossing at
@@ -751,7 +751,7 @@ export component AppWindow inherits Window {
         width: parent.width * 0.62;
         height: 64px;
         border-radius: 32px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.35 : 0.07);
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.3 : 0.045);
         animate x {
             duration: Theme.drift;
             iteration-count: -1;
@@ -765,7 +765,7 @@ export component AppWindow inherits Window {
         width: parent.width * 0.55;
         height: 48px;
         border-radius: 24px;
-        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.28 : 0.05);
+        background: Theme.cloud.with-alpha(Theme.identity == 3 ? 0.24 : 0.035);
         animate x {
             duration: Theme.drift * 1.4;
             iteration-count: -1;
@@ -1365,6 +1365,31 @@ export component AppWindow inherits Window {
             font-size: 16px;
             horizontal-alignment: right;
             wrap: word-wrap;
+        }
+        if !root.busy && root.grid.length == 0: Rectangle {
+            height: 220px;
+            border-radius: Theme.panel-radius;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    EyeMark { size: 56px; }
+                }
+                Text {
+                    text: page == 2 ? "يُبحث في كتالوجات الإضافات فتظهر النتائج هنا"
+                        : page == 5 ? "لا أعمال في المكتبة بعد — تُضاف الأعمال من صفحاتها"
+                        : "لا محتوى بعد — يُسجَّل الدخول إلى Nuvio أو يُدخل مفتاح TMDB من الإعدادات";
+                    color: Theme.ivory-dim;
+                    font-size: 18px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
         }
         if root.busy && root.grid.length == 0: HorizontalLayout {
             spacing: Theme.card-step - Theme.card-w;
