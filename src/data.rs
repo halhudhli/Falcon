@@ -81,8 +81,18 @@ pub struct EntityPage {
 
 impl Title {
     pub fn meta_line(&self) -> String {
+        self.meta(true)
+    }
+
+    /// Card meta without the rating: the poster card shows the
+    /// rating in its falcon-eye badge instead of repeating it.
+    pub fn card_meta(&self) -> String {
+        self.meta(false)
+    }
+
+    fn meta(&self, with_rating: bool) -> String {
         let mut parts: Vec<String> = Vec::new();
-        if !self.rating.is_empty() {
+        if with_rating && !self.rating.is_empty() {
             parts.push(format!("◉ {}", self.rating));
         }
         if !self.year.is_empty() {
