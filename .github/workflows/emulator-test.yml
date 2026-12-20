@@ -147,10 +147,12 @@ jobs:
             adb shell input tap 2456 590; sleep 3
             adb exec-out screencap -p > shots/03-movies.png
             adb logcat -d > shots/logcat-home-bg-paused.txt
+            # still on the dawn default here (video not opted in
+            # yet): navigating off home must not start the video
             grep -q "sky bg paused" shots/logcat-home-bg-paused.txt && (echo "SKY BG PAUSED OFF HOME"; exit 1) || true
-            grep -c "sky bg video playing" shots/logcat-home-bg-paused.txt | tee shots/sky-bg-plays-off-home.txt
-            grep -qE "^1$" shots/sky-bg-plays-off-home.txt || (echo "SKY BG RECREATED OR STOPPED OFF HOME"; exit 1)
-            echo "SKY_BG_EVERYWHERE_OK"
+            grep -c "sky bg video playing" shots/logcat-home-bg-paused.txt | tee shots/sky-bg-plays-off-home.txt || true
+            grep -qE "^0$" shots/sky-bg-plays-off-home.txt || (echo "VIDEO STARTED OFF HOME DESPITE DAWN DEFAULT"; exit 1)
+            echo "DAWN_BG_EVERYWHERE_OK"
             adb shell input tap 2456 1094; sleep 6
             adb exec-out screencap -p > shots/04-live.png
             adb shell input tap 2456 1262; sleep 3
