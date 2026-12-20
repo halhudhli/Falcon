@@ -131,12 +131,15 @@ jobs:
             adb shell input tap 1596 1332; sleep 8
             adb exec-out screencap -p > shots/02-guest-home.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED ON GUEST ENTRY"; exit 1)
-            # fixed sky background behind every page: MediaPlayer behind Slint
+            # «انقضاضة الفجر» is the default: fixed full-colour
+            # still behind every page, video NOT playing. The
+            # loop stays available from Settings (enabled below
+            # at the settings visit, then the sky gates run).
             adb logcat -d > shots/logcat-home-bg.txt
-            grep -E "sky bg" shots/logcat-home-bg.txt | tail -10 || true
-            grep -q "sky bg video playing" shots/logcat-home-bg.txt || (echo "SKY BG NOT PLAYING"; exit 1)
-            grep -q "sky bg first frame" shots/logcat-home-bg.txt || (echo "SKY BG NO FIRST FRAME"; exit 1)
-            echo "SKY_BG_GATE_OK"
+            grep -E "dawn bg|sky bg" shots/logcat-home-bg.txt | tail -10 || true
+            grep -q "dawn bg default static=true" shots/logcat-home-bg.txt || (echo "DAWN BG NOT DEFAULT STATIC"; exit 1)
+            grep -q "sky bg video playing" shots/logcat-home-bg.txt && (echo "VIDEO PLAYING DESPITE DAWN DEFAULT"; exit 1) || true
+            echo "DAWN_BG_GATE_OK"
             # episode alerts: off by default, permission not asked yet
             grep -q "episode alerts enabled=false" shots/logcat-home-bg.txt || (echo "ALERTS STATE NOT LOGGED"; exit 1)
             echo "ALERTS_GATE_OK"
@@ -152,6 +155,17 @@ jobs:
             adb exec-out screencap -p > shots/04-live.png
             adb shell input tap 2456 1262; sleep 3
             adb exec-out screencap -p > shots/05-settings.png
+            # opt into the falcon loop video (animated-bg switch,
+            # device px = logical x2) and prove it still plays
+            # behind every page; dawn still is the default above
+            adb shell input tap 192 1540; sleep 8
+            adb exec-out screencap -p > shots/05-settings-video-on.png
+            adb logcat -d > shots/logcat-video-opt-in.txt
+            grep -E "animated_bg|sky bg" shots/logcat-video-opt-in.txt | tail -10 || true
+            grep -q "animated_bg=true" shots/logcat-video-opt-in.txt || (echo "VIDEO OPT-IN SWITCH MISSED"; exit 1)
+            grep -q "sky bg video playing" shots/logcat-video-opt-in.txt || (echo "SKY BG NOT PLAYING AFTER OPT-IN"; exit 1)
+            grep -q "sky bg first frame" shots/logcat-video-opt-in.txt || (echo "SKY BG NO FIRST FRAME AFTER OPT-IN"; exit 1)
+            echo "SKY_BG_GATE_OK"
             # identity layout tour: apply all five from the settings
             # preview cards, then photograph HOME and DISCOVER in
             # each identity (layout differs per identity, not only

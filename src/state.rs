@@ -41,7 +41,9 @@ pub struct State {
     pub profiles: Vec<String>,
     pub keys: HashMap<String, String>,
     pub legacy_vo: bool,
-    /// Animated home background setting (off = static poster).
+    /// Animated background setting. Off (the default since
+    /// «انقضاضة الفجر») = the fixed dawn-dive artwork at full
+    /// colour behind every page; on = the falcon loop video.
     pub animated_bg: bool,
     pub generation: u64,
     pub diag: Vec<String>,
@@ -117,7 +119,7 @@ impl State {
             profiles: Vec::new(),
             keys: HashMap::new(),
             legacy_vo: false,
-            animated_bg: true,
+            animated_bg: false,
             generation: 0,
             diag: Vec::new(),
             exit_text: String::new(),
@@ -173,7 +175,11 @@ impl State {
     pub fn persist(&self) {
         let mut doc = store::settings_read();
         doc["legacy_vo"] = json!(self.legacy_vo);
-        doc["animated_bg"] = json!(self.animated_bg);
+        // v2 key: the dawn artwork became the default, so an old
+        // animated_bg=true must not silently keep the video as
+        // the default after upgrade. The video stays one switch
+        // away and that choice then persists under v2.
+        doc["animated_bg_v2"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
         doc["identity"] = json!(self.identity);
         doc["season_mode"] = json!(self.season_mode);
@@ -208,7 +214,7 @@ impl State {
     pub fn load_persisted(&mut self) {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
-        self.animated_bg = doc["animated_bg"].as_bool().unwrap_or(true);
+        self.animated_bg = doc["animated_bg_v2"].as_bool().unwrap_or(false);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
         self.season_mode = sanitize_season_mode(doc["season_mode"].as_i64().unwrap_or(0));

@@ -2578,7 +2578,7 @@ fn diag_text(st: &Shared) -> String {
     ));
     out.push_str(&format!(
         "خلفية الصقر خلف كل الصفحات: {}\n",
-        if s.animated_bg { "متحركة" } else { "ملصق ثابت (الحركة موقوفة)" }
+        if s.animated_bg { "فيديو الصقر المتحرك" } else { "«انقضاضة الفجر» ثابتة بكامل ألوانها" }
     ));
     out.push_str(&format!("يوتيوب: {} — {} مقطعًا معروضًا\n", if s.yt_enabled { "مفعّلة" } else { "موقوفة" }, s.yt_videos.len()));
     out.push_str(&format!(
@@ -3406,6 +3406,10 @@ pub fn start(ui: &AppWindow, st: &Shared) {
     apply_season(ui, st);
     ui.set_legacy_vo(lock(st).legacy_vo);
     ui.set_animated_bg(lock(st).animated_bg);
+    {
+        let dawn_static = !lock(st).animated_bg;
+        lock(st).log(format!("dawn bg default static={dawn_static}"));
+    }
     ui.set_yt_enabled(lock(st).yt_enabled);
     ui.set_alerts_enabled(lock(st).alerts_enabled);
     if lock(st).alerts_enabled {
@@ -3422,12 +3426,13 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         ));
     }
     render_alerts_note(st, &weak);
-    // Sky background reconciler (owner order): the falcon loop is
-    // a fixed background behind EVERY page while the setting is
-    // on — one surface, never recreated on navigation, content
-    // scrolls over it. Only the player activity / hiding the app
-    // pauses it (Java activity lifecycle). The poster in Slint
-    // covers every page until frames actually present.
+    // Background reconciler (owner order): «انقضاضة الفجر» is
+    // the fixed full-colour still behind EVERY page by default;
+    // the falcon loop video is the opt-in alternative — one
+    // surface, never recreated on navigation, content scrolls
+    // over either. Only the player activity / hiding the app
+    // pauses the video (Java activity lifecycle). The dawn
+    // artwork in Slint covers the video until frames present.
     {
         let weak_bg = weak.clone();
         let st_tick = st.clone();

@@ -609,7 +609,7 @@ export component AppWindow inherits Window {
     in-out property <bool> legacy-vo: false;
     // animated home background: setting (persisted) + live state
     // reported by the Java MediaPlayer surface (poster until true)
-    in-out property <bool> animated-bg: true;
+    in-out property <bool> animated-bg: false;
     in property <bool> bg-playing: false;
     // episode alerts: master switch (persisted) + honest state line
     in-out property <bool> alerts-enabled: false;
@@ -680,31 +680,35 @@ export component AppWindow inherits Window {
     property <length> content-h: (Theme.nav-mode == 1 || Theme.nav-mode == 3)
         ? root.height - 84px : root.height;
 
-    // ---- fixed falcon-sky background behind EVERY page (owner
-    // order): the approved loop plays on one MediaPlayer surface
-    // BEHIND this Slint surface and never scrolls; posters and
-    // content move over it, every surface above is translucent
-    // glass over a light identity scrim (Mawj manner), posters
-    // themselves solid. This poster frame covers the video until
-    // frames present and whenever the setting is off (reduced
-    // motion = still sky on every page). The player activity is
-    // the only place it pauses (activity lifecycle in HomeBg).
+    // ---- fixed background behind EVERY page (owner order):
+    // default is «انقضاضة الفجر» — the approved dawn-dive
+    // artwork (assets/falcon-dawn-dive.webp, extracted unchanged
+    // from falcon-new-identity.html) fixed full-page at FULL
+    // colour: no scrim, gradient, filter or dimming over it,
+    // and it never scrolls; posters and content move over it
+    // on translucent glass surfaces, posters themselves solid.
+    // The falcon loop video remains available from Settings:
+    // when enabled it plays on one MediaPlayer surface BEHIND
+    // this Slint surface, and this artwork covers it until
+    // frames present. The player activity is the only place
+    // the video pauses (activity lifecycle in HomeBg).
     Image {
         width: parent.width;
         height: parent.height;
-        source: @image-url("../assets/falcon-home-bg-poster.jpg");
+        source: @image-url("../assets/falcon-dawn-dive.webp");
         image-fit: cover;
         opacity: (!root.animated-bg || !root.bg-playing) ? 1 : 0;
         animate opacity { duration: 600ms; }
     }
-    // identity scrim over poster/video on every page: light
-    // identity a stronger light wash so dark text reads, dark
-    // identities keep the sky bright up top and deepen downward
-    // where rows and panels sit. Light enough that the falcon,
-    // clouds and sea glitter stay alive behind the glass.
+    // Identity scrim ONLY over the optional video, never over
+    // the dawn artwork: the owner ordered the still image at
+    // full colour, unfaded. Over video it keeps text readable
+    // while the falcon and clouds stay alive behind the glass.
     Rectangle {
         width: parent.width;
         height: parent.height;
+        opacity: root.animated-bg ? 1 : 0;
+        animate opacity { duration: 600ms; }
         background: @linear-gradient(180deg,
             Theme.sky.with-alpha(Theme.identity == 3 ? 0.5 : 0.34) 0%,
             Theme.agate-2.with-alpha(Theme.identity == 3 ? 0.66 : 0.56) 42%,
