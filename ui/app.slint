@@ -1258,10 +1258,10 @@ export component AppWindow inherits Window {
         clip: true;
         Image {
             width: parent.width;
-            height: parent.height * 0.52;
+            height: parent.height * 0.44;
             source: root.t-backdrop;
             image-fit: cover;
-            opacity: 0.92;
+            opacity: 0.55;
         }
         Rectangle {
             width: parent.width;
@@ -1332,27 +1332,27 @@ export component AppWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 14px;
-                    GoldButton {
+                    GhostButton {
                         horizontal-stretch: 2;
-                        height: 72px;
+                        height: 60px;
                         text: "تنزيل";
                         clicked => { root.download-best(); }
                     }
-                    GoldButton {
+                    GhostButton {
                         horizontal-stretch: 2;
-                        height: 72px;
+                        height: 60px;
                         text: root.t-watched ? Str.watched : Str.mark-watched;
                         clicked => { root.mark-watched(); }
                     }
-                    GoldButton {
+                    GhostButton {
                         horizontal-stretch: 3;
-                        height: 72px;
+                        height: 60px;
                         text: root.t-in-library ? Str.in-library : Str.add-library;
                         clicked => { root.toggle-library(); }
                     }
                     GoldButton {
                         horizontal-stretch: 3;
-                        height: 72px;
+                        height: 60px;
                         text: root.busy ? Str.loading : Str.play;
                         enabled: !root.busy;
                         clicked => { root.play-best(); }
@@ -1473,7 +1473,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 for src[i] in root.sources: Rectangle {
-                    height: 72px;
+                    height: 60px;
                     border-radius: Theme.panel-radius;
                     background: i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
                     border-width: 1px;
@@ -2257,8 +2257,31 @@ export component AppWindow inherits Window {
             padding: 48px;
             spacing: 18px;
             SectionTitle { text: Str.settings; height: 44px; }
+            SectionTitle { text: "الحساب"; }
+            Text {
+                text: root.account-line;
+                color: Theme.ivory;
+                font-size: 19px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 16px;
+                GhostButton { width: 240px; height: 56px; text: Str.refresh; clicked => { root.refresh(); } }
+                GhostButton { width: 240px; height: 56px; text: Str.login; clicked => { root.nav(0); } }
+                GhostButton { width: 240px; height: 56px; text: Str.logout; clicked => { root.logout(); } }
+            }
             SectionTitle { text: "الإضافات"; }
-            if root.addons-note != "": Text {
+            Text {
+                text: root.addons-note != "" ? root.addons-note : "تُقرأ الإضافات من الحساب بعد تسجيل الدخول، وتظهر حالتها هنا";
+                color: Theme.ivory;
+                font-size: 17px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            if false: Text {
                 text: root.addons-note;
                 color: Theme.ivory;
                 font-size: 17px;
@@ -2298,7 +2321,7 @@ export component AppWindow inherits Window {
                 }
             }
             for a in root.addon-rows: Rectangle {
-                height: 72px;
+                height: 60px;
                 border-radius: Theme.panel-radius;
                 background: Theme.panel;
                 border-width: 1px;
@@ -2308,98 +2331,6 @@ export component AppWindow inherits Window {
                     alignment: center;
                     Text { text: a.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; overflow: elide; }
                     Text { text: a.detail; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; overflow: elide; }
-                }
-            }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 16px;
-                GhostButton {
-                    width: 240px;
-                    text: Str.refresh;
-                    clicked => { root.refresh(); }
-                }
-                GhostButton {
-                    width: 240px;
-                    text: Str.logout;
-                    clicked => { root.logout(); }
-                }
-            }
-            Text {
-                text: root.account-line;
-                color: Theme.ivory-dim;
-                font-size: 17px;
-                horizontal-alignment: right;
-            }
-            Rectangle {
-                height: 256px;
-                border-radius: Theme.panel-radius;
-                background: Theme.panel;
-                border-width: 1px;
-                border-color: Theme.line;
-                VerticalLayout {
-                    padding: 20px;
-                    spacing: 10px;
-                    Text {
-                        text: Str.seasons;
-                        height: 28px;
-                        color: Theme.ivory;
-                        font-family: Theme.display-font;
-                        font-size: 23px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
-                    }
-                    Text {
-                        text: Str.seasons-sub;
-                        height: 22px;
-                        color: Theme.ivory-dim;
-                        font-size: 15px;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                    HorizontalLayout {
-                        spacing: 14px;
-                        alignment: stretch;
-                        SeasonChip {
-                            label: Str.season-manual;
-                            selected: root.season-mode == 2;
-                            clicked => { root.set-season-mode(2); }
-                        }
-                        SeasonChip {
-                            label: Str.season-off;
-                            selected: root.season-mode == 1;
-                            clicked => { root.set-season-mode(1); }
-                        }
-                        SeasonChip {
-                            label: Str.season-auto;
-                            selected: root.season-mode == 0;
-                            clicked => { root.set-season-mode(0); }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        alignment: stretch;
-                        for sc in [
-                            { idx: 6, label: "يوم التأسيس" },
-                            { idx: 5, label: "اليوم الوطني" },
-                            { idx: 4, label: "الخريف" },
-                            { idx: 3, label: "الصيف" },
-                            { idx: 2, label: "الربيع" },
-                            { idx: 1, label: "الشتاء" },
-                        ]: SeasonChip {
-                            label: sc.label;
-                            selected: root.season-mode == 2 && root.season-manual == sc.idx;
-                            clicked => { root.set-season-manual(sc.idx); }
-                        }
-                    }
-                    Text {
-                        text: root.season-note;
-                        height: 22px;
-                        color: Theme.gold-soft;
-                        font-size: 15px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
                 }
             }
             Rectangle {
@@ -2780,9 +2711,9 @@ export component AppWindow inherits Window {
     // toast
     if root.toast != "": Rectangle {
         x: root.content-x + (root.content-w - self.width) / 2;
-        y: root.content-y + root.content-h - 92px;
-        width: min(parent.width - 240px, 760px);
-        height: 60px;
+        y: root.content-y + root.content-h - 168px;
+        width: min(root.content-w - 96px, 760px);
+        height: 64px;
         border-radius: Theme.btn-radius;
         background: Theme.surface-2.with-alpha(0.93);
         border-width: 1px;
@@ -2793,6 +2724,7 @@ export component AppWindow inherits Window {
             font-size: 17px;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
             overflow: elide;
         }
     }
