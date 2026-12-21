@@ -5,7 +5,7 @@ import { Str } from "strings.slint";
 import { EyeMark, GoldButton, GhostButton, Chip, Card, Row, CardView, SkeletonCard, SectionTitle, IdentityMark } from "components.slint";
 
 export struct Episode { id: string, label: string, meta: string }
-export struct SourceRow { label: string, detail: string }
+export struct SourceRow { label: string, detail: string, dim: bool }
 export struct Channel { name: string, now: string, logo: image }
 export struct MatchRow { title: string, detail: string, meta: string, channel: string, live: bool, has-channel: bool }
 export struct UpcomingRow { id: string, typ: string, name: string, detail: string, when: string, poster: image }
@@ -388,7 +388,7 @@ export component AppWindow inherits Window {
 
     // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
     //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys, 11 upcoming,
-    //       12 person/company, 13 youtube (inside settings)
+    //       12 person/company, 13 youtube (inside settings), 14 sources
     in-out property <int> page: 0;
     in property <bool> busy: false;
     in property <string> status: "";
@@ -471,6 +471,7 @@ export component AppWindow inherits Window {
     in property <string> sources-note: "";
     in property <[SourceRow]> source-addons;
     in-out property <int> source-filter: 0;
+    in-out property <bool> sources-page-enabled: true;
 
     in property <[Channel]> channels;
     in property <[MatchRow]> matches;
@@ -520,6 +521,8 @@ export component AppWindow inherits Window {
     callback play-source(int);
     callback retry-sources();
     callback set-source-filter(int);
+    callback set-source-addon(string);
+    callback set-sources-page-enabled(bool);
     callback open-episode(string);
     callback play-channel(int);
     callback play-match(int);
@@ -1417,90 +1420,6 @@ export component AppWindow inherits Window {
                     }
                     TouchArea { clicked => { root.open-episode(ep.id); } }
                 }
-                SectionTitle { text: Str.sources; }
-                HorizontalLayout {
-                    spacing: 12px;
-                    GhostButton {
-                        width: 190px;
-                        height: 52px;
-                        text: "إعادة القراءة";
-                        clicked => { root.retry-sources(); }
-                    }
-                    for f[i] in ["الكل", "4K", "1080p", "ترجمة عربية", "فوري"]: Rectangle {
-                        horizontal-stretch: 1;
-                        height: 52px;
-                        border-radius: Theme.btn-radius;
-                        background: root.source-filter == i
-                            ? Theme.gold.with-alpha(0.3) : Theme.panel;
-                        border-width: 1px;
-                        border-color: root.source-filter == i ? Theme.gold : Theme.line;
-                        Text {
-                            text: f;
-                            color: Theme.ivory;
-                            font-size: 16px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.set-source-filter(i); } }
-                    }
-                }
-                if root.sources-note != "": Text {
-                    text: root.sources-note;
-                    color: Theme.ivory;
-                    font-size: 17px;
-                    font-weight: 700;
-                    horizontal-alignment: right;
-                    wrap: word-wrap;
-                }
-                for a in root.source-addons: HorizontalLayout {
-                    spacing: 14px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: a.detail;
-                        color: Theme.ivory-dim;
-                        font-size: 15px;
-                        horizontal-alignment: left;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: a.label;
-                        color: Theme.ivory;
-                        font-size: 15px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                }
-                for src[i] in root.sources: Rectangle {
-                    height: 60px;
-                    border-radius: Theme.panel-radius;
-                    background: i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
-                    border-width: 1px;
-                    border-color: i == 0 ? Theme.gold : Theme.line;
-                    VerticalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: src.label;
-                            color: Theme.ivory;
-                            font-size: 18px;
-                            font-weight: 700;
-                            horizontal-alignment: right;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: src.detail;
-                            color: Theme.ivory-dim;
-                            font-size: 15px;
-                            horizontal-alignment: right;
-                            overflow: elide;
-                        }
-                    }
-                    TouchArea { clicked => { root.play-source(i); } }
-                }
                 if root.t-facts.length > 0: SectionTitle { text: "عن العمل"; }
                 for fact in root.t-facts: Rectangle {
                     height: Theme.identity == 4 ? 66px
@@ -2366,6 +2285,38 @@ export component AppWindow inherits Window {
                 }
             }
             Rectangle {
+                height: 92px;
+                border-radius: Theme.panel-radius;
+                background: Theme.panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 20px;
+                    alignment: space-between;
+                    Switch {
+                        checked <=> root.sources-page-enabled;
+                        toggled => { root.set-sources-page-enabled(self.checked); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "صفحة المصادر";
+                            color: Theme.ivory;
+                            font-size: 21px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: "عند التشغيل يفتح زر التشغيل صفحة المصادر لتُسحب من السيرفر والإضافات، وعند الإيقاف يُشغَّل أول مصدر جيد مباشرة وتُفتح الصفحة إن لم يوجد مصدر";
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            Rectangle {
                 height: 128px;
                 border-radius: Theme.panel-radius;
                 background: Theme.panel;
@@ -2704,6 +2655,133 @@ export component AppWindow inherits Window {
                     }
                     TouchArea { clicked => { root.yt-play(i); } }
                 }
+            }
+        }
+    }
+
+
+    // ================= SOURCES (dedicated page, owner order) =================
+    // Pressing play on the title page lands here; only entering
+    // this page pulls addons from the Nuvio server and asks every
+    // stream addon, each announced by name with its state.
+    if page == 14: ScrollView {
+        content-width: self.width;
+        horizontal-scrollbar-policy: always-off;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
+        VerticalLayout {
+            padding: Theme.page-pad;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: space-between;
+                GhostButton { width: 160px; height: 52px; text: Str.back; clicked => { root.back(); } }
+                SectionTitle { text: Str.sources; }
+            }
+            Text {
+                text: root.t-name;
+                color: Theme.ivory;
+                font-family: Theme.display-font;
+                font-size: 40px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                GhostButton {
+                    width: 190px;
+                    height: 52px;
+                    text: "إعادة القراءة";
+                    clicked => { root.retry-sources(); }
+                }
+                for f[i] in ["الكل", "4K", "1080p", "ترجمة عربية", "فوري"]: Rectangle {
+                    horizontal-stretch: 1;
+                    height: 52px;
+                    border-radius: Theme.btn-radius;
+                    background: root.source-filter == i
+                        ? Theme.gold.with-alpha(0.3) : Theme.panel;
+                    border-width: 1px;
+                    border-color: root.source-filter == i ? Theme.gold : Theme.line;
+                    Text {
+                        text: f;
+                        color: Theme.ivory;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.set-source-filter(i); } }
+                }
+            }
+            if root.sources-note != "": Text {
+                text: root.sources-note;
+                color: Theme.ivory;
+                font-size: 17px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            for a in root.source-addons: Rectangle {
+                height: 34px;
+                border-radius: Theme.btn-radius;
+                background: Theme.panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    Text {
+                        horizontal-stretch: 1;
+                    text: a.detail;
+                    color: Theme.ivory-dim;
+                    font-size: 15px;
+                    horizontal-alignment: left;
+                    overflow: elide;
+                }
+                    Text {
+                        text: a.label;
+                        color: Theme.ivory;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.set-source-addon(a.label); } }
+            }
+            for src[i] in root.sources: Rectangle {
+                height: 60px;
+                border-radius: Theme.panel-radius;
+                background: src.dim ? Theme.panel.with-alpha(0.45)
+                    : i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
+                border-width: 1px;
+                border-color: src.dim ? Theme.line : i == 0 ? Theme.gold : Theme.line;
+                opacity: src.dim ? 0.55 : 1;
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: src.label;
+                        color: Theme.ivory;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: src.detail;
+                        color: Theme.ivory-dim;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.play-source(i); } }
             }
         }
     }

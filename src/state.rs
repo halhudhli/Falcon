@@ -23,6 +23,9 @@ pub struct State {
     /// Explicit account state reason (never silent «دون حساب»).
     pub account_note: String,
     pub profile_id: i64,
+    /// Profile whose addon rows live on the Nuvio server
+    /// (1 when the active profile uses_primary_addons).
+    pub addons_profile_id: i64,
     pub rows: Vec<RowData>,
     pub titles: HashMap<String, Title>,
     pub current: Option<Title>,
@@ -31,6 +34,10 @@ pub struct State {
     pub sources: Vec<Source>,
     pub visible_sources: Vec<usize>,
     pub source_filter: i32,
+    pub source_addon_filter: String,
+    /// «صفحة المصادر» setting: on = play opens the sources page;
+    /// off = first good source plays directly, page only if none.
+    pub sources_page_enabled: bool,
     pub sources_note: String,
     pub related: Vec<Title>,
     pub channels: Vec<Channel>,
@@ -107,6 +114,7 @@ impl State {
             addons_note: String::new(),
             account_note: String::new(),
             profile_id: 1,
+            addons_profile_id: 1,
             rows: Vec::new(),
             titles: HashMap::new(),
             current: None,
@@ -115,6 +123,8 @@ impl State {
             sources: Vec::new(),
             visible_sources: Vec::new(),
             source_filter: 0,
+            source_addon_filter: String::new(),
+            sources_page_enabled: true,
             sources_note: String::new(),
             related: Vec::new(),
             channels: Vec::new(),
@@ -194,6 +204,7 @@ impl State {
         // away and that choice then persists under v2.
         doc["animated_bg_v2"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
+        doc["sources_page_enabled"] = json!(self.sources_page_enabled);
         doc["season_mode"] = json!(self.season_mode);
         doc["season_manual"] = json!(self.season_manual);
         doc["alerts_enabled"] = json!(self.alerts_enabled);
@@ -254,6 +265,7 @@ impl State {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
         self.animated_bg = doc["animated_bg_v2"].as_bool().unwrap_or(false);
+        self.sources_page_enabled = doc["sources_page_enabled"].as_bool().unwrap_or(true);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
         self.season_mode = sanitize_season_mode(doc["season_mode"].as_i64().unwrap_or(0));
         self.season_manual = sanitize_season(doc["season_manual"].as_i64().unwrap_or(1));

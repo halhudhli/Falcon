@@ -141,6 +141,11 @@ pub struct Source {
     pub quality: String, // 4K | 1080p | 720p | …
     pub arabic: bool,
     pub instant: bool,
+    /// behaviorHints.bingeGroup, passed to the player meta.
+    pub binge_group: String,
+    /// Non-empty = shown greyed with this reason, never played
+    /// (infoHash without debrid, externalUrl, notWebReady).
+    pub unplayable_reason: String,
 }
 
 /// One upcoming episode/release with a real source date (civil days).

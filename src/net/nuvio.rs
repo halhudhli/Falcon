@@ -13,6 +13,77 @@ use super::{agent_status, error_message};
 use serde_json::{json, Value};
 
 const BACKEND: &str = "https://api.nuvio.tv";
+/// Fallback origin (Mawj/Nuvio SupabaseEndpointConfig): same path
+/// retried here only on origin failure — 502/503/504/520-526 or
+/// TLS/timeout/connection errors.
+const FALLBACK_BACKEND: &str = "https://api-two.nuvioapp.space";
+
+fn origin_failure_status(status: u16) -> bool {
+    matches!(status, 502 | 503 | 504) || (520..=526).contains(&status)
+}
+
+fn origin_failure_error(e: &str) -> bool {
+    let t = e.to_lowercase();
+    ["ssl", "tls", "certificate", "handshake", "timeout", "timed out",
+     "connection reset", "failed to connect", "unable to resolve",
+     "network is unreachable", "closed"]
+        .iter()
+        .any(|m| t.contains(m))
+}
+
+/// One Supabase request against the primary backend, retried once
+/// on the fallback origin when the primary itself is failing.
+/// Headers: `apikey` publishable on every request; the publishable
+/// key is not a JWT and is NEVER sent as Authorization Bearer
+/// (that broke login); after login, Authorization carries the
+/// user access token only.
+fn backend_call(
+    method: &str,
+    path: &str,
+    access_token: Option<&str>,
+    body: Option<Value>,
+) -> Result<(u16, Value), String> {
+    let mut last_err = String::new();
+    for (i, base) in [BACKEND, FALLBACK_BACKEND].iter().enumerate() {
+        let url = format!("{base}{path}");
+        let result = if method == "POST" {
+            let mut req = agent_status()
+                .post(&url)
+                .header("apikey", PUBLISHABLE_KEY)
+                .header("Content-Type", "application/json");
+            if let Some(token) = access_token {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            req.send_json(body.clone().unwrap_or_else(|| json!({})))
+        } else {
+            let mut req = agent_status().get(&url).header("apikey", PUBLISHABLE_KEY);
+            if let Some(token) = access_token {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            req.call()
+        };
+        match result {
+            Ok(mut r) => {
+                let status = r.status().as_u16();
+                let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+                if i == 0 && origin_failure_status(status) {
+                    last_err = format!("{status}");
+                    continue;
+                }
+                return Ok((status, v));
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                if i == 0 && origin_failure_error(&msg) {
+                    last_err = msg;
+                    continue;
+                }
+                return Err(msg);
+            }
+        }
+    }
+    Err(format!("تعذّر الوصول إلى خادم Nuvio والاحتياطي: {last_err}"))
+}
 const PUBLISHABLE_KEY: &str = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN";
 
 #[derive(Clone, Debug, Default)]
@@ -66,15 +137,13 @@ impl Session {
 
 pub fn login(email: &str, password: &str) -> Result<Session, String> {
     let email = email.trim().to_lowercase();
-    let mut r = agent_status()
-        .post(format!("{BACKEND}/auth/v1/token?grant_type=password"))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {PUBLISHABLE_KEY}"))
-        .header("Content-Type", "application/json")
-        .send_json(json!({ "email": email, "password": password }))
-        .map_err(|e| format!("تعذّر تسجيل الدخول: {e}"))?;
-    let status = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let (status, v) = backend_call(
+        "POST",
+        "/auth/v1/token?grant_type=password",
+        None,
+        Some(json!({ "email": email, "password": password })),
+    )
+    .map_err(|e| format!("تعذّر تسجيل الدخول: {e}"))?;
     let mut sess = parse_session(&v, &email, None).ok_or_else(|| {
         format!(
             "تعذّر تسجيل الدخول ({status}): {}",
@@ -91,14 +160,8 @@ pub fn login(email: &str, password: &str) -> Result<Session, String> {
 /// GET /auth/v1/user with the access token (supabase-kt
 /// retrieveUserForCurrentSession). Fills user_id/email.
 pub fn validate_user(s: &mut Session) -> Result<(), String> {
-    let mut r = agent_status()
-        .get(format!("{BACKEND}/auth/v1/user"))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {}", s.access_token))
-        .call()
+    let (status, v) = backend_call("GET", "/auth/v1/user", Some(&s.access_token), None)
         .map_err(|e| format!("تعذّر التحقق من جلسة Nuvio: {e}"))?;
-    let status = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
     if !(200..300).contains(&status) {
         return Err(format!(
             "{status}: {}",
@@ -113,15 +176,12 @@ pub fn validate_user(s: &mut Session) -> Result<(), String> {
 /// Refresh once; refresh tokens rotate, so callers must persist the new
 /// pair immediately and never refresh concurrently.
 pub fn refresh(s: &Session) -> Result<Session, String> {
-    let mut r = agent_status()
-        .post(format!("{BACKEND}/auth/v1/token?grant_type=refresh_token"))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {PUBLISHABLE_KEY}"))
-        .header("Content-Type", "application/json")
-        .send_json(json!({ "refresh_token": s.refresh_token }))
-        .map_err(|e| e.to_string())?;
-    let status = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let (status, v) = backend_call(
+        "POST",
+        "/auth/v1/token?grant_type=refresh_token",
+        None,
+        Some(json!({ "refresh_token": s.refresh_token })),
+    )?;
     parse_session(&v, &s.email, Some(s)).ok_or_else(|| {
         format!("{status}: {}", error_message(&v, "انتهت الجلسة"))
     })
@@ -236,16 +296,12 @@ pub fn pick_profile(rows: &[AccountAddon], profiles: &[(i64, String, bool)]) -> 
 /// filtered eq profile_id, ordered by sort_order ascending.
 /// Status-prefixed error so callers refresh on 401/403.
 pub fn account_addons_profile(s: &Session, profile_id: i64) -> Result<Vec<AccountAddon>, String> {
-    let mut r = agent_status()
-        .get(format!(
-            "{BACKEND}/rest/v1/addons?select=url,name,enabled,profile_id,sort_order&profile_id=eq.{profile_id}&order=sort_order.asc"
-        ))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {}", s.access_token))
-        .call()
-        .map_err(|e| e.to_string())?;
-    let status = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let (status, v) = backend_call(
+        "GET",
+        &format!("/rest/v1/addons?profile_id=eq.{profile_id}&select=url,name,enabled,sort_order&order=sort_order.asc"),
+        Some(&s.access_token),
+        None,
+    )?;
     if !(200..300).contains(&status) {
         return Err(format!(
             "{status}: {}",
@@ -304,15 +360,12 @@ pub fn watch_progress_result(s: &Session, profile_id: i64) -> Result<Vec<Progres
 }
 
 fn rpc(s: &Session, name: &str, body: Value) -> Result<Value, String> {
-    let mut r = agent_status()
-        .post(format!("{BACKEND}/rest/v1/rpc/{name}"))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {}", s.access_token))
-        .header("Content-Type", "application/json")
-        .send_json(body)
-        .map_err(|e| e.to_string())?;
-    let status = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    let (status, v) = backend_call(
+        "POST",
+        &format!("/rest/v1/rpc/{name}"),
+        Some(&s.access_token),
+        Some(body),
+    )?;
     if (200..300).contains(&status) {
         Ok(v)
     } else {
@@ -438,6 +491,17 @@ mod tests {
         let lib = parse_library(&json!([{"content_id":"tt2","title":"فيلم","poster_url":"https://p/y.jpg"}]));
         assert_eq!(lib[0].2, "فيلم");
         assert_eq!(lib[0].3, "https://p/y.jpg");
+    }
+
+    #[test]
+    fn origin_failure_classification() {
+        assert!(origin_failure_status(502));
+        assert!(origin_failure_status(520));
+        assert!(origin_failure_status(526));
+        assert!(!origin_failure_status(401));
+        assert!(!origin_failure_status(404));
+        assert!(origin_failure_error("tls handshake failed"));
+        assert!(!origin_failure_error("invalid credentials"));
     }
 
     #[test]

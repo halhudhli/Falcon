@@ -30,6 +30,13 @@ pub struct Addon {
 }
 
 impl Addon {
+    /// Declares a `stream` resource at all. Every such addon is
+    /// asked for sources; type/id-prefix hints never gate it out
+    /// (the old prefix gate read as 8 addons out of more).
+    pub fn has_stream(&self) -> bool {
+        self.resources.iter().any(|(r, _, _)| r == "stream")
+    }
+
     pub fn serves(&self, resource: &str, typ: &str, id: &str) -> bool {
         for (name, types, prefixes) in &self.resources {
             if name != resource {
@@ -532,14 +539,6 @@ pub fn streams(
     let mut unplayable = 0usize;
     if let Some(list) = v["streams"].as_array() {
         for st in list {
-            let Some(stream_url) = st["url"].as_str().filter(|u| u.starts_with("http")) else {
-                if st["infoHash"].as_str().is_some_and(|h| !h.is_empty())
-                    || st["externalUrl"].as_str().is_some()
-                {
-                    unplayable += 1;
-                }
-                continue;
-            };
             let name = st["name"].as_str().unwrap_or("");
             let desc = st["title"].as_str().or_else(|| st["description"].as_str()).unwrap_or("");
             let hints = &st["behaviorHints"];
@@ -557,6 +556,7 @@ pub fn streams(
                 }
             }
             let text = format!("{name} {desc} {filename}");
+            let lower = text.to_lowercase();
             let label = if !name.is_empty() {
                 name.lines().next().unwrap_or(name).to_string()
             } else if !filename.is_empty() {
@@ -564,16 +564,6 @@ pub fn streams(
             } else {
                 addon.name.clone()
             };
-            let mut detail_parts: Vec<String> = Vec::new();
-            detail_parts.push(addon.name.clone());
-            let size = fmt_size(bytes);
-            if !size.is_empty() {
-                detail_parts.push(size);
-            }
-            if text.contains('⚡') {
-                detail_parts.push("ديبريد ⚡".to_string());
-            }
-            let lower = text.to_lowercase();
             let quality = if lower.contains("2160") || lower.contains("4k") {
                 "4K"
             } else if lower.contains("1080") {
@@ -586,21 +576,78 @@ pub fn streams(
                 ""
             }
             .to_string();
+            // Badges: quality / HDR / codec / audio / size / debrid.
+            let mut badges: Vec<String> = Vec::new();
             if !quality.is_empty() {
-                detail_parts.insert(1.min(detail_parts.len()), quality.clone());
+                badges.push(quality.clone());
+            }
+            if lower.contains("dolby vision") || lower.contains(" dv ") || lower.contains("hdr") {
+                badges.push("HDR".to_string());
+            }
+            for (needle, badge) in [
+                ("hevc", "HEVC"), ("x265", "HEVC"), ("h.265", "HEVC"),
+                ("av1", "AV1"), ("x264", "H.264"), ("h.264", "H.264"),
+                ("atmos", "Atmos"), ("truehd", "TrueHD"),
+                ("dts", "DTS"), ("aac", "AAC"), ("opus", "Opus"),
+            ] {
+                if lower.contains(needle) && !badges.iter().any(|b| b == badge) {
+                    badges.push(badge.to_string());
+                }
+            }
+            let size = fmt_size(bytes);
+            if !size.is_empty() {
+                badges.push(size);
+            }
+            if text.contains('\u{26a1}') {
+                badges.push("ديبريد \u{26a1}".to_string());
+            }
+            // Playable forms: direct url, ytId. Everything else is
+            // shown greyed with its reason, never silently dropped
+            // and never offered as playable.
+            let direct = st["url"].as_str().filter(|u| u.starts_with("http")).map(|u| u.to_string());
+            let yt = st["ytId"].as_str().filter(|u| !u.is_empty())
+                .map(|id| format!("https://www.youtube.com/watch?v={id}"));
+            let not_web_ready = hints["notWebReady"].as_bool() == Some(true);
+            let (stream_url, unplayable_reason) = match (direct, yt) {
+                (Some(u), _) if !not_web_ready => (u, String::new()),
+                (_, Some(u)) if !not_web_ready => (u, String::new()),
+                _ => {
+                    unplayable += 1;
+                    let reason = if not_web_ready {
+                        "غير جاهز للتشغيل المباشر (notWebReady)"
+                    } else if st["infoHash"].as_str().is_some_and(|h| !h.is_empty()) {
+                        "تورنت بلا ديبريد — لا محرك P2P داخل Falcon"
+                    } else if st["externalUrl"].as_str().is_some() {
+                        "رابط خارجي لا يُشغَّل داخل Falcon"
+                    } else {
+                        "لا رابط تشغيل في رد الإضافة"
+                    };
+                    (String::new(), reason.to_string())
+                }
+            };
+            let mut detail_parts = vec![addon.name.clone()];
+            detail_parts.extend(badges);
+            if !unplayable_reason.is_empty() {
+                detail_parts.push(unplayable_reason.clone());
             }
             out.push(Source {
-                url: stream_url.to_string(),
+                url: stream_url,
                 label,
                 detail: detail_parts.join(" · "),
                 addon: addon.name.clone(),
                 headers,
-                score: score_source(&text, bytes),
+                score: if unplayable_reason.is_empty() {
+                    score_source(&text, bytes)
+                } else {
+                    -10_000
+                },
                 arabic: lower.contains("arabic") || text.contains("عربي"),
-                instant: text.contains('⚡')
+                instant: text.contains('\u{26a1}')
                     || lower.contains("cached")
                     || lower.contains("instant"),
                 quality,
+                binge_group: hints["bingeGroup"].as_str().unwrap_or("").to_string(),
+                unplayable_reason,
             });
         }
     }
@@ -615,11 +662,18 @@ pub fn stream_candidates(typ: &str, video_id: &str, imdb_id: &str) -> Vec<(Strin
     let mut ids = vec![video_id.to_string()];
     if !imdb_id.is_empty() {
         // episode suffix :season:episode rides onto the imdb id
-        let suffix = video_id
-            .split_once(':')
-            .filter(|(head, _)| head.starts_with("tt"))
-            .map(|(_, rest)| format!(":{rest}"))
-            .unwrap_or_default();
+        // Trailing :season:episode rides onto the imdb id, from
+        // tt123:1:2 and tmdb:456:1:2 alike.
+        let parts: Vec<&str> = video_id.split(':').collect();
+        let suffix = if (parts.len() >= 4 || parts[0].starts_with("tt"))
+            && parts.len() >= 3
+            && parts[parts.len() - 1].chars().all(|c| c.is_ascii_digit())
+            && parts[parts.len() - 2].chars().all(|c| c.is_ascii_digit())
+        {
+            format!(":{}:{}", parts[parts.len() - 2], parts[parts.len() - 1])
+        } else {
+            String::new()
+        };
         let cand = format!("{imdb_id}{suffix}");
         if !ids.contains(&cand) {
             ids.push(cand);
@@ -695,12 +749,28 @@ mod tests {
         assert!(c.contains(&("anime".into(), "kitsu:123:1".into())));
         let e = stream_candidates("series", "tt111:2:3", "tt111");
         assert_eq!(e, vec![("series".into(), "tt111:2:3".into())]);
+        let m = stream_candidates("series", "tmdb:456:2:3", "tt111");
+        assert!(m.contains(&("series".into(), "tt111:2:3".into())));
     }
 
     #[test]
     fn manifest_url_keeps_config_query() {
         assert_eq!(manifest_url("https://a/cfg?k=1"), "https://a/cfg/manifest.json?k=1");
         assert_eq!(manifest_url("https://a/manifest.json?k=1"), "https://a/manifest.json?k=1");
+    }
+
+    #[test]
+    fn has_stream_ignores_prefix_hints() {
+        let a = Addon {
+            resources: vec![("stream".into(), vec!["series".into()], vec!["kitsu:".into()])],
+            ..Default::default()
+        };
+        assert!(a.has_stream());
+        let b = Addon {
+            resources: vec![("catalog".into(), vec![], vec![]), ("meta".into(), vec![], vec![])],
+            ..Default::default()
+        };
+        assert!(!b.has_stream());
     }
 
     #[test]
