@@ -1,8 +1,13 @@
-//! Nuvio account: login, addon list, watch progress, session refresh.
-//! Read-only first; write-back is a later phase behind a switch.
-//! The publishable key is the public client key of the official server
-//! (same one every Nuvio client ships); user tokens never leave the
-//! device except to api.nuvio.tv and are stored Keystore-encrypted.
+//! Nuvio account, rebuilt on the official NuvioMobile client
+//! (github.com/NuvioMedia/NuvioMobile, GPL-3.0): Supabase Auth
+//! password grant, session validation via GET /auth/v1/user,
+//! profiles via sync_pull_profiles, addons via PostgREST
+//! `addons?profile_id=eq.<active>` ordered by sort_order, watch
+//! progress via sync_pull_watch_progress(p_profile_id), library
+//! via sync_pull_library(p_profile_id,p_limit,p_offset).
+//! The publishable key is the public client key of the official
+//! server; user tokens never leave the device except to
+//! api.nuvio.tv and are stored Keystore-encrypted.
 
 use super::{agent_status, error_message};
 use serde_json::{json, Value};
@@ -16,9 +21,51 @@ pub struct Session {
     pub refresh_token: String,
     pub user_id: String,
     pub email: String,
+    pub expires_at: i64,
+    pub profile_id: i64,
+    pub profile_name: String,
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Parse a Supabase Auth token response (password or refresh grant),
+/// the same shape supabase-kt decodes in NuvioMobile.
+pub fn parse_session(v: &Value, email: &str, prev: Option<&Session>) -> Option<Session> {
+    let access = v["access_token"].as_str()?.to_string();
+    if access.is_empty() { return None; }
+    let expires_at = v["expires_at"].as_i64()
+        .or_else(|| v["expires_in"].as_i64().map(|n| now_secs() + n))
+        .unwrap_or(0);
+    Some(Session {
+        access_token: access,
+        refresh_token: v["refresh_token"].as_str()
+            .map(|t| t.to_string())
+            .or_else(|| prev.map(|p| p.refresh_token.clone()))
+            .unwrap_or_default(),
+        user_id: v["user"]["id"].as_str()
+            .map(|t| t.to_string())
+            .or_else(|| prev.map(|p| p.user_id.clone()))
+            .unwrap_or_default(),
+        email: v["user"]["email"].as_str().unwrap_or(email).to_string(),
+        expires_at,
+        profile_id: prev.map(|p| p.profile_id).unwrap_or(0),
+        profile_name: prev.map(|p| p.profile_name.clone()).unwrap_or_default(),
+    })
+}
+
+impl Session {
+    pub fn expiring_soon(&self) -> bool {
+        self.expires_at > 0 && self.expires_at - now_secs() < 120
+    }
 }
 
 pub fn login(email: &str, password: &str) -> Result<Session, String> {
+    let email = email.trim().to_lowercase();
     let mut r = agent_status()
         .post(format!("{BACKEND}/auth/v1/token?grant_type=password"))
         .header("apikey", PUBLISHABLE_KEY)
@@ -28,18 +75,39 @@ pub fn login(email: &str, password: &str) -> Result<Session, String> {
         .map_err(|e| format!("تعذّر تسجيل الدخول: {e}"))?;
     let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    let access = v["access_token"].as_str().ok_or_else(|| {
+    let mut sess = parse_session(&v, &email, None).ok_or_else(|| {
         format!(
             "تعذّر تسجيل الدخول ({status}): {}",
             error_message(&v, "بيانات الدخول غير صحيحة")
         )
     })?;
-    Ok(Session {
-        access_token: access.to_string(),
-        refresh_token: v["refresh_token"].as_str().unwrap_or("").to_string(),
-        user_id: v["user"]["id"].as_str().unwrap_or("").to_string(),
-        email: email.to_string(),
-    })
+    // NuvioMobile validates the restored/new session against
+    // GET /auth/v1/user before trusting it; do the same so a
+    // login is never declared on a dead token.
+    validate_user(&mut sess)?;
+    Ok(sess)
+}
+
+/// GET /auth/v1/user with the access token (supabase-kt
+/// retrieveUserForCurrentSession). Fills user_id/email.
+pub fn validate_user(s: &mut Session) -> Result<(), String> {
+    let mut r = agent_status()
+        .get(format!("{BACKEND}/auth/v1/user"))
+        .header("apikey", PUBLISHABLE_KEY)
+        .header("Authorization", format!("Bearer {}", s.access_token))
+        .call()
+        .map_err(|e| format!("تعذّر التحقق من جلسة Nuvio: {e}"))?;
+    let status = r.status().as_u16();
+    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "{status}: {}",
+            error_message(&v, "جلسة Nuvio غير صالحة — يُسجَّل الدخول من جديد")
+        ));
+    }
+    if let Some(id) = v["id"].as_str() { s.user_id = id.to_string(); }
+    if let Some(em) = v["email"].as_str() { s.email = em.to_string(); }
+    Ok(())
 }
 
 /// Refresh once; refresh tokens rotate, so callers must persist the new
@@ -54,17 +122,8 @@ pub fn refresh(s: &Session) -> Result<Session, String> {
         .map_err(|e| e.to_string())?;
     let status = r.status().as_u16();
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    let access = v["access_token"].as_str().ok_or_else(|| {
+    parse_session(&v, &s.email, Some(s)).ok_or_else(|| {
         format!("{status}: {}", error_message(&v, "انتهت الجلسة"))
-    })?;
-    Ok(Session {
-        access_token: access.to_string(),
-        refresh_token: v["refresh_token"]
-            .as_str()
-            .unwrap_or(&s.refresh_token)
-            .to_string(),
-        user_id: s.user_id.clone(),
-        email: s.email.clone(),
     })
 }
 
@@ -84,7 +143,11 @@ pub struct AccountAddon {
 /// profile sits in another slot — that was the "addons not read
 /// from the account" bug. Always ask the account first.
 pub fn profiles_full(s: &Session) -> Vec<(i64, String, bool)> {
-    let Ok(v) = rpc(s, "sync_pull_profiles", json!({})) else { return Vec::new() };
+    profiles_result(s).unwrap_or_default()
+}
+
+pub fn profiles_result(s: &Session) -> Result<Vec<(i64, String, bool)>, String> {
+    let v = rpc(s, "sync_pull_profiles", json!({}))?;
     let rows = v.as_array().cloned().unwrap_or_default();
     rows.iter()
         .filter_map(|r| {
@@ -94,7 +157,8 @@ pub fn profiles_full(s: &Session) -> Vec<(i64, String, bool)> {
                 r["uses_primary_addons"].as_bool().unwrap_or(false),
             ))
         })
-        .collect()
+        .collect();
+    Ok(rows)
 }
 
 pub fn parse_addon_rows(v: &Value) -> Vec<AccountAddon> {
@@ -109,6 +173,13 @@ pub fn parse_addon_rows(v: &Value) -> Vec<AccountAddon> {
             if !url.starts_with("http") {
                 continue;
             }
+            // NuvioMobile ensureManifestSuffix: stored rows may
+            // omit /manifest.json; the manifest fetch needs it.
+            let url = if url.ends_with("/manifest.json") {
+                url
+            } else {
+                format!("{}/manifest.json", url.trim_end_matches('/'))
+            };
             out.push(AccountAddon {
                 profile_id: row["profile_id"].as_i64().unwrap_or(1),
                 url,
@@ -145,12 +216,14 @@ pub fn pick_profile(rows: &[AccountAddon], profiles: &[(i64, String, bool)]) -> 
     }
 }
 
-/// Every addon row on the account, all profiles, account order.
+/// Addon rows for one profile, exactly as NuvioMobile
+/// AddonRepository.pullFromServer: PostgREST select on `addons`
+/// filtered eq profile_id, ordered by sort_order ascending.
 /// Status-prefixed error so callers refresh on 401/403.
-pub fn account_addons(s: &Session) -> Result<Vec<AccountAddon>, String> {
+pub fn account_addons_profile(s: &Session, profile_id: i64) -> Result<Vec<AccountAddon>, String> {
     let mut r = agent_status()
         .get(format!(
-            "{BACKEND}/rest/v1/addons?select=url,name,enabled,profile_id,sort_order&order=profile_id.asc,sort_order.asc"
+            "{BACKEND}/rest/v1/addons?select=url,name,enabled,profile_id,sort_order&profile_id=eq.{profile_id}&order=sort_order.asc"
         ))
         .header("apikey", PUBLISHABLE_KEY)
         .header("Authorization", format!("Bearer {}", s.access_token))
@@ -169,13 +242,13 @@ pub fn account_addons(s: &Session) -> Result<Vec<AccountAddon>, String> {
 
 /// Watch progress rows: (content_id, content_type, video_id, fraction,
 /// position_secs, duration_secs). Defensive about field names.
-pub fn watch_progress(s: &Session) -> Vec<(String, String, String, f32, f64, f64)> {
+pub fn watch_progress(s: &Session, profile_id: i64) -> Vec<(String, String, String, f32, f64, f64)> {
     let Ok(mut r) = agent_status()
         .post(format!("{BACKEND}/rest/v1/rpc/sync_pull_watch_progress"))
         .header("apikey", PUBLISHABLE_KEY)
         .header("Authorization", format!("Bearer {}", s.access_token))
         .header("Content-Type", "application/json")
-        .send_json(json!({}))
+        .send_json(json!({"p_profile_id": profile_id, "p_limit": 200}))
     else {
         return Vec::new();
     };
@@ -218,8 +291,8 @@ fn rpc(s: &Session, name: &str, body: Value) -> Result<Value, String> {
 }
 
 /// Library items: (content_id, content_type, name, poster, background).
-pub fn library_pull(s: &Session) -> Vec<(String, String, String, String, String)> {
-    let Ok(v) = rpc(s, "sync_pull_library", json!({"p_profile_id": 1, "p_limit": 500, "p_offset": 0})) else {
+pub fn library_pull(s: &Session, profile_id: i64) -> Vec<(String, String, String, String, String)> {
+    let Ok(v) = rpc(s, "sync_pull_library", json!({"p_profile_id": profile_id, "p_limit": 500, "p_offset": 0})) else {
         return Vec::new();
     };
     let rows = v.as_array().cloned().unwrap_or_default();
@@ -305,6 +378,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_supabase_session_shape() {
+        let v = json!({"access_token":"a","refresh_token":"r","expires_in":3600,
+            "user":{"id":"u1","email":"z@example.com"}});
+        let s = parse_session(&v, "z@example.com", None).unwrap();
+        assert_eq!(s.user_id, "u1");
+        assert!(s.expires_at > now_secs());
+        assert!(parse_session(&json!({"msg":"Invalid login credentials"}), "z", None).is_none());
+    }
+
+    #[test]
     fn parses_rows_defensively() {
         let v = json!([
             {"url": "https://a/manifest.json", "name": "A", "enabled": true, "profile_id": 3, "sort_order": 1},
@@ -315,5 +398,6 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].profile_id, 3);
         assert!(rows[1].enabled);
+        assert!(rows[1].url.ends_with("/manifest.json"));
     }
 }

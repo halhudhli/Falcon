@@ -206,13 +206,24 @@ impl State {
                 "refresh_token": s.refresh_token,
                 "user_id": s.user_id,
                 "email": s.email,
+                "expires_at": s.expires_at,
+                "profile_id": s.profile_id,
+                "profile_name": s.profile_name,
             })
             .to_string();
             match bridge::secure_encrypt(&plain) {
-                Some(blob) => doc["session_enc"] = json!(blob),
+                Some(blob) => {
+                    // Roundtrip proof: a blob that does not decrypt
+                    // back to the same session is a failed save,
+                    // announced, never silent «دون حساب» later.
+                    if bridge::secure_decrypt(&blob).as_deref() != Some(plain.as_str()) {
+                        crate::log_stage("session persist FAILED: roundtrip mismatch");
+                        return false;
+                    }
+                    doc["session_enc"] = json!(blob)
+                }
                 None => {
                     crate::log_stage("session persist FAILED: secure_encrypt unavailable");
-                    store::settings_write(&doc);
                     return false;
                 }
             }
@@ -225,7 +236,17 @@ impl State {
                 doc["keys_enc"] = json!(blob);
             }
         }
-        store::settings_write(&doc);
+        if !store::settings_write(&doc) {
+            crate::log_stage("session persist FAILED: settings write");
+            return false;
+        }
+        // Verify the blob actually landed on disk.
+        if self.session.is_some()
+            && store::settings_read()["session_enc"].as_str().unwrap_or("").is_empty()
+        {
+            crate::log_stage("session persist FAILED: blob missing after write");
+            return false;
+        }
         true
     }
 
@@ -254,6 +275,9 @@ impl State {
                             refresh_token: v["refresh_token"].as_str().unwrap_or("").to_string(),
                             user_id: v["user_id"].as_str().unwrap_or("").to_string(),
                             email: v["email"].as_str().unwrap_or("").to_string(),
+                            expires_at: v["expires_at"].as_i64().unwrap_or(0),
+                            profile_id: v["profile_id"].as_i64().unwrap_or(0),
+                            profile_name: v["profile_name"].as_str().unwrap_or("").to_string(),
                         };
                         if sess.access_token.is_empty() && sess.refresh_token.is_empty() {
                             self.account_note = "جلسة محفوظة فارغة — يُسجَّل الدخول من جديد".into();

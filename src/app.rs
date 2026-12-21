@@ -409,29 +409,78 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
         let mut cont_titles: Vec<Title> = Vec::new();
         let mut note = String::new();
         if let Some(mut sess) = session {
-            match nuvio::account_addons(&sess) {
-                Ok(all_rows) => {
-                    let profiles = nuvio::profiles_full(&sess);
-                    let pid = nuvio::pick_profile(&all_rows, &profiles);
-                    let pname = profiles.iter().find(|(i, _, _)| *i == pid)
-                        .map(|(_, n, _)| n.clone()).unwrap_or_default();
+            // NuvioMobile order: validate/refresh session, pull
+            // profiles, pull addons for the active profile
+            // (eq profile_id), then catalogs + progress + library
+            // for that same profile. Every part announces itself.
+            if sess.expiring_soon() {
+                if let Ok(ns) = nuvio::refresh(&sess) {
+                    sess = ns;
+                    let mut s = lock(&st2);
+                    s.session = Some(sess.clone());
+                    s.persist();
+                    s.log("nuvio session refreshed before expiry");
+                }
+            }
+            let profiles_res = nuvio::profiles_result(&sess);
+            let profiles = profiles_res.clone().unwrap_or_default();
+            // Active profile: the stored one, else first profile
+            // (Zoro is the sole profile), else 1. A profile with
+            // uses_primary_addons reads profile 1's rows (Nuvio).
+            let mut pid = if sess.profile_id > 0 {
+                sess.profile_id
+            } else {
+                profiles.first().map(|(i, _, _)| *i).unwrap_or(1)
+            };
+            if let Some((_, _, uses_primary)) = profiles.iter().find(|(i, _, _)| *i == pid) {
+                if *uses_primary { pid = 1; }
+            }
+            let mut pname = profiles.iter().find(|(i, _, _)| *i == pid)
+                .map(|(_, n, _)| n.clone()).unwrap_or_default();
+            let addons_res = nuvio::account_addons_profile(&sess, pid).and_then(|rows| {
+                if rows.iter().any(|r| r.enabled) || profiles.len() <= 1 {
+                    Ok((rows, pid, pname.clone()))
+                } else {
+                    // Honest fallback: scan other profiles so the
+                    // owner's addons are never silently zero.
+                    for (i, n, _) in &profiles {
+                        if *i == pid { continue; }
+                        if let Ok(r2) = nuvio::account_addons_profile(&sess, *i) {
+                            if r2.iter().any(|r| r.enabled) {
+                                return Ok((r2, *i, n.clone()));
+                            }
+                        }
+                    }
+                    Ok((rows, pid, pname.clone()))
+                }
+            });
+            match addons_res {
+                Ok((all_rows, used_pid, used_name)) => {
+                    pid = used_pid;
+                    if !used_name.is_empty() { pname = used_name; }
+                    {
+                        let mut s = lock(&st2);
+                        s.profile_id = pid;
+                        if let Some(sess2) = &mut s.session {
+                            sess2.profile_id = pid;
+                            sess2.profile_name = pname.clone();
+                        }
+                        if !profiles.is_empty() {
+                            s.profiles = profiles.iter().map(|(_, n, _)| n.clone()).collect();
+                        }
+                        s.persist();
+                        s.log(format!("nuvio profile {pid} ({pname}), {} profiles", profiles.len()));
+                    }
                     let mut urls: Vec<String> = Vec::new();
                     let mut disabled = 0usize;
-                    for r in all_rows.iter().filter(|r| r.profile_id == pid) {
+                    for r in all_rows.iter() {
                         if !r.enabled { disabled += 1; continue; }
                         if !urls.contains(&r.url) { urls.push(r.url.clone()); }
                     }
                     let account_count = urls.len();
-                    // Last-good cache (encrypted with the keys): a
-                    // transient account failure must not blank the
-                    // addons the owner already had.
                     if account_count > 0 {
                         let mut s = lock(&st2);
                         s.keys.insert("account_addons_cache".to_string(), urls.join("\n"));
-                        s.profile_id = pid;
-                        if !profiles.is_empty() {
-                            s.profiles = profiles.iter().map(|(_, n, _)| n.clone()).collect();
-                        }
                         s.persist();
                     } else {
                         let cached: Vec<String> = lock(&st2).keys.get("account_addons_cache")
@@ -462,7 +511,7 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             ok.len(), failed.len()
                         ));
                         s.addons_note = if account_count == 0 && ok.is_empty() {
-                            format!("الحساب رجع صفر إضافة مفعّلة في كل الملفات — يُتحقق من إضافات ملف {pname} في Nuvio ثم تُعاد القراءة")
+                            format!("الحساب رجع صفر إضافة مفعّلة في ملف {pname} — يُتحقق من إضافات الملف في Nuvio ثم تُعاد القراءة")
                         } else if account_count == 0 {
                             format!("الحساب رجع صفر إضافة — تُعرض آخر قراءة ناجحة ({} إضافة) وتُعاد القراءة بزر التحديث", ok.len())
                         } else {
@@ -494,7 +543,7 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                         }
                     }
                     // continue watching from account progress
-                    let progress = nuvio::watch_progress(&sess);
+                    let progress = nuvio::watch_progress(&sess, pid);
                     {
                         let mut s = lock(&st2);
                         for (id, typ, video, _f, pos, dur) in &progress {
@@ -539,9 +588,16 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             );
                         }
                     }
+                    {
+                        let mut s = lock(&st2);
+                        s.log(format!("account pull: progress {} rows, library {} items, profile {pid}", progress.len(), lib.len()));
+                        if !s.addons_note.is_empty() {
+                            s.addons_note = format!("{} · متابعة مشاهدة {} · مكتبة {}", s.addons_note, progress.len(), lib.len());
+                        }
+                    }
                     let profs = nuvio::profiles(&sess);
                     if !profs.is_empty() { lock(&st2).profiles = profs; }
-                    let lib = nuvio::library_pull(&sess);
+                    let lib = nuvio::library_pull(&sess, pid);
                     if !lib.is_empty() {
                         let items: Vec<Title> = lib.into_iter().map(|(id, typ, name, poster, background)| Title {
                             id, typ, name, poster, background, ..Default::default()
@@ -2873,6 +2929,17 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     };
                     if !saved {
                         set_status(&weak2, "سُجّل الدخول لكن تعذّر حفظ الجلسة مشفرة — تُعاد المحاولة", false);
+                    } else {
+                        set_status(&weak2, "سُجّل الدخول — تُجلب الإضافات ومتابعة المشاهدة والمكتبة من الحساب…", true);
+                    }
+                    {
+                        let line = account_line(&st2);
+                        let weak4 = weak2.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = weak4.upgrade() {
+                                ui.set_account_line(line.into());
+                            }
+                        });
                     }
                     let weak3 = weak2.clone();
                     let _ = slint::invoke_from_event_loop(move || {
@@ -3766,9 +3833,13 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         ui.set_page(9);
         ui.set_diag_text(diag_text(st).into());
         ui.set_exit_text(lock(st).exit_text.clone().into());
-    } else if has_session || has_rows {
+    } else if has_session {
         ui.set_page(1);
     } else {
+        // NuvioMobile gates on AuthState: no session means the
+        // login screen, cached rows never bypass it (that bypass
+        // is why the owner saw «دون حساب» without a login prompt).
+        // Guest entry stays an explicit tap on the login page.
         ui.set_page(0);
     }
     if has_rows {

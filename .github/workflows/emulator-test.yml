@@ -77,6 +77,9 @@ jobs:
       - name: Live addon protocol gate (public addons)
         run: python3 scripts/test-addon-protocol.py
 
+      - name: Live Nuvio auth gate (official backend, no owner account)
+        run: python3 scripts/test-nuvio-auth.py
+
       - name: Build Falcon x86_64 (emulator) and arm64 (tablet)
         env:
           FALCON_SIGNING_KEYSTORE_B64: ${{ secrets.FALCON_SIGNING_KEYSTORE_B64 }}
@@ -126,6 +129,9 @@ jobs:
             adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity
             sleep 12
             adb exec-out screencap -p > shots/01-login.png
+            adb logcat -d > shots/logcat-session.txt
+            grep -q "session restore:" shots/logcat-session.txt || (echo "SESSION RESTORE NOT LOGGED"; exit 1)
+            grep -E "session restore:|nuvio login" shots/logcat-session.txt | tail -5
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED AFTER LAUNCH"; adb logcat -d > shots/logcat.txt; exit 1)
             # guest entry (honest empty home, no demo data)
             adb shell input tap 1596 1332; sleep 8

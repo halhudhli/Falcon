@@ -52,12 +52,25 @@ pub fn settings_read() -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
-pub fn settings_write(doc: &Value) {
+pub fn settings_write(doc: &Value) -> bool {
     let path = data_dir().join("falcon.json");
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, doc.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+    // Unique tmp per writer: concurrent persist() calls sharing
+    // one tmp path could rename over each other and lose the
+    // session blob.
+    let uniq = format!(
+        "json.tmp.{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let tmp = path.with_extension(uniq);
+    let ok = std::fs::write(&tmp, doc.to_string()).is_ok()
+        && std::fs::rename(&tmp, &path).is_ok();
+    if !ok {
+        let _ = std::fs::remove_file(&tmp);
     }
+    ok
 }
 
 #[cfg(test)]

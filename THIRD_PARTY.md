@@ -16,6 +16,11 @@ Falcon is GPL-3.0. Source is available in this repository.
   SponsorBlock auto-skip) rebuilt in Rust in `src/net/youtube.rs`.
 - **SponsorBlock** (sponsor.ajay.app, CC BY-NC-SA 4.0 data) — segment
   lookup by hashed video-id prefix; segments skipped in the player.
+- **NuvioMobile** (`NuvioMedia/NuvioMobile`, GPL-3.0) — the official
+  Nuvio client; Falcon's account login/session/addons/progress/library
+  flow is rebuilt in Rust following its AuthRepository,
+  AddonRepository and sync adapters (Supabase Auth password grant,
+  session validation, profile-scoped addon/progress/library pulls).
 - **Stremio addon protocol** — manifest/catalog/meta/stream/subtitles
   shapes implemented from the public protocol documentation.
 
