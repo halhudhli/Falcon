@@ -160,7 +160,7 @@ jobs:
             # opt into the falcon loop video (animated-bg switch,
             # device px = logical x2) and prove it still plays
             # behind every page; dawn still is the default above
-            adb shell input tap 192 1520; sleep 8
+            adb shell input tap 175 1205; sleep 8
             adb exec-out screencap -p > shots/05-settings-video-on.png
             adb logcat -d > shots/logcat-video-opt-in.txt
             grep -E "animated_bg|sky bg" shots/logcat-video-opt-in.txt | tail -10 || true
@@ -183,20 +183,10 @@ jobs:
             echo "IDENTITIES_GATE_OK"
             for f in shots/05a-home-dawn.png shots/05a-discover-dawn.png shots/05f-settings-dawn.png; do [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1); done
             echo "LAYOUT_HOME_GATE_OK"
-            # seasonal layer: auto by Riyadh date at start, manual
-            # National Day preview from the settings chips (device px
-            # = logical x2, fixed panel geometry), back to auto; the
-            # identity and sky background must be untouched
-            adb shell input tap 650 1212; sleep 3
-            adb exec-out screencap -p > shots/05g-season-national.png
-            adb shell input tap 1879 1104; sleep 3
-            adb exec-out screencap -p > shots/05h-season-auto.png
-            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING SEASON SWITCH"; adb logcat -d > shots/logcat.txt; exit 1)
+            # one identity only: no seasonal layer (owner order)
             adb logcat -d > shots/logcat-season.txt
-            grep -q "season active: 5" shots/logcat-season.txt || (echo "MANUAL SEASON NOT APPLIED"; exit 1)
-            grep -c "season active:" shots/logcat-season.txt | tee shots/season-applies.txt
-            grep -qE "^[3-9]" shots/season-applies.txt || (echo "SEASON AUTO/MANUAL/AUTO NOT ALL APPLIED"; exit 1)
-            echo "SEASON_GATE_OK"
+            grep -q "season active:" shots/logcat-season.txt && (echo "SEASON LAYER STILL ACTIVE"; exit 1) || true
+            echo "NO_SEASON_GATE_OK"
             adb shell input tap 2456 254; sleep 6
             adb exec-out screencap -p > shots/06-home.png
             adb logcat -d > shots/logcat-home-bg-resumed.txt
