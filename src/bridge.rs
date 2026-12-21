@@ -35,7 +35,7 @@ mod android {
         let (url, title, headers, subs, meta) =
             (clean(url), clean(title), clean(headers), clean(subs), clean(meta));
         with_env(|env, activity| {
-            let Ok(cls) = env.find_class("com/halhudhli/falcon/PlayerActivity") else {
+            let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.PlayerActivity") else {
                 return;
             };
             let Ok(intent_cls) = env.find_class("android/content/Intent") else {
@@ -312,8 +312,12 @@ mod android {
         let arg = arg.replace('\0', "");
         let method = method.to_string();
         let mut out: Option<String> = None;
-        with_env(|env, _activity| {
-            if let Ok(cls) = env.find_class("com/halhudhli/falcon/SecureStore") {
+        with_env(|env, activity| {
+            // App class: FindClass on an attached worker thread only
+            // sees the system loader, so SecureStore was never found
+            // from the login pool thread and the session silently
+            // never persisted («دون حساب» after a good login).
+            if let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.SecureStore") {
                 if let Ok(jarg) = env.new_string(&arg) {
                     if let Ok(v) = env.call_static_method(
                         &cls,
@@ -376,7 +380,7 @@ mod android {
         let label_text = label_text.map(|(a, b)| (a.replace('\0', ""), b.replace('\0', "")));
         let mut out: Option<String> = None;
         with_env(|env, activity| {
-            if let Ok(cls) = env.find_class(&class) {
+            if let Some(cls) = app_class(env, activity, &class.replace('/', ".")) {
                 match &label_text {
                     None => {
                         if let Ok(v) = env.call_static_method(
