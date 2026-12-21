@@ -2665,14 +2665,20 @@ export component AppWindow inherits Window {
     // Pressing play on the title page lands here; only entering
     // this page pulls addons from the Nuvio server and asks every
     // stream addon, each announced by name with its state.
-    if page == 14: ScrollView {
-        content-width: self.width;
-        horizontal-scrollbar-policy: always-off;
+    if page == 14: Rectangle {
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
         height: root.content-h;
-        VerticalLayout {
+        clip: true;
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            horizontal-scrollbar-policy: always-off;
+            viewport-y: 0;
+            VerticalLayout {
+                width: parent.width;
             padding: Theme.page-pad;
             spacing: 18px;
             HorizontalLayout {
@@ -2783,6 +2789,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 TouchArea { clicked => { root.play-source(i); } }
+            }
             }
         }
     }
