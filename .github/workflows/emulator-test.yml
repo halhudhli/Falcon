@@ -212,8 +212,11 @@ jobs:
             # sources page gate: open a title by intent, tap the
             # action row (play/download both land on the dedicated
             # sources page), prove it opened and pulled, screenshot
+            # extras only reach a fresh activity (singleTask keeps
+            # the old intent), so restart the app with them
+            adb shell am force-stop com.halhudhli.falcon; sleep 2
             adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity --es open_typ movie --es open_id tt0111161
-            sleep 6
+            sleep 10
             adb exec-out screencap -p > shots/06d-title.png
             for y in 700 800 900; do for x in 400 900 1400 2000; do adb shell input tap $x $y; sleep 1; done; done
             sleep 8
