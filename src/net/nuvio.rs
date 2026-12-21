@@ -160,6 +160,24 @@ pub fn profiles_result(s: &Session) -> Result<Vec<(i64, String, bool)>, String> 
         .collect())
 }
 
+/// NuvioMobile ensureManifestSuffix, query-safe: configured addon
+/// URLs carry their config in the query (…/cfg?key=…), so the
+/// suffix goes on the path, never after the query string.
+pub fn ensure_manifest_suffix(url: &str) -> String {
+    let (path, query) = match url.split_once('?') {
+        Some((a, b)) => (a, Some(b)),
+        None => (url, None),
+    };
+    if path.ends_with("/manifest.json") {
+        return url.to_string();
+    }
+    let base = format!("{}/manifest.json", path.trim_end_matches('/'));
+    match query {
+        Some(q) if !q.is_empty() => format!("{base}?{q}"),
+        _ => base,
+    }
+}
+
 pub fn parse_addon_rows(v: &Value) -> Vec<AccountAddon> {
     let mut out = Vec::new();
     if let Some(rows) = v.as_array() {
@@ -169,15 +187,13 @@ pub fn parse_addon_rows(v: &Value) -> Vec<AccountAddon> {
                 .find_map(|k| row[*k].as_str())
                 .unwrap_or("")
                 .to_string();
-            if !url.starts_with("http") {
-                continue;
-            }
-            // NuvioMobile ensureManifestSuffix: stored rows may
-            // omit /manifest.json; the manifest fetch needs it.
-            let url = if url.ends_with("/manifest.json") {
-                url
+            // Every account row stays counted and announced,
+            // even a broken one: silently dropping rows here is
+            // what made addons look ignored on the tablet.
+            let url = if url.starts_with("http") {
+                ensure_manifest_suffix(&url)
             } else {
-                format!("{}/manifest.json", url.trim_end_matches('/'))
+                url
             };
             out.push(AccountAddon {
                 profile_id: row["profile_id"].as_i64().unwrap_or(1),
@@ -239,21 +255,23 @@ pub fn account_addons_profile(s: &Session, profile_id: i64) -> Result<Vec<Accoun
     Ok(parse_addon_rows(&v))
 }
 
-/// Watch progress rows: (content_id, content_type, video_id, fraction,
-/// position_secs, duration_secs). Defensive about field names.
-pub fn watch_progress(s: &Session, profile_id: i64) -> Vec<(String, String, String, f32, f64, f64)> {
-    let Ok(mut r) = agent_status()
-        .post(format!("{BACKEND}/rest/v1/rpc/sync_pull_watch_progress"))
-        .header("apikey", PUBLISHABLE_KEY)
-        .header("Authorization", format!("Bearer {}", s.access_token))
-        .header("Content-Type", "application/json")
-        .send_json(json!({"p_profile_id": profile_id, "p_limit": 200}))
-    else {
-        return Vec::new();
-    };
-    let Ok(v) = r.body_mut().read_json::<Value>() else {
-        return Vec::new();
-    };
+/// One watch-progress row from the account. Name/poster ride
+/// along when the server carries them so continue-watching can
+/// show the work even outside the loaded catalogs.
+#[derive(Clone, Debug, Default)]
+pub struct ProgressItem {
+    pub id: String,
+    pub typ: String,
+    pub video: String,
+    pub frac: f32,
+    pub pos: f64,
+    pub dur: f64,
+    pub name: String,
+    pub poster: String,
+    pub background: String,
+}
+
+pub fn parse_watch_progress(v: &Value) -> Vec<ProgressItem> {
     let rows = v.as_array().cloned().unwrap_or_default();
     rows.iter()
         .filter_map(|row| {
@@ -262,14 +280,27 @@ pub fn watch_progress(s: &Session, profile_id: i64) -> Vec<(String, String, Stri
             let video = row["video_id"].as_str().unwrap_or(&id).to_string();
             let pos = row["position"].as_f64().or_else(|| row["position_secs"].as_f64()).unwrap_or(0.0);
             let dur = row["duration"].as_f64().or_else(|| row["duration_secs"].as_f64()).unwrap_or(0.0);
-            let frac = if dur > 0.0 {
-                (pos / dur).clamp(0.0, 1.0) as f32
-            } else {
-                0.0
-            };
-            Some((id, typ, video, frac, pos, dur))
+            let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            Some(ProgressItem {
+                id,
+                typ,
+                video,
+                frac,
+                pos,
+                dur,
+                name: row["name"].as_str().or_else(|| row["title"].as_str()).unwrap_or("").to_string(),
+                poster: row["poster"].as_str().or_else(|| row["poster_url"].as_str()).unwrap_or("").to_string(),
+                background: row["background"].as_str().or_else(|| row["background_url"].as_str()).unwrap_or("").to_string(),
+            })
         })
         .collect()
+}
+
+/// Result, never a swallowed empty vec: the caller announces the
+/// count or the exact failure, so «ولا وحدة» always has a reason.
+pub fn watch_progress_result(s: &Session, profile_id: i64) -> Result<Vec<ProgressItem>, String> {
+    let v = rpc(s, "sync_pull_watch_progress", json!({"p_profile_id": profile_id, "p_limit": 200}))?;
+    Ok(parse_watch_progress(&v))
 }
 
 fn rpc(s: &Session, name: &str, body: Value) -> Result<Value, String> {
@@ -290,22 +321,24 @@ fn rpc(s: &Session, name: &str, body: Value) -> Result<Value, String> {
 }
 
 /// Library items: (content_id, content_type, name, poster, background).
-pub fn library_pull(s: &Session, profile_id: i64) -> Vec<(String, String, String, String, String)> {
-    let Ok(v) = rpc(s, "sync_pull_library", json!({"p_profile_id": profile_id, "p_limit": 500, "p_offset": 0})) else {
-        return Vec::new();
-    };
+pub fn parse_library(v: &Value) -> Vec<(String, String, String, String, String)> {
     let rows = v.as_array().cloned().unwrap_or_default();
     rows.iter()
         .filter_map(|row| {
             Some((
                 row["content_id"].as_str()?.to_string(),
                 row["content_type"].as_str().unwrap_or("movie").to_string(),
-                row["name"].as_str().unwrap_or("").to_string(),
-                row["poster"].as_str().unwrap_or("").to_string(),
-                row["background"].as_str().unwrap_or("").to_string(),
+                row["name"].as_str().or_else(|| row["title"].as_str()).unwrap_or("").to_string(),
+                row["poster"].as_str().or_else(|| row["poster_url"].as_str()).unwrap_or("").to_string(),
+                row["background"].as_str().or_else(|| row["background_url"].as_str()).unwrap_or("").to_string(),
             ))
         })
         .collect()
+}
+
+pub fn library_pull_result(s: &Session, profile_id: i64) -> Result<Vec<(String, String, String, String, String)>, String> {
+    let v = rpc(s, "sync_pull_library", json!({"p_profile_id": profile_id, "p_limit": 500, "p_offset": 0}))?;
+    Ok(parse_library(&v))
 }
 
 pub fn library_push(s: &Session, id: &str, typ: &str, name: &str, poster: &str, background: &str) -> Result<(), String> {
@@ -323,9 +356,9 @@ pub fn library_delete(s: &Session, id: &str, typ: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn progress_push(s: &Session, id: &str, typ: &str, video: &str, pos_ms: i64, dur_ms: i64) -> Result<(), String> {
+pub fn progress_push(s: &Session, profile_id: i64, id: &str, typ: &str, video: &str, pos_ms: i64, dur_ms: i64) -> Result<(), String> {
     rpc(s, "sync_push_watch_progress", json!({
-        "p_profile_id": 1,
+        "p_profile_id": profile_id,
         "p_entries": [{
             "content_id": id, "content_type": typ, "video_id": video,
             "position": pos_ms, "duration": dur_ms,
@@ -342,8 +375,8 @@ fn chrono_now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-pub fn watched_push(s: &Session, id: &str, typ: &str) -> Result<(), String> {
-    rpc(s, "sync_push_watched_items", json!({"p_profile_id": 1, "p_items": [{
+pub fn watched_push(s: &Session, profile_id: i64, id: &str, typ: &str) -> Result<(), String> {
+    rpc(s, "sync_push_watched_items", json!({"p_profile_id": profile_id, "p_items": [{
         "content_id": id, "content_type": typ,
     }]}))?;
     Ok(())
@@ -387,6 +420,27 @@ mod tests {
     }
 
     #[test]
+    fn manifest_suffix_is_query_safe() {
+        assert_eq!(ensure_manifest_suffix("https://a/cfg?k=1"), "https://a/cfg/manifest.json?k=1");
+        assert_eq!(ensure_manifest_suffix("https://a/manifest.json?k=1"), "https://a/manifest.json?k=1");
+        assert_eq!(ensure_manifest_suffix("https://a/"), "https://a/manifest.json");
+        assert_eq!(ensure_manifest_suffix("https://a"), "https://a/manifest.json");
+    }
+
+    #[test]
+    fn parses_progress_and_library_with_names() {
+        let v = json!([{"content_id":"tt1","content_type":"series","video_id":"tt1:1:2",
+            "position":600,"duration":1200,"name":"عمل","poster":"https://p/x.jpg"}]);
+        let rows = parse_watch_progress(&v);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "عمل");
+        assert!((rows[0].frac - 0.5).abs() < 0.001);
+        let lib = parse_library(&json!([{"content_id":"tt2","title":"فيلم","poster_url":"https://p/y.jpg"}]));
+        assert_eq!(lib[0].2, "فيلم");
+        assert_eq!(lib[0].3, "https://p/y.jpg");
+    }
+
+    #[test]
     fn parses_rows_defensively() {
         let v = json!([
             {"url": "https://a/manifest.json", "name": "A", "enabled": true, "profile_id": 3, "sort_order": 1},
@@ -394,9 +448,11 @@ mod tests {
             {"manifest_url": "https://b/manifest.json", "profile_id": 1}
         ]);
         let rows = parse_addon_rows(&v);
-        assert_eq!(rows.len(), 2);
+        // broken rows stay counted/announced, never dropped
+        assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].profile_id, 3);
-        assert!(rows[1].enabled);
-        assert!(rows[1].url.ends_with("/manifest.json"));
+        assert_eq!(rows[1].url, "notaurl");
+        assert!(rows[2].enabled);
+        assert!(rows[2].url.ends_with("/manifest.json"));
     }
 }

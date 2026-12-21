@@ -61,11 +61,9 @@ impl Addon {
 }
 
 fn manifest_url(url: &str) -> String {
-    if url.ends_with("/manifest.json") || url.contains("/manifest.json?") {
-        url.to_string()
-    } else {
-        format!("{}/manifest.json", url.trim_end_matches('/'))
-    }
+    // Query-safe suffix: configured URLs carry config in the
+    // query; appending after it broke their manifests.
+    super::nuvio::ensure_manifest_suffix(url)
 }
 
 pub fn fetch_manifest(url: &str) -> Result<Addon, String> {
@@ -222,20 +220,40 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
     })
 }
 
-pub fn catalog_row(addon: &Addon, def: &CatalogDef) -> Option<RowData> {
+/// Catalog row with its failure announced, never swallowed:
+/// Ok(None) = the catalog answered but carried no usable metas,
+/// Err = the fetch itself failed (host + kind only, no config).
+pub fn catalog_row_result(addon: &Addon, def: &CatalogDef) -> Result<Option<RowData>, String> {
     let url = addon.url(&format!("/catalog/{}/{}.json", def.typ, enc(&def.id)));
-    let v = get_json(&url).ok()?;
-    let metas = v["metas"].as_array()?;
+    let v = get_json(&url).map_err(|e| {
+        let kind = if e.contains("timed out") || e.contains("timeout") { "انتهت المهلة" }
+            else if e.contains("404") { "404" }
+            else if e.contains("403") { "403" }
+            else { "تعذّر الاتصال" };
+        format!("{}: {kind}", addon.name)
+    })?;
+    let Some(metas) = v["metas"].as_array() else {
+        return Ok(None);
+    };
     let titles: Vec<Title> = metas
         .iter()
         .filter_map(|m| meta_to_title(m, &addon.name))
         .take(24)
         .collect();
     if titles.is_empty() {
-        return None;
+        return Ok(None);
     }
     let title = arabic_catalog_title(&def.name, &def.typ);
-    Some(RowData { title, titles })
+    Ok(Some(RowData { title, titles }))
+}
+
+/// Meta for one work from the first addon serving it, as a Title
+/// (continue-watching rows whose work sits outside the loaded
+/// catalogs). None when no addon serves meta for it.
+pub fn meta_title(addons: &[Addon], typ: &str, id: &str) -> Option<Title> {
+    let probe = Title { id: id.to_string(), typ: typ.to_string(), ..Default::default() };
+    let (addon_name, m) = fetch_meta(addons, &probe)?;
+    meta_to_title(&m, &addon_name)
 }
 
 /// Clean Arabic section title; never the raw English catalog
@@ -677,6 +695,12 @@ mod tests {
         assert!(c.contains(&("anime".into(), "kitsu:123:1".into())));
         let e = stream_candidates("series", "tt111:2:3", "tt111");
         assert_eq!(e, vec![("series".into(), "tt111:2:3".into())]);
+    }
+
+    #[test]
+    fn manifest_url_keeps_config_query() {
+        assert_eq!(manifest_url("https://a/cfg?k=1"), "https://a/cfg/manifest.json?k=1");
+        assert_eq!(manifest_url("https://a/manifest.json?k=1"), "https://a/manifest.json?k=1");
     }
 
     #[test]

@@ -424,133 +424,225 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             }
             let profiles_res = nuvio::profiles_result(&sess);
             let profiles = profiles_res.clone().unwrap_or_default();
-            // Active profile: the stored one, else first profile
-            // (Zoro is the sole profile), else 1. A profile with
-            // uses_primary_addons reads profile 1's rows (Nuvio).
-            let mut pid = if sess.profile_id > 0 {
+            // Two different profile numbers, never conflated:
+            // active_pid is the owner's profile (Zoro) and owns
+            // watch progress + library; addons_pid is where the
+            // addon rows live (profile 1 when the active profile
+            // is flagged uses_primary_addons, as NuvioMobile).
+            // Using the addons number for progress/library pulled
+            // another profile's empty rows — «ولا وحدة».
+            let active_pid = if sess.profile_id > 0
+                && (profiles.is_empty() || profiles.iter().any(|(i, _, _)| *i == sess.profile_id))
+            {
                 sess.profile_id
             } else {
                 profiles.first().map(|(i, _, _)| *i).unwrap_or(1)
             };
-            if let Some((_, _, uses_primary)) = profiles.iter().find(|(i, _, _)| *i == pid) {
-                if *uses_primary { pid = 1; }
-            }
-            let mut pname = profiles.iter().find(|(i, _, _)| *i == pid)
-                .map(|(_, n, _)| n.clone()).unwrap_or_default();
-            let addons_res = nuvio::account_addons_profile(&sess, pid).and_then(|rows| {
+            let pname = profiles.iter().find(|(i, _, _)| *i == active_pid)
+                .map(|(_, n, _)| n.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| sess.profile_name.clone());
+            let uses_primary = profiles.iter()
+                .find(|(i, _, _)| *i == active_pid)
+                .map(|(_, _, u)| *u)
+                .unwrap_or(false);
+            let addons_pid0 = if uses_primary { 1 } else { active_pid };
+            let addons_res = nuvio::account_addons_profile(&sess, addons_pid0).and_then(|rows| {
                 if rows.iter().any(|r| r.enabled) || profiles.len() <= 1 {
-                    Ok((rows, pid, pname.clone()))
+                    Ok((rows, addons_pid0))
                 } else {
                     // Honest fallback: scan other profiles so the
-                    // owner's addons are never silently zero.
-                    for (i, n, _) in &profiles {
-                        if *i == pid { continue; }
+                    // owner's addons are never silently zero. Only
+                    // the addons source moves; progress/library
+                    // stay on active_pid below.
+                    for (i, _, _) in &profiles {
+                        if *i == addons_pid0 { continue; }
                         if let Ok(r2) = nuvio::account_addons_profile(&sess, *i) {
                             if r2.iter().any(|r| r.enabled) {
-                                return Ok((r2, *i, n.clone()));
+                                return Ok((r2, *i));
                             }
                         }
                     }
-                    Ok((rows, pid, pname.clone()))
+                    Ok((rows, addons_pid0))
                 }
             });
             match addons_res {
-                Ok((all_rows, used_pid, used_name)) => {
-                    pid = used_pid;
-                    if !used_name.is_empty() { pname = used_name; }
+                Ok((all_rows, addons_pid)) => {
                     {
                         let mut s = lock(&st2);
-                        s.profile_id = pid;
+                        s.profile_id = active_pid;
                         if let Some(sess2) = &mut s.session {
-                            sess2.profile_id = pid;
+                            sess2.profile_id = active_pid;
                             sess2.profile_name = pname.clone();
                         }
                         if !profiles.is_empty() {
                             s.profiles = profiles.iter().map(|(_, n, _)| n.clone()).collect();
                         }
                         s.persist();
-                        s.log(format!("nuvio profile {pid} ({pname}), {} profiles", profiles.len()));
+                        s.log(format!(
+                            "nuvio active profile {active_pid} ({pname}), addons profile {addons_pid}, {} profiles",
+                            profiles.len()
+                        ));
                     }
-                    let mut urls: Vec<String> = Vec::new();
+                    // Every account row is counted and announced:
+                    // enabled, disabled, duplicate, broken, failed.
+                    // The old count ran after dropping disabled and
+                    // duplicates, so the line never said «من 17».
+                    let account_count = all_rows.len();
+                    let mut fetch: Vec<(String, String, bool)> = Vec::new();
+                    let mut announced: Vec<String> = Vec::new();
                     let mut disabled = 0usize;
+                    let mut duplicates = 0usize;
                     for r in all_rows.iter() {
-                        if !r.enabled { disabled += 1; continue; }
-                        if !urls.contains(&r.url) { urls.push(r.url.clone()); }
+                        let label = if r.name.trim().is_empty() {
+                            r.url.split('/').nth(2).unwrap_or("إضافة").to_string()
+                        } else {
+                            r.name.clone()
+                        };
+                        if !r.enabled {
+                            disabled += 1;
+                            announced.push(format!("{label} — معطّلة في الحساب"));
+                            continue;
+                        }
+                        if !r.url.starts_with("http") {
+                            announced.push(format!("{label} — رابط غير صالح في الحساب"));
+                            continue;
+                        }
+                        if fetch.iter().any(|(_, u, _)| u == &r.url) {
+                            duplicates += 1;
+                            announced.push(format!("{label} — مكررة الرابط في الحساب"));
+                            continue;
+                        }
+                        fetch.push((label, r.url.clone(), true));
                     }
-                    let account_count = urls.len();
-                    if account_count > 0 {
+                    let account_urls: Vec<String> = fetch.iter().map(|(_, u, _)| u.clone()).collect();
+                    if !account_urls.is_empty() {
                         let mut s = lock(&st2);
-                        s.keys.insert("account_addons_cache".to_string(), urls.join("\n"));
+                        s.keys.insert("account_addons_cache".to_string(), account_urls.join("\n"));
                         s.persist();
-                    } else {
+                    } else if account_count == 0 {
+                        // Account truly returned nothing: last good
+                        // read stays visible, announced as cache.
                         let cached: Vec<String> = lock(&st2).keys.get("account_addons_cache")
                             .cloned().unwrap_or_default().lines()
                             .map(|u| u.trim().to_string())
                             .filter(|u| u.starts_with("http")).collect();
-                        if !cached.is_empty() { urls = cached; }
+                        for u in cached {
+                            fetch.push(("قراءة سابقة".to_string(), u, false));
+                        }
                     }
                     for u in lock(&st2).keys.get("manual_addons").cloned().unwrap_or_default().lines() {
                         let u = u.trim().to_string();
-                        if u.starts_with("http") && !urls.contains(&u) { urls.push(u); }
-                    }
-                    let fetched = parallel_map(urls, 6, |u| {
-                        addons::fetch_manifest(&u).or_else(|_| addons::fetch_manifest(&u))
-                    });
-                    let mut ok = Vec::new();
-                    let mut failed = Vec::new();
-                    for r in fetched {
-                        match r {
-                            Ok(a) => ok.push(a),
-                            Err(e) => failed.push(e),
+                        if u.starts_with("http") && !fetch.iter().any(|(_, x, _)| x == &u) {
+                            fetch.push(("إضافة يدوية".to_string(), u, false));
                         }
                     }
+                    let fetched = parallel_map(fetch, 6, |(label, u, from_account)| {
+                        let r = addons::fetch_manifest(&u)
+                            .or_else(|_| addons::fetch_manifest(&u));
+                        (label, from_account, r)
+                    });
+                    let mut ok = Vec::new();
+                    let mut ok_account = 0usize;
+                    let mut failed_account = 0usize;
+                    for (label, from_account, r) in fetched {
+                        match r {
+                            Ok(a) => {
+                                if from_account { ok_account += 1; }
+                                ok.push(a);
+                            }
+                            Err(e) => {
+                                if from_account { failed_account += 1; }
+                                announced.push(format!("{label} — {e}"));
+                            }
+                        }
+                    }
+                    let base_note = if account_count == 0 && ok.is_empty() {
+                        format!("الحساب رجع صفر إضافة في ملف {pname} — يُتحقق من إضافات الملف في Nuvio ثم تُعاد القراءة")
+                    } else if account_count == 0 {
+                        format!("الحساب رجع صفر إضافة — تُعرض آخر قراءة ناجحة ({} إضافة) وتُعاد القراءة بزر التحديث", ok.len())
+                    } else {
+                        let mut parts: Vec<String> = Vec::new();
+                        if disabled > 0 { parts.push(format!("معطّلة {disabled}")); }
+                        if duplicates > 0 { parts.push(format!("مكررة {duplicates}")); }
+                        if failed_account > 0 { parts.push(format!("متعذّرة {failed_account}")); }
+                        format!(
+                            "قُرئت {ok_account} من {account_count} إضافة من ملف {pname} في الحساب{}",
+                            if parts.is_empty() { String::new() } else { format!(" — {}", parts.join(" · ")) }
+                        )
+                    };
                     {
                         let mut s = lock(&st2);
                         s.log(format!(
-                            "addons: profile {pid} account {account_count}, {} ok, {} failed, {disabled} disabled",
-                            ok.len(), failed.len()
+                            "addons: active {active_pid} addons-profile {addons_pid} account {account_count}, {ok_account} ok, {failed_account} failed, {disabled} disabled, {duplicates} duplicate"
                         ));
-                        s.addons_note = if account_count == 0 && ok.is_empty() {
-                            format!("الحساب رجع صفر إضافة مفعّلة في ملف {pname} — يُتحقق من إضافات الملف في Nuvio ثم تُعاد القراءة")
-                        } else if account_count == 0 {
-                            format!("الحساب رجع صفر إضافة — تُعرض آخر قراءة ناجحة ({} إضافة) وتُعاد القراءة بزر التحديث", ok.len())
-                        } else {
-                            format!("قُرئت {} من {account_count} إضافة من ملف {pname} في الحساب{}", ok.len(),
-                                if failed.is_empty() { String::new() } else { format!(" — تعذّرت {}", failed.len()) })
-                        };
+                        s.addons_note = base_note.clone();
                         s.addons = ok.clone();
-                        s.failed_addons = failed;
+                        s.failed_addons = announced;
                     }
                     render_addons(&st2, &weak2);
-                    // catalogs in account order, capped fan-out
+                    // Catalogs in account order, capped fan-out.
+                    // needs_extra catalogs are counted and announced,
+                    // fetch failures are counted, neither is silent.
                     let mut jobs: Vec<(usize, addons::CatalogDef)> = Vec::new();
+                    let mut catalogs_excluded = 0usize;
                     for (i, a) in ok.iter().enumerate() {
-                        for def in a.catalogs.iter().filter(|c| !c.needs_extra) {
-                            jobs.push((i, def.clone()));
+                        for def in a.catalogs.iter() {
+                            if def.needs_extra {
+                                catalogs_excluded += 1;
+                            } else {
+                                jobs.push((i, def.clone()));
+                            }
                         }
                     }
                     let ok_ref = &ok;
                     let results = parallel_map(jobs, 6, |(i, def)| {
-                        addons::catalog_row(&ok_ref[i], &def)
+                        addons::catalog_row_result(&ok_ref[i], &def)
                     });
-                    for r in results.into_iter().flatten() {
-                        // dedupe within row
-                        let mut seen = HashSet::new();
-                        let mut row = r;
-                        row.titles.retain(|t| seen.insert(format!("{}:{}", t.typ, t.id)));
-                        if !row.titles.is_empty() {
-                            rows.push(row);
+                    let mut catalogs_failed = 0usize;
+                    for r in results {
+                        match r {
+                            Ok(Some(row)) => {
+                                let mut seen = HashSet::new();
+                                let mut row = row;
+                                row.titles.retain(|t| seen.insert(format!("{}:{}", t.typ, t.id)));
+                                if !row.titles.is_empty() {
+                                    rows.push(row);
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(_) => catalogs_failed += 1,
                         }
                     }
-                    // continue watching from account progress
-                    let progress = nuvio::watch_progress(&sess, pid);
+                    // Library first: it also seeds names/posters for
+                    // continue-watching works outside the catalogs.
+                    let lib_res = nuvio::library_pull_result(&sess, active_pid);
+                    let (lib, lib_note) = match &lib_res {
+                        Ok(items) => (items.clone(), format!("مكتبة {}", items.len())),
+                        Err(e) => (Vec::new(), format!("المكتبة تعذّرت: {e}")),
+                    };
+                    if lib_res.is_ok() {
+                        let items: Vec<Title> = lib.iter().map(|(id, typ, name, poster, background)| Title {
+                            id: id.clone(), typ: typ.clone(), name: name.clone(),
+                            poster: poster.clone(), background: background.clone(),
+                            ..Default::default()
+                        }).collect();
+                        lock(&st2).library = items;
+                    }
+                    // Continue watching from the active profile,
+                    // with count or exact failure announced.
+                    let progress_res = nuvio::watch_progress_result(&sess, active_pid);
+                    let (progress, progress_note) = match &progress_res {
+                        Ok(items) => (items.clone(), format!("متابعة مشاهدة {}", items.len())),
+                        Err(e) => (Vec::new(), format!("متابعة المشاهدة تعذّرت: {e}")),
+                    };
                     {
                         let mut s = lock(&st2);
-                        for (id, typ, video, _f, pos, dur) in &progress {
-                            let p = if *pos > 10000.0 { pos / 1000.0 } else { *pos };
-                            let d = if *dur > 10000.0 { dur / 1000.0 } else { *dur };
-                            s.progress.insert(format!("{typ}:{video}"), (p, d));
-                            s.progress.insert(format!("{typ}:{id}"), (p, d));
+                        for item in &progress {
+                            let p = if item.pos > 10000.0 { item.pos / 1000.0 } else { item.pos };
+                            let d = if item.dur > 10000.0 { item.dur / 1000.0 } else { item.dur };
+                            s.progress.insert(format!("{}:{}", item.typ, item.video), (p, d));
+                            s.progress.insert(format!("{}:{}", item.typ, item.id), (p, d));
                         }
                     }
                     push_local_progress(&st2, &sess);
@@ -559,51 +651,85 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             std::collections::HashMap::new();
                         for row in &rows {
                             for t in &row.titles {
-                                by_id
-                                    .entry(format!("{}:{}", t.typ, t.id))
+                                by_id.entry(format!("{}:{}", t.typ, t.id))
                                     .or_insert_with(|| t.clone());
                             }
                         }
-                        let mut cont: Vec<Title> = Vec::new();
-                        for (id, typ, _video, frac, _pos, _dur) in &progress {
-                            if *frac <= 0.01 || *frac >= 0.98 {
-                                continue;
+                        for (id, typ, name, poster, background) in &lib {
+                            by_id.entry(format!("{typ}:{id}")).or_insert_with(|| Title {
+                                id: id.clone(), typ: typ.clone(), name: name.clone(),
+                                poster: poster.clone(), background: background.clone(),
+                                ..Default::default()
+                            });
+                        }
+                        // Started but not finished; a work outside
+                        // every loaded catalog still shows, named
+                        // from the account row or addon meta.
+                        let started: Vec<nuvio::ProgressItem> = progress.iter()
+                            .filter(|item| item.pos > 0.0 && item.frac < 0.98)
+                            .cloned()
+                            .collect();
+                        let missing: Vec<nuvio::ProgressItem> = started.iter()
+                            .filter(|item| {
+                                !by_id.contains_key(&format!("{}:{}", item.typ, item.id))
+                                    && item.name.is_empty()
+                            })
+                            .take(12)
+                            .cloned()
+                            .collect();
+                        let ok_for_meta = ok.clone();
+                        let metas = parallel_map(missing, 6, |item| {
+                            let t = addons::meta_title(&ok_for_meta, &item.typ, &item.id);
+                            (format!("{}:{}", item.typ, item.id), t)
+                        });
+                        for (key, t) in metas {
+                            if let Some(t) = t {
+                                by_id.entry(key).or_insert(t);
                             }
-                            if let Some(t) = by_id.get(&format!("{typ}:{id}")) {
-                                let mut t = t.clone();
-                                t.progress = *frac;
-                                if !cont.iter().any(|x: &Title| x.id == t.id) {
-                                    cont.push(t);
-                                }
+                        }
+                        let mut cont: Vec<Title> = Vec::new();
+                        for item in &started {
+                            let mut t = match by_id.get(&format!("{}:{}", item.typ, item.id)) {
+                                Some(t) => t.clone(),
+                                None if !item.name.is_empty() => Title {
+                                    id: item.id.clone(), typ: item.typ.clone(),
+                                    name: item.name.clone(), poster: item.poster.clone(),
+                                    background: item.background.clone(),
+                                    ..Default::default()
+                                },
+                                None => continue,
+                            };
+                            t.progress = item.frac;
+                            if !cont.iter().any(|x: &Title| x.typ == t.typ && x.id == t.id) {
+                                cont.push(t);
                             }
                         }
                         cont_titles = cont.clone();
                         if !cont.is_empty() {
-                            rows.insert(
-                                0,
-                                RowData {
-                                    title: "متابعة المشاهدة".to_string(),
-                                    titles: cont,
-                                },
-                            );
+                            rows.insert(0, RowData {
+                                title: "متابعة المشاهدة".to_string(),
+                                titles: cont,
+                            });
                         }
                     }
                     let profs = nuvio::profiles(&sess);
                     if !profs.is_empty() { lock(&st2).profiles = profs; }
-                    let lib = nuvio::library_pull(&sess, pid);
                     {
                         let mut s = lock(&st2);
-                        s.log(format!("account pull: progress {} rows, library {} items, profile {pid}", progress.len(), lib.len()));
-                        if !s.addons_note.is_empty() {
-                            s.addons_note = format!("{} · متابعة مشاهدة {} · مكتبة {}", s.addons_note, progress.len(), lib.len());
+                        s.log(format!(
+                            "account pull: progress {} rows, library {} items, active profile {active_pid}, catalogs excluded {catalogs_excluded} failed {catalogs_failed}",
+                            progress.len(), lib.len()
+                        ));
+                        let mut note = format!("{base_note} · {progress_note} · {lib_note}");
+                        if catalogs_excluded > 0 {
+                            note = format!("{note} · كتالوجات بشرط إضافي {catalogs_excluded}");
                         }
+                        if catalogs_failed > 0 {
+                            note = format!("{note} · كتالوجات متعذّرة {catalogs_failed}");
+                        }
+                        s.addons_note = note;
                     }
-                    if !lib.is_empty() {
-                        let items: Vec<Title> = lib.into_iter().map(|(id, typ, name, poster, background)| Title {
-                            id, typ, name, poster, background, ..Default::default()
-                        }).collect();
-                        lock(&st2).library = items;
-                    }
+                    render_addons(&st2, &weak2);
                     let _ = &mut sess;
                 }
                 Err(e) if e.starts_with("401") || e.starts_with("403") => {
@@ -654,8 +780,13 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
             return; // superseded
         }
         {
+            // Distinct catalogs can share one Arabic title; the
+            // row identity is title + first work, never title alone.
             let mut seen_rows = HashSet::new();
-            rows.retain(|r| seen_rows.insert(r.title.clone()));
+            rows.retain(|r| {
+                let first = r.titles.first().map(|t| format!("{}:{}", t.typ, t.id)).unwrap_or_default();
+                seen_rows.insert(format!("{}|{first}", r.title))
+            });
             for r in &mut rows {
                 r.titles.truncate(24);
             }
@@ -2054,7 +2185,7 @@ fn push_local_progress(st: &Shared, sess: &nuvio::Session) {
         let mut s = lock(st);
         s.progress.insert(format!("{typ}:{video}"), (pos, dur));
     }
-    match nuvio::progress_push(sess, id, typ, video, (pos * 1000.0) as i64, (dur * 1000.0) as i64) {
+    match nuvio::progress_push(sess, sess.profile_id.max(1), id, typ, video, (pos * 1000.0) as i64, (dur * 1000.0) as i64) {
         Ok(()) => { let _ = std::fs::remove_file(&path); lock(st).log("progress pushed"); }
         Err(e) => lock(st).log(format!("progress push failed: {e}")),
     }
@@ -3331,7 +3462,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 toast(&weak, "يُلصق رابط إضافة يبدأ بـ http");
                 return;
             }
-            if !url.contains("manifest.json") { url = format!("{}/manifest.json", url.trim_end_matches('/')); }
+            url = nuvio::ensure_manifest_suffix(&url);
             {
                 let mut s = lock(&st);
                 let existing = s.keys.get("manual_addons").cloned().unwrap_or_default();
@@ -3368,7 +3499,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 let pool = lock(&st).pools.net.clone();
                 let st2 = st.clone();
                 pool.submit(move || {
-                    if let Err(e) = nuvio::watched_push(&sess, &title.id, &title.typ) {
+                    if let Err(e) = nuvio::watched_push(&sess, sess.profile_id.max(1), &title.id, &title.typ) {
                         lock(&st2).log(format!("watched sync failed: {e}"));
                     }
                 });
