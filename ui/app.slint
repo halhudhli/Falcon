@@ -308,132 +308,6 @@ component NavItem inherits Rectangle {
     TouchArea { clicked => { root.clicked(); } }
 }
 
-// Preview card for one identity: its own colours, fonts, corner
-// geometry, navigation mock and ornament, so the choice is seen
-// before it is applied. Cards stretch to the row width.
-component IdentityCard inherits Rectangle {
-    in property <int> idx;
-    in property <string> name;
-    in property <string> desc;
-    in property <string> fonts;
-    in property <color> bg;
-    in property <color> surf;
-    in property <color> accent;
-    in property <color> ink;
-    in property <color> dim;
-    in property <string> display;
-    in property <string> body;
-    in property <length> rad;
-    callback clicked();
-    property <bool> selected: Theme.identity == idx;
-    horizontal-stretch: 1;
-    min-width: 160px;
-    height: 190px;
-    border-radius: rad;
-    background: bg;
-    border-width: selected ? 3px : 1px;
-    border-color: selected ? accent : dim.with-alpha(0.55);
-    clip: true;
-    // navigation mock in the identity's own placement
-    if idx == 0: Rectangle {
-        x: parent.width - 30px; width: 30px; height: parent.height;
-        background: root.accent.with-alpha(0.35);
-    }
-    if idx == 1: Rectangle {
-        width: parent.width; height: 24px;
-        background: root.accent.with-alpha(0.35);
-    }
-    if idx == 2: Rectangle {
-        width: 30px; height: parent.height;
-        background: root.accent.with-alpha(0.35);
-    }
-    if idx == 3: Rectangle {
-        y: parent.height - 24px; width: parent.width; height: 24px;
-        background: root.accent.with-alpha(0.35);
-    }
-    if idx == 4: Rectangle {
-        x: 6px; y: 34px; width: 15px; height: 15px;
-        border-radius: 12px; background: root.accent;
-    }
-    if idx == 4: Rectangle {
-        x: 6px; y: 96px; width: 15px; height: 15px;
-        border-radius: 12px; background: root.accent.with-alpha(0.5);
-    }
-    // hero + poster mocks
-    Rectangle {
-        x: parent.width * 0.24; y: 36px; width: parent.width * 0.48; height: 44px;
-        border-radius: root.rad;
-        background: root.surf;
-        border-width: 1px;
-        border-color: root.dim.with-alpha(0.5);
-    }
-    Rectangle {
-        x: parent.width - 92px; y: 36px; width: 34px; height: 44px;
-        border-radius: root.rad;
-        background: root.surf;
-        border-width: 1px;
-        border-color: root.dim.with-alpha(0.5);
-    }
-    Rectangle {
-        x: parent.width * 0.2; y: 74px; width: parent.width * 0.6; height: 2px;
-        background: root.accent.with-alpha(0.7);
-    }
-    Rectangle {
-        x: parent.width * 0.68; y: 58px; width: 14px; height: 14px;
-        border-radius: 12px; background: root.accent.with-alpha(0.85);
-    }
-    IdentityMark {
-        x: parent.width * 0.28; y: 40px; size: 36px;
-        kind: root.idx;
-        mark-color: root.accent;
-    }
-    Text {
-        x: 20px; y: 88px; width: parent.width - 40px;
-        text: root.name;
-        color: root.ink;
-        font-family: root.display;
-        font-size: 24px;
-        font-weight: 700;
-        horizontal-alignment: right;
-        overflow: elide;
-    }
-    Text {
-        x: 20px; y: 126px; width: parent.width - 40px;
-        text: root.desc;
-        color: root.dim;
-        font-family: root.body;
-        font-size: 15px;
-        horizontal-alignment: right;
-        overflow: elide;
-    }
-    Text {
-        x: 20px; y: 152px; width: parent.width - 40px;
-        text: root.fonts;
-        color: root.dim;
-        font-family: root.body;
-        font-size: 13px;
-        horizontal-alignment: right;
-        overflow: elide;
-    }
-    if root.selected: Rectangle {
-        x: 14px; y: 12px; width: 92px; height: 30px;
-        border-radius: root.rad;
-        background: root.accent;
-        Text {
-            text: Str.identity-active;
-            color: root.bg;
-            font-family: root.body;
-            font-size: 14px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-    TouchArea { clicked => { root.clicked(); } }
-}
-
-
-// One seasonal switch chip (mode or manual season preview).
 component SeasonChip inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
@@ -664,7 +538,6 @@ export component AppWindow inherits Window {
     callback yt-play(int);
     callback play-music(int);
     callback set-yt-enabled(bool);
-    callback set-identity(int);
     callback set-season-mode(int);
     callback set-season-manual(int);
     callback set-animated-bg(bool);
@@ -1630,9 +1503,6 @@ export component AppWindow inherits Window {
                     }
                     TouchArea { clicked => { root.play-source(i); } }
                 }
-            }
-        }
-    }
                 if root.t-facts.length > 0: SectionTitle { text: "عن العمل"; }
                 for fact in root.t-facts: Rectangle {
                     height: Theme.identity == 4 ? 66px
@@ -1931,7 +1801,9 @@ export component AppWindow inherits Window {
                     horizontal-alignment: right;
                     wrap: word-wrap;
                 }
-
+            }
+        }
+    }
 
     // ================= PERSON / COMPANY =================
     if page == 12: ScrollView {
@@ -2454,49 +2326,6 @@ export component AppWindow inherits Window {
                     clicked => { root.logout(); }
                 }
             }
-        }
-            Text {
-                text: Str.identities;
-                height: 30px;
-                color: Theme.ivory;
-                font-family: Theme.display-font;
-                font-size: 23px;
-                font-weight: 700;
-                horizontal-alignment: right;
-            }
-            HorizontalLayout {
-                spacing: 14px;
-                alignment: stretch;
-                for idc[i] in [
-                    { idx: 4, name: "خيوط مشدودة", desc: "قائمة خيوط أفقية بعُقد", fonts: "Cairo + Almarai", bg: #071a24, surf: #123442, accent: #35c4b5, ink: #eaf4f2, dim: #a8c8c4, display: "Cairo", body: "Almarai", rad: 20px },
-                    { idx: 3, name: "سماء مقلوبة", desc: "شبكة نهارية كثيفة مستديرة", fonts: "Readex Pro + Rubik", bg: #eaf2f9, surf: #ffffff, accent: #b96a12, ink: #14233a, dim: #47617f, display: "Readex Pro", body: "Rubik", rad: 30px },
-                    { idx: 2, name: "البرقع", desc: "بطل مركزي وبطاقات كبيرة", fonts: "El Messiri + Almarai", bg: #17142b, surf: #2b2450, accent: #d3b8f0, ink: #f3ecf7, dim: #c4b8d8, display: "El Messiri", body: "Almarai", rad: 26px },
-                    { idx: 1, name: "الانقضاض", desc: "بطاقات أفقية وعناوين يسار", fonts: "Reem Kufi + Tajawal", bg: #160e12, surf: #2e1a1e, accent: #ff7a3c, ink: #fff0e4, dim: #d8b49c, display: "Reem Kufi", body: "Tajawal", rad: 20px },
-                    { idx: 0, name: "المِجثم والديوان", desc: "لوحة ديوان وصفوف دفترية", fonts: "Amiri + IBM Plex Sans Arabic", bg: #0b1626, surf: #1a2e47, accent: #e0b26b, ink: #f5e9d8, dim: #b7b0be, display: "Amiri", body: "IBM Plex Sans Arabic", rad: 20px },
-                ]: IdentityCard {
-                    idx: idc.idx;
-                    name: idc.name;
-                    desc: idc.desc;
-                    fonts: idc.fonts;
-                    bg: idc.bg;
-                    surf: idc.surf;
-                    accent: idc.accent;
-                    ink: idc.ink;
-                    dim: idc.dim;
-                    display: idc.display;
-                    body: idc.body;
-                    rad: idc.rad;
-                    clicked => { root.set-identity(idc.idx); }
-                }
-            }
-            Text {
-                text: Str.identities-sub;
-                height: 24px;
-                color: Theme.ivory-dim;
-                font-size: 15px;
-                horizontal-alignment: right;
-                wrap: word-wrap;
-            }
             Text {
                 text: root.account-line;
                 color: Theme.ivory-dim;
@@ -2969,4 +2798,5 @@ export component AppWindow inherits Window {
             overflow: elide;
         }
     }
+}
 }

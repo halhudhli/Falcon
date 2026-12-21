@@ -6,7 +6,7 @@ use crate::bridge;
 use crate::data::{CompanyRef, EntityPage, PersonRef, RowData, Title};
 use crate::net::{addons, assistant, iptv, music, nuvio, servers, sports, tmdb, trackers, upcoming, youtube};
 use crate::sched::parallel_map;
-use crate::state::{applied_season, identity_name, lock, rows_from_json, rows_to_json, sanitize_identity, sanitize_season, sanitize_season_mode, season_name, Shared};
+use crate::state::{applied_season, lock, rows_from_json, rows_to_json, sanitize_season, sanitize_season_mode, season_name, Shared};
 use crate::Theme;
 use crate::store;
 use crate::taste;
@@ -2733,7 +2733,7 @@ fn diag_text(st: &Shared) -> String {
     for a in &s.addons {
         out.push_str(&format!("- {}\n", a.name));
     }
-    out.push_str(&format!("الهوية: {} ({})\n", identity_name(s.identity), s.identity));
+    out.push_str("الهوية: انقضاضة الفجر (واحدة)\n");
     out.push_str(&format!(
         "الثيم الموسمي: الوضع {}، المطبق {} ({})، اليدوي {} ({})\n",
         match s.season_mode { 1 => "موقوف", 2 => "يدوي للمعاينة", _ => "تلقائي" },
@@ -3592,18 +3592,6 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
-        ui.on_set_identity(move |idx| {
-            let idx = sanitize_identity(idx as i64);
-            {
-                let mut s = lock(&st);
-                s.identity = idx;
-                s.persist();
-                s.log(format!("identity active: {idx} ({})", identity_name(idx)));
-            }
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Theme>().set_identity(idx);
-            }
-        });
     }
     {
         let st = st.clone();
@@ -3669,9 +3657,7 @@ pub fn start(ui: &AppWindow, st: &Shared) {
         }
     }
     {
-        let idx = lock(st).identity;
-        ui.global::<Theme>().set_identity(idx);
-        lock(st).log(format!("identity active: {idx} ({})", identity_name(idx)));
+        lock(st).log("identity: dawn-dive single".to_string());
     }
     apply_season(ui, st);
     ui.set_legacy_vo(lock(st).legacy_vo);

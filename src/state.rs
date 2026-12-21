@@ -88,8 +88,6 @@ pub struct State {
     pub yt_videos: Vec<crate::net::youtube::Video>,
     pub music: Vec<crate::net::music::Track>,
     pub yt_enabled: bool,
-    /// Active identity 0..4 (all five kept, none deleted).
-    pub identity: i32,
     /// Seasonal layer: mode 0 auto (by Riyadh date) / 1 off /
     /// 2 manual preview; manual season 1..6 (see season_name).
     pub season_mode: i32,
@@ -157,7 +155,6 @@ impl State {
             yt_videos: Vec::new(),
             music: Vec::new(),
             yt_enabled: true,
-            identity: 0,
             season_mode: 0,
             season_manual: 1,
             back_stack: Vec::new(),
@@ -192,7 +189,6 @@ impl State {
         // away and that choice then persists under v2.
         doc["animated_bg_v2"] = json!(self.animated_bg);
         doc["yt_enabled"] = json!(self.yt_enabled);
-        doc["identity"] = json!(self.identity);
         doc["season_mode"] = json!(self.season_mode);
         doc["season_manual"] = json!(self.season_manual);
         doc["alerts_enabled"] = json!(self.alerts_enabled);
@@ -227,7 +223,6 @@ impl State {
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
         self.animated_bg = doc["animated_bg_v2"].as_bool().unwrap_or(false);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);
-        self.identity = sanitize_identity(doc["identity"].as_i64().unwrap_or(0));
         self.season_mode = sanitize_season_mode(doc["season_mode"].as_i64().unwrap_or(0));
         self.season_manual = sanitize_season(doc["season_manual"].as_i64().unwrap_or(1));
         self.alerts_enabled = doc["alerts_enabled"].as_bool().unwrap_or(false);
@@ -329,27 +324,6 @@ pub fn rows_from_json(v: &Value) -> Vec<RowData> {
     rows
 }
 
-/// Identity index guard: anything outside 0..4 falls back to the
-/// diwan, so a corrupt settings file can never blank the UI.
-pub fn sanitize_identity(v: i64) -> i32 {
-    if (0..=4).contains(&v) {
-        v as i32
-    } else {
-        0
-    }
-}
-
-pub fn identity_name(i: i32) -> &'static str {
-    match i {
-        1 => "الانقضاض",
-        2 => "البرقع",
-        3 => "سماء مقلوبة",
-        4 => "خيوط مشدودة",
-        _ => "المِجثم والديوان",
-    }
-}
-
-
 /// Seasonal layer over the chosen identity (never replaces it).
 /// Season ids: 0 none, 1 winter, 2 spring, 3 summer, 4 autumn,
 /// 5 Saudi National Day (23 September), 6 Saudi Founding Day
@@ -414,21 +388,10 @@ pub fn applied_season(mode: i32, manual: i32, epoch: i64) -> i32 {
 }
 
 #[cfg(test)]
-mod identity_tests {
+mod season_tests {
     use super::*;
 
     #[test]
-    fn identity_sanitize_and_names() {
-        for i in 0..=4 {
-            assert_eq!(sanitize_identity(i), i as i32);
-            assert!(!identity_name(i as i32).is_empty());
-        }
-        assert_eq!(sanitize_identity(-1), 0);
-        assert_eq!(sanitize_identity(9), 0);
-        assert_eq!(identity_name(0), "المِجثم والديوان");
-        assert_eq!(identity_name(3), "سماء مقلوبة");
-    }
-
     #[test]
     fn season_from_date_boundaries() {
         // General seasons by month.

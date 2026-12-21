@@ -20,7 +20,10 @@
 // teal under the horizon. Gold stays signal-only: focus, progress,
 // primary action.
 export global Theme {
-    in-out property <int> identity: 0;
+    // Single identity: «انقضاضة الفجر» (owner order 2026-12-21,
+    // five identities and their switcher removed). Constant 0
+    // keeps layout expressions on the dawn branch only.
+    out property <int> identity: 0;
     // Seasonal layer over the chosen identity (never replaces it):
     // 0 none, 1 winter, 2 spring, 3 summer, 4 autumn,
     // 5 Saudi National Day, 6 Saudi Founding Day. Set from Rust by

@@ -160,7 +160,7 @@ jobs:
             # opt into the falcon loop video (animated-bg switch,
             # device px = logical x2) and prove it still plays
             # behind every page; dawn still is the default above
-            adb shell input tap 192 1540; sleep 8
+            adb shell input tap 192 1520; sleep 8
             adb exec-out screencap -p > shots/05-settings-video-on.png
             adb logcat -d > shots/logcat-video-opt-in.txt
             grep -E "animated_bg|sky bg" shots/logcat-video-opt-in.txt | tail -10 || true
@@ -168,66 +168,28 @@ jobs:
             grep -q "sky bg video playing" shots/logcat-video-opt-in.txt || (echo "SKY BG NOT PLAYING AFTER OPT-IN"; exit 1)
             grep -q "sky bg first frame" shots/logcat-video-opt-in.txt || (echo "SKY BG NO FIRST FRAME AFTER OPT-IN"; exit 1)
             echo "SKY_BG_GATE_OK"
-            # identity layout tour: apply all five from the settings
-            # preview cards, then photograph HOME and DISCOVER in
-            # each identity (layout differs per identity, not only
-            # colours). Device px = logical x2; nav centres follow
-            # each identity's own placement: right rail ديوان,
-            # top blade انقضاض, left rail برقع/خيوط, bottom bar سماء.
-            # identity 0 (current): home + discover, back to settings
+            # single identity «انقضاضة الفجر» (owner order
+            # 2026-12-21: five identities + switcher removed):
+            # photograph HOME and DISCOVER, gate on the log line
             adb shell input tap 2456 254; sleep 4
-            adb exec-out screencap -p > shots/05a-home-identity-0.png
+            adb exec-out screencap -p > shots/05a-home-dawn.png
             adb shell input tap 2456 422; sleep 3
-            adb exec-out screencap -p > shots/05a-discover-identity-0.png
+            adb exec-out screencap -p > shots/05a-discover-dawn.png
             adb shell input tap 2456 1262; sleep 3
-            # identity 1 from settings cards, home/discover on top bar
-            adb shell input tap 1614 506; sleep 3
-            adb exec-out screencap -p > shots/05b-identity-1.png
-            adb shell input tap 1550 84; sleep 4
-            adb exec-out screencap -p > shots/05b-home-identity-1.png
-            adb shell input tap 1430 84; sleep 3
-            adb exec-out screencap -p > shots/05b-discover-identity-1.png
-            adb shell input tap 855 84; sleep 3
-            # identity 2 (cards shifted by top bar), left rail nav
-            adb shell input tap 1280 674; sleep 3
-            adb exec-out screencap -p > shots/05c-identity-2.png
-            adb shell input tap 104 254; sleep 4
-            adb exec-out screencap -p > shots/05c-home-identity-2.png
-            adb shell input tap 104 422; sleep 3
-            adb exec-out screencap -p > shots/05c-discover-identity-2.png
-            adb shell input tap 104 1262; sleep 3
-            # identity 3, bottom floating bar nav
-            adb shell input tap 946 506; sleep 3
-            adb exec-out screencap -p > shots/05d-identity-3.png
-            adb shell input tap 1530 1512; sleep 4
-            adb exec-out screencap -p > shots/05d-home-identity-3.png
-            adb shell input tap 1400 1512; sleep 3
-            adb exec-out screencap -p > shots/05d-discover-identity-3.png
-            adb shell input tap 870 1512; sleep 3
-            # identity 4, left thread rail nav
-            adb shell input tap 322 506; sleep 3
-            adb exec-out screencap -p > shots/05e-identity-4.png
-            adb shell input tap 104 254; sleep 4
-            adb exec-out screencap -p > shots/05e-home-identity-4.png
-            adb shell input tap 104 422; sleep 3
-            adb exec-out screencap -p > shots/05e-discover-identity-4.png
-            adb shell input tap 104 1262; sleep 3
-            # back to identity 0 for the season + player gates
-            adb shell input tap 2259 506; sleep 3
-            adb exec-out screencap -p > shots/05f-identity-0.png
-            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING IDENTITY TOUR"; adb logcat -d > shots/logcat.txt; exit 1)
+            adb exec-out screencap -p > shots/05f-settings-dawn.png
+            adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING DAWN TOUR"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat-identities.txt
-            for i in 0 1 2 3 4; do grep -q "identity active: $i" shots/logcat-identities.txt || (echo "IDENTITY $i NOT APPLIED"; exit 1); done
+            grep -q "identity: dawn-dive single" shots/logcat-identities.txt || (echo "DAWN SINGLE IDENTITY NOT LOGGED"; exit 1)
             echo "IDENTITIES_GATE_OK"
-            for f in shots/05a-home-identity-0.png shots/05b-home-identity-1.png shots/05c-home-identity-2.png shots/05d-home-identity-3.png shots/05e-home-identity-4.png shots/05a-discover-identity-0.png shots/05b-discover-identity-1.png shots/05c-discover-identity-2.png shots/05d-discover-identity-3.png shots/05e-discover-identity-4.png; do [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1); done
+            for f in shots/05a-home-dawn.png shots/05a-discover-dawn.png shots/05f-settings-dawn.png; do [ -s "$f" ] || (echo "LAYOUT SHOT MISSING $f"; exit 1); done
             echo "LAYOUT_HOME_GATE_OK"
             # seasonal layer: auto by Riyadh date at start, manual
             # National Day preview from the settings chips (device px
             # = logical x2, fixed panel geometry), back to auto; the
             # identity and sky background must be untouched
-            adb shell input tap 650 1256; sleep 3
+            adb shell input tap 650 1212; sleep 3
             adb exec-out screencap -p > shots/05g-season-national.png
-            adb shell input tap 1879 1132; sleep 3
+            adb shell input tap 1879 1104; sleep 3
             adb exec-out screencap -p > shots/05h-season-auto.png
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED DURING SEASON SWITCH"; adb logcat -d > shots/logcat.txt; exit 1)
             adb logcat -d > shots/logcat-season.txt
