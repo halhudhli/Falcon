@@ -1356,8 +1356,9 @@ export component AppWindow inherits Window {
                     GoldButton {
                         horizontal-stretch: 3;
                         height: 60px;
-                        text: root.busy ? Str.loading : Str.play;
-                        enabled: !root.busy;
+                        // play always opens the sources page, even
+                        // while title facts still load
+                        text: Str.play;
                         clicked => { root.play-best(); }
                     }
                 }
