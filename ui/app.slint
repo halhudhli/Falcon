@@ -965,12 +965,12 @@ export component AppWindow inherits Window {
                                 : Theme.identity == 2 ? center : end;
                             spacing: 16px;
                             GoldButton {
-                                horizontal-stretch: 1;
+                                width: 260px;
                                 text: Str.login;
                                 clicked => { root.nav(0); }
                             }
                             GhostButton {
-                                horizontal-stretch: 1;
+                                width: 180px;
                                 text: Str.refresh;
                                 clicked => { root.refresh(); }
                             }
@@ -1083,10 +1083,8 @@ export component AppWindow inherits Window {
         }
         if page == 2: HorizontalLayout {
             spacing: 16px;
-            alignment: Theme.identity == 1 ? start
-                : Theme.identity == 2 ? center : end;
             GoldButton {
-                width: 180px;
+                width: 200px;
                 text: root.busy ? Str.loading : Str.search;
                 enabled: !root.busy;
                 clicked => { root.search(root.query); }
