@@ -24,6 +24,9 @@ pub struct Title {
     /// TMDB numeric id when a source carries it (addon meta
     /// `moviedb_id`, TMDB rows, Simkl/MDBList ids); 0 = unknown.
     pub tmdb_id: i64,
+    /// IMDb id (tt…) when a source carries it; stream addons key
+    /// on it even when the catalog id is tmdb:/kitsu:/other.
+    pub imdb_id: String,
     /// Production companies named by addon meta, when present.
     pub companies: Vec<CompanyRef>,
 }
@@ -135,6 +138,9 @@ pub struct Source {
     pub addon: String,
     pub headers: Vec<(String, String)>,
     pub score: i64,
+    pub quality: String, // 4K | 1080p | 720p | …
+    pub arabic: bool,
+    pub instant: bool,
 }
 
 /// One upcoming episode/release with a real source date (civil days).

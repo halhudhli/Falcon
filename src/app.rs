@@ -1429,6 +1429,8 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
         s.current_video = id.clone();
         s.episodes.clear();
         s.sources.clear();
+        s.visible_sources.clear();
+        s.source_filter = 0;
         s.music.clear();
     }
     let weak2 = weak.clone();
@@ -1445,6 +1447,8 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             ui.set_t_overview(t2.overview.clone().into());
             ui.set_episodes(ModelRc::from(Rc::new(VecModel::<UiEpisode>::default())));
             ui.set_sources(ModelRc::from(Rc::new(VecModel::<SourceRow>::default())));
+            ui.set_source_addons(ModelRc::from(Rc::new(VecModel::<SourceRow>::default())));
+            ui.set_source_filter(0);
             ui.set_t_people(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
             ui.set_t_companies(ModelRc::from(Rc::new(VecModel::<ChipRow>::default())));
             ui.set_t_people_note("تُجلب بيانات الطاقم والشركات…".into());
@@ -1491,6 +1495,10 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
             s.episodes = episodes.clone();
             s.current_video = video_id.clone();
         }
+        // Sources first: they are the point of this page and must
+        // never queue behind people/music network work (that read
+        // on the tablet as «المصادر لا تُقرأ»).
+        fetch_sources(&st2, &weak4, &title.typ, &video_id);
         // people & companies: TMDB credits with the in-app key
         // (ids + photos + logos), else name-only chips from addon
         // meta with an honest activation note.
@@ -1550,7 +1558,6 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
                 render_music(&st2, &weak4, tracks, note);
             }
         }
-        fetch_sources(&st2, &weak4, &title.typ, &video_id);
         // phase D rest: collection, verified facts, Saudi watch
         // providers — TMDB with the owner's in-app key only. Without
         // a key the meta facts stay and both notes say how to enable.
@@ -1695,49 +1702,48 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     });
 }
 
-fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str) {
-    let addons = lock(st).addons.clone();
-    let serving: Vec<addons::Addon> = addons
-        .into_iter()
-        .filter(|a| a.serves("stream", typ, video_id))
-        .collect();
-    let typ = typ.to_string();
-    let video_id = video_id.to_string();
-    let results = parallel_map(serving, 6, |a| addons::streams(&a, &typ, &video_id));
-    let mut sources = Vec::new();
-    let mut unplayable = 0usize;
-    for (list, un) in results {
-        sources.extend(list);
-        unplayable += un;
-    }
-    sources.sort_by(|a, b| b.score.cmp(&a.score));
-    sources.truncate(60);
-    {
+fn render_sources(st: &Shared, weak: &Weak<AppWindow>) {
+    let (rows, note) = {
         let mut s = lock(st);
-        s.log(format!(
-            "sources: {} playable, {} infohash/external",
-            sources.len(),
-            unplayable
-        ));
-        s.sources = sources.clone();
-    }
-    let note = if sources.is_empty() {
-        if unplayable > 0 {
-            format!("لا مصادر قابلة للتشغيل مباشرة — وُجد {unplayable} مصدر تورنت/خارجي لا يُشغَّل داخل Falcon")
+        let filter = s.source_filter;
+        s.visible_sources = s
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|(_, src)| match filter {
+                1 => src.quality == "4K",
+                2 => src.quality == "1080p",
+                3 => src.arabic,
+                4 => src.instant,
+                _ => true,
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let rows: Vec<(String, String)> = s
+            .visible_sources
+            .iter()
+            .map(|&i| (s.sources[i].label.clone(), s.sources[i].detail.clone()))
+            .collect();
+        let note = if s.sources.is_empty() {
+            s.sources_note.clone()
+        } else if rows.is_empty() {
+            "لا مصادر تطابق المرشح الحالي — يُختار «الكل» لعرض الجميع".to_string()
         } else {
-            "لا مصادر لهذا العمل من الإضافات الحالية".to_string()
-        }
-    } else {
-        format!("{} مصدرًا مرتبًا بالجودة والديبريد", sources.len())
+            format!(
+                "{} مصدرًا مرتبًا بالجودة والديبريد والترجمة العربية",
+                s.sources.len()
+            )
+        };
+        (rows, note)
     };
     let weak2 = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
             let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
-            for src in &sources {
+            for (label, detail) in &rows {
                 model.push(SourceRow {
-                    label: src.label.clone().into(),
-                    detail: src.detail.clone().into(),
+                    label: label.clone().into(),
+                    detail: detail.clone().into(),
                 });
             }
             ui.set_sources(ModelRc::from(model));
@@ -1745,6 +1751,123 @@ fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str)
             ui.set_busy(false);
         }
     });
+}
+
+fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str) {
+    let (addons, imdb_id) = {
+        let s = lock(st);
+        (
+            s.addons.clone(),
+            s.current.as_ref().map(|t| t.imdb_id.clone()).unwrap_or_default(),
+        )
+    };
+    let candidates = addons::stream_candidates(typ, video_id, &imdb_id);
+    let stream_addons: Vec<addons::Addon> = addons
+        .iter()
+        .filter(|a| a.resources.iter().any(|(r, _, _)| r == "stream"))
+        .cloned()
+        .collect();
+    // First pass: addons whose manifest declares this type/id.
+    // Second pass (only if nothing playable): every other stream
+    // addon — a manifest prefix must never silently starve the
+    // page, which is how sources «لا تُقرأ» on the tablet.
+    let serving: Vec<addons::Addon> = stream_addons
+        .iter()
+        .filter(|a| candidates.iter().any(|(t, id)| a.serves("stream", t, id)))
+        .cloned()
+        .collect();
+    let rest: Vec<addons::Addon> = stream_addons
+        .iter()
+        .filter(|a| !serving.iter().any(|s| s.name == a.name && s.base == a.base))
+        .cloned()
+        .collect();
+    let mut status: Vec<(String, String)> = Vec::new();
+    let mut sources: Vec<crate::data::Source> = Vec::new();
+    let mut unplayable = 0usize;
+    for (pass, group) in [(1, serving), (2, rest)] {
+        if group.is_empty() || (pass == 2 && !sources.is_empty()) {
+            continue;
+        }
+        let cands = candidates.clone();
+        let results = parallel_map(group, 6, |a| {
+            let mut best: Vec<crate::data::Source> = Vec::new();
+            let mut un = 0usize;
+            let mut err: Option<String> = None;
+            for (t, id) in &cands {
+                let (list, u, e) = addons::streams(&a, t, id);
+                un += u;
+                if e.is_some() {
+                    err = e;
+                }
+                if !list.is_empty() {
+                    best = list;
+                    break;
+                }
+            }
+            (a.name.clone(), best, un, err)
+        });
+        for (name, list, un, err) in results {
+            unplayable += un;
+            let line = if !list.is_empty() {
+                format!("قُرئت · {} مصدرًا", list.len())
+            } else if let Some(e) = &err {
+                format!("تعذّرت القراءة · {}", e.chars().take(60).collect::<String>())
+            } else if un > 0 {
+                format!("قُرئت · {un} تورنت/خارجي فقط")
+            } else {
+                "قُرئت · لا مصادر لهذا العمل".to_string()
+            };
+            status.push((name, line));
+            sources.extend(list);
+        }
+        lock(st).log(format!(
+            "sources pass {pass}: {} playable so far, {} infohash/external",
+            sources.len(),
+            unplayable
+        ));
+    }
+    if stream_addons.is_empty() {
+        status.push((
+            "الإضافات".to_string(),
+            "لا إضافة مصادر متصلة — يُسجَّل الدخول إلى Nuvio".to_string(),
+        ));
+    }
+    sources.sort_by(|a, b| b.score.cmp(&a.score));
+    sources.dedup_by(|a, b| a.url == b.url);
+    sources.truncate(60);
+    {
+        let mut s = lock(st);
+        s.log(format!(
+            "sources: {} playable, {} infohash/external, {} addons read",
+            sources.len(),
+            unplayable,
+            status.len()
+        ));
+        s.sources = sources;
+        s.sources_note = if s.sources.is_empty() {
+            if unplayable > 0 {
+                format!("لا مصادر قابلة للتشغيل مباشرة — وُجد {unplayable} مصدر تورنت/خارجي لا يُشغَّل داخل Falcon، ويُضغط «إعادة القراءة» للمحاولة")
+            } else {
+                "لا مصادر لهذا العمل من الإضافات الحالية — تُراجع حالة كل إضافة أدناه ويُضغط «إعادة القراءة»".to_string()
+            }
+        } else {
+            String::new()
+        };
+    }
+    let weak2 = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+            for (label, detail) in &status {
+                model.push(SourceRow {
+                    label: label.clone().into(),
+                    detail: detail.clone().into(),
+                });
+            }
+            ui.set_source_addons(ModelRc::from(model));
+        }
+    });
+    render_sources(st, weak);
 }
 
 fn push_local_progress(st: &Shared, sess: &nuvio::Session) {
@@ -2833,7 +2956,49 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     {
         let st = st.clone();
         let weak = weak.clone();
-        ui.on_play_source(move |idx| play_source(&st, &weak, idx.max(0) as usize));
+        ui.on_play_source(move |idx| {
+            let real = lock(&st)
+                .visible_sources
+                .get(idx.max(0) as usize)
+                .copied()
+                .unwrap_or(idx.max(0) as usize);
+            play_source(&st, &weak, real);
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_retry_sources(move || {
+            let (typ, video_id) = {
+                let s = lock(&st);
+                (
+                    s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(),
+                    s.current_video.clone(),
+                )
+            };
+            if typ.is_empty() || video_id.is_empty() {
+                return;
+            }
+            set_status(&weak, "تُعاد قراءة المصادر من كل إضافة…", true);
+            let pool = lock(&st).pools.net.clone();
+            let st2 = st.clone();
+            let weak2 = weak.clone();
+            pool.submit(move || fetch_sources(&st2, &weak2, &typ, &video_id));
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_set_source_filter(move |f| {
+            lock(&st).source_filter = f;
+            let weak2 = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak2.upgrade() {
+                    ui.set_source_filter(f);
+                }
+            });
+            render_sources(&st, &weak);
+        });
     }
     {
         let st = st.clone();

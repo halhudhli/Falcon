@@ -42,6 +42,20 @@ def main():
         arabic += sum(1 for s in subs if (s.get("lang") or "").startswith("ar"))
     assert arabic > 0, "no Arabic subtitles returned"
     print("subtitles OK: Arabic tracks:", arabic)
+    # Streams are really read: a public stream addon returns a
+    # stream list for a known IMDb id (infoHash entries here;
+    # the owner's debrid addons return playable urls, parsed by
+    # the same code path and unit-tested candidates).
+    stream_manifest = get("https://torrentio.strem.fun/manifest.json")
+    resources = stream_manifest.get("resources", [])
+    names = [r if isinstance(r, str) else r.get("name") for r in resources]
+    assert "stream" in names, names
+    streams = get(
+        "https://torrentio.strem.fun/stream/movie/tt0111161.json"
+    ).get("streams", [])
+    assert len(streams) > 0, "no streams returned"
+    assert all(s.get("name") or s.get("title") for s in streams[:10])
+    print("streams OK:", len(streams), "entries read for tt0111161")
     print("ADDON_PROTOCOL_OK")
 
 if __name__ == "__main__":

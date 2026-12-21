@@ -599,6 +599,8 @@ export component AppWindow inherits Window {
     in property <[Episode]> episodes;
     in property <[SourceRow]> sources;
     in property <string> sources-note: "";
+    in property <[SourceRow]> source-addons;
+    in-out property <int> source-filter: 0;
 
     in property <[Channel]> channels;
     in property <[MatchRow]> matches;
@@ -646,6 +648,8 @@ export component AppWindow inherits Window {
     callback add-addon(string);
     callback add-server(string);
     callback play-source(int);
+    callback retry-sources();
+    callback set-source-filter(int);
     callback open-episode(string);
     callback play-channel(int);
     callback play-match(int);
@@ -679,6 +683,14 @@ export component AppWindow inherits Window {
         ? root.width - 104px : root.width;
     property <length> content-h: (Theme.nav-mode == 1 || Theme.nav-mode == 3)
         ? root.height - 84px : root.height;
+    // Screen-fit grid: columns derive from the real content width
+    // so no poster is ever clipped or needs a sideways swipe;
+    // the page scrolls vertically only (owner order 2026-12-21).
+    property <length> grid-inner-w: root.content-w - Theme.page-pad * 2;
+    property <int> grid-cols-live: max(2, min(Theme.grid-cols,
+        floor(root.grid-inner-w / Theme.card-step)));
+    property <length> grid-step-live: root.grid-inner-w / root.grid-cols-live;
+    property <length> grid-card-w: min(Theme.card-w, root.grid-step-live - 16px);
 
     // ---- fixed background behind EVERY page (owner order):
     // default is «انقضاضة الفجر» — the approved dawn-dive
@@ -764,7 +776,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 alignment: center;
                 LineEdit {
-                    width: 520px;
+                    width: min(520px, root.width - 96px);
                     height: 56px;
                     placeholder-text: Str.email;
                     text <=> root.email;
@@ -774,7 +786,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 alignment: center;
                 LineEdit {
-                    width: 520px;
+                    width: min(520px, root.width - 96px);
                     height: 56px;
                     placeholder-text: Str.password;
                     input-type: root.secret ? password : text;
@@ -911,6 +923,8 @@ export component AppWindow inherits Window {
 
     // ================= HOME =================
     if page == 1: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -1272,8 +1286,7 @@ export component AppWindow inherits Window {
                 clicked => { root.search(root.query); }
             }
             LineEdit {
-                width: Theme.identity == 2 ? 760px
-                    : Theme.identity == 4 ? 520px : 640px;
+                horizontal-stretch: 1;
                 height: 56px;
                 placeholder-text: Str.search-hint;
                 text <=> root.query;
@@ -1327,10 +1340,12 @@ export component AppWindow inherits Window {
         }
         Flickable {
             vertical-stretch: 1;
-            content-height: max(self.height, ceil(root.grid.length / Theme.grid-cols) * Theme.grid-row-step + 24px);
+            content-width: self.width;
+            content-height: max(self.height, ceil(root.grid.length / root.grid-cols-live) * Theme.grid-row-step + 24px);
             for card[i] in root.grid: CardView {
-                x: parent.width - mod(i, Theme.grid-cols) * Theme.card-step - Theme.card-w;
-                y: floor(i / Theme.grid-cols) * Theme.grid-row-step;
+                x: parent.width - mod(i, root.grid-cols-live) * root.grid-step-live - root.grid-card-w;
+                y: floor(i / root.grid-cols-live) * Theme.grid-row-step;
+                width: root.grid-card-w;
                 card: card;
                 clicked => { root.open-card(card.id, card.typ); }
             }
@@ -1339,6 +1354,8 @@ export component AppWindow inherits Window {
 
     // ================= UPCOMING (عرض الكل) =================
     if page == 11: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -1444,7 +1461,7 @@ export component AppWindow inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            background: @linear-gradient(90deg, Theme.sea.with-alpha(Theme.identity == 3 ? 0.55 : 0.96) 0%, Theme.sea.with-alpha(Theme.identity == 3 ? 0.35 : 0.72) 52%, Theme.sea.with-alpha(0.25) 100%);
+            background: @linear-gradient(90deg, Theme.sea.with-alpha(Theme.identity == 3 ? 0.28 : 0.42) 0%, Theme.sea.with-alpha(0.22) 52%, Theme.sea.with-alpha(0.08) 100%);
         }
         // ديوان ledger panel right / سماء light wash / خيوط thread
         if Theme.identity == 0: Rectangle {
@@ -1478,6 +1495,8 @@ export component AppWindow inherits Window {
             commands: "M 0 120 L 2560 0 L 2560 120 Z";
         }
         ScrollView {
+            viewport-width: self.width;
+            horizontal-scrollbar-policy: always-off;
             width: parent.width;
             height: parent.height;
             VerticalLayout {
@@ -1526,29 +1545,27 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    alignment: Theme.identity == 1 ? start
-                        : Theme.identity == 2 ? center : end;
-                    spacing: 16px;
+                    spacing: 14px;
                     GoldButton {
-                        width: 220px;
+                        horizontal-stretch: 2;
                         height: 72px;
                         text: "تنزيل";
                         clicked => { root.download-best(); }
                     }
                     GoldButton {
-                        width: 260px;
+                        horizontal-stretch: 2;
                         height: 72px;
                         text: root.t-watched ? Str.watched : Str.mark-watched;
                         clicked => { root.mark-watched(); }
                     }
                     GoldButton {
-                        width: 300px;
+                        horizontal-stretch: 3;
                         height: 72px;
                         text: root.t-in-library ? Str.in-library : Str.add-library;
                         clicked => { root.toggle-library(); }
                     }
                     GoldButton {
-                        width: 320px;
+                        horizontal-stretch: 3;
                         height: 72px;
                         text: root.busy ? Str.loading : Str.play;
                         enabled: !root.busy;
@@ -1913,12 +1930,59 @@ export component AppWindow inherits Window {
                     TouchArea { clicked => { root.open-episode(ep.id); } }
                 }
                 SectionTitle { text: Str.sources; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    GhostButton {
+                        width: 190px;
+                        height: 52px;
+                        text: "إعادة القراءة";
+                        clicked => { root.retry-sources(); }
+                    }
+                    for f[i] in ["الكل", "4K", "1080p", "ترجمة عربية", "فوري"]: Rectangle {
+                        horizontal-stretch: 1;
+                        height: 52px;
+                        border-radius: Theme.btn-radius;
+                        background: root.source-filter == i
+                            ? Theme.gold.with-alpha(0.3) : Theme.panel;
+                        border-width: 1px;
+                        border-color: root.source-filter == i ? Theme.gold : Theme.line;
+                        Text {
+                            text: f;
+                            color: Theme.ivory;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.set-source-filter(i); } }
+                    }
+                }
                 if root.sources-note != "": Text {
                     text: root.sources-note;
-                    color: Theme.ivory-dim;
-                    font-size: 16px;
+                    color: Theme.ivory;
+                    font-size: 17px;
+                    font-weight: 700;
                     horizontal-alignment: right;
                     wrap: word-wrap;
+                }
+                for a in root.source-addons: HorizontalLayout {
+                    spacing: 14px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: a.detail;
+                        color: Theme.ivory-dim;
+                        font-size: 15px;
+                        horizontal-alignment: left;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: a.label;
+                        color: Theme.ivory;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
                 }
                 for src[i] in root.sources: Rectangle {
                     height: 72px;
@@ -1956,6 +2020,8 @@ export component AppWindow inherits Window {
 
     // ================= PERSON / COMPANY =================
     if page == 12: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -2396,6 +2462,8 @@ export component AppWindow inherits Window {
 
     // ================= SETTINGS =================
     if page == 7: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -2750,6 +2818,8 @@ export component AppWindow inherits Window {
 
     // ================= KEYS =================
     if page == 10: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -2816,6 +2886,8 @@ export component AppWindow inherits Window {
 
     // ================= DIAGNOSTICS =================
     if page == 9: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
@@ -2874,6 +2946,8 @@ export component AppWindow inherits Window {
 
     // ================= YOUTUBE (inside settings) =================
     if page == 13: ScrollView {
+        viewport-width: self.width;
+        horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;

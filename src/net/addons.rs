@@ -199,6 +199,12 @@ fn meta_to_title(m: &Value, addon_name: &str) -> Option<Title> {
         cast: str_list(&m["cast"]),
         director: str_list(&m["director"]),
         writer: str_list(&m["writer"]),
+        imdb_id: m["imdb_id"]
+            .as_str()
+            .or_else(|| m["imdbId"].as_str())
+            .or_else(|| m["ids"]["imdb"].as_str())
+            .unwrap_or("")
+            .to_string(),
         tmdb_id: m["moviedb_id"]
             .as_i64()
             .or_else(|| m["tmdb_id"].as_i64())
@@ -355,6 +361,9 @@ pub fn meta(addons: &[Addon], title: &mut Title) -> Vec<Episode> {
             if title.tmdb_id == 0 {
                 title.tmdb_id = full.tmdb_id;
             }
+            if title.imdb_id.is_empty() {
+                title.imdb_id = full.imdb_id;
+            }
             if title.companies.is_empty() {
                 title.companies = full.companies;
             }
@@ -434,10 +443,15 @@ fn fmt_size(bytes: u64) -> String {
 
 /// Streams from one addon. infoHash/external-only streams are counted,
 /// not offered as playable (no P2P engine in Falcon).
-pub fn streams(addon: &Addon, typ: &str, video_id: &str) -> (Vec<Source>, usize) {
+pub fn streams(
+    addon: &Addon,
+    typ: &str,
+    video_id: &str,
+) -> (Vec<Source>, usize, Option<String>) {
     let url = addon.url(&format!("/stream/{}/{}.json", typ, enc(video_id)));
-    let Ok(v) = get_json(&url) else {
-        return (Vec::new(), 0);
+    let v = match get_json(&url) {
+        Ok(v) => v,
+        Err(e) => return (Vec::new(), 0, Some(e)),
     };
     let mut out = Vec::new();
     let mut unplayable = 0usize;
@@ -484,6 +498,22 @@ pub fn streams(addon: &Addon, typ: &str, video_id: &str) -> (Vec<Source>, usize)
             if text.contains('⚡') {
                 detail_parts.push("ديبريد ⚡".to_string());
             }
+            let lower = text.to_lowercase();
+            let quality = if lower.contains("2160") || lower.contains("4k") {
+                "4K"
+            } else if lower.contains("1080") {
+                "1080p"
+            } else if lower.contains("720") {
+                "720p"
+            } else if lower.contains("480") {
+                "480p"
+            } else {
+                ""
+            }
+            .to_string();
+            if !quality.is_empty() {
+                detail_parts.insert(1.min(detail_parts.len()), quality.clone());
+            }
             out.push(Source {
                 url: stream_url.to_string(),
                 label,
@@ -491,10 +521,46 @@ pub fn streams(addon: &Addon, typ: &str, video_id: &str) -> (Vec<Source>, usize)
                 addon: addon.name.clone(),
                 headers,
                 score: score_source(&text, bytes),
+                arabic: lower.contains("arabic") || text.contains("عربي"),
+                instant: text.contains('⚡')
+                    || lower.contains("cached")
+                    || lower.contains("instant"),
+                quality,
             });
         }
     }
-    (out, unplayable)
+    (out, unplayable, None)
+}
+
+/// (type, id) pairs to try for streams, most specific first.
+/// Catalog ids are often tmdb:/kitsu: while stream addons key on
+/// the IMDb id, and anime is served as series by most addons;
+/// trying only the catalog pair read as «المصادر لا تُقرأ».
+pub fn stream_candidates(typ: &str, video_id: &str, imdb_id: &str) -> Vec<(String, String)> {
+    let mut ids = vec![video_id.to_string()];
+    if !imdb_id.is_empty() {
+        // episode suffix :season:episode rides onto the imdb id
+        let suffix = video_id
+            .split_once(':')
+            .filter(|(head, _)| head.starts_with("tt"))
+            .map(|(_, rest)| format!(":{rest}"))
+            .unwrap_or_default();
+        let cand = format!("{imdb_id}{suffix}");
+        if !ids.contains(&cand) {
+            ids.push(cand);
+        }
+    }
+    let mut types = vec![typ.to_string()];
+    if typ == "anime" {
+        types.push("series".to_string());
+    }
+    let mut out = Vec::new();
+    for id in &ids {
+        for t in &types {
+            out.push((t.clone(), id.clone()));
+        }
+    }
+    out
 }
 
 /// Subtitle URLs from one addon: (lang, url). Arabic sorted first by caller.
@@ -545,6 +611,15 @@ mod tests {
         assert_eq!(out[0].1, today - 1);
         assert_eq!(out[1].0, "الموسم 2 · الحلقة 5 — العودة");
         assert_eq!(out[1].1, today + 4);
+    }
+
+    #[test]
+    fn stream_candidates_cover_imdb_and_anime() {
+        let c = stream_candidates("anime", "kitsu:123:1", "tt999");
+        assert!(c.contains(&("series".into(), "tt999".into())));
+        assert!(c.contains(&("anime".into(), "kitsu:123:1".into())));
+        let e = stream_candidates("series", "tt111:2:3", "tt111");
+        assert_eq!(e, vec![("series".into(), "tt111:2:3".into())]);
     }
 
     #[test]
