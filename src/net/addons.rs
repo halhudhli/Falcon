@@ -78,7 +78,15 @@ pub fn fetch_manifest(url: &str) -> Result<Addon, String> {
         .trim_end_matches("/manifest.json")
         .trim_end_matches('/')
         .to_string();
-    let v = get_json(&full)?;
+    // Error carries host only: addon URLs embed user config.
+    let host = full.split('/').nth(2).unwrap_or("إضافة").to_string();
+    let v = get_json(&full).map_err(|e| {
+        let kind = if e.contains("timed out") || e.contains("timeout") { "انتهت المهلة" }
+            else if e.contains("404") { "404" }
+            else if e.contains("403") { "403" }
+            else { "تعذّر الاتصال" };
+        format!("{host}: {kind}")
+    })?;
     let mut resources = Vec::new();
     if let Some(list) = v["resources"].as_array() {
         for r in list {

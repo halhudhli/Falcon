@@ -405,13 +405,44 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
         let mut cont_titles: Vec<Title> = Vec::new();
         let mut note = String::new();
         if let Some(mut sess) = session {
-            match nuvio::addon_urls(&sess) {
-                Ok(mut urls) => {
+            match nuvio::account_addons(&sess) {
+                Ok(all_rows) => {
+                    let profiles = nuvio::profiles_full(&sess);
+                    let pid = nuvio::pick_profile(&all_rows, &profiles);
+                    let pname = profiles.iter().find(|(i, _, _)| *i == pid)
+                        .map(|(_, n, _)| n.clone()).unwrap_or_default();
+                    let mut urls: Vec<String> = Vec::new();
+                    let mut disabled = 0usize;
+                    for r in all_rows.iter().filter(|r| r.profile_id == pid) {
+                        if !r.enabled { disabled += 1; continue; }
+                        if !urls.contains(&r.url) { urls.push(r.url.clone()); }
+                    }
+                    let account_count = urls.len();
+                    // Last-good cache (encrypted with the keys): a
+                    // transient account failure must not blank the
+                    // addons the owner already had.
+                    if account_count > 0 {
+                        let mut s = lock(&st2);
+                        s.keys.insert("account_addons_cache".to_string(), urls.join("\n"));
+                        s.profile_id = pid;
+                        if !profiles.is_empty() {
+                            s.profiles = profiles.iter().map(|(_, n, _)| n.clone()).collect();
+                        }
+                        s.persist();
+                    } else {
+                        let cached: Vec<String> = lock(&st2).keys.get("account_addons_cache")
+                            .cloned().unwrap_or_default().lines()
+                            .map(|u| u.trim().to_string())
+                            .filter(|u| u.starts_with("http")).collect();
+                        if !cached.is_empty() { urls = cached; }
+                    }
                     for u in lock(&st2).keys.get("manual_addons").cloned().unwrap_or_default().lines() {
                         let u = u.trim().to_string();
                         if u.starts_with("http") && !urls.contains(&u) { urls.push(u); }
                     }
-                    let fetched = parallel_map(urls, 6, |u| addons::fetch_manifest(&u));
+                    let fetched = parallel_map(urls, 6, |u| {
+                        addons::fetch_manifest(&u).or_else(|_| addons::fetch_manifest(&u))
+                    });
                     let mut ok = Vec::new();
                     let mut failed = Vec::new();
                     for r in fetched {
@@ -423,13 +454,21 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                     {
                         let mut s = lock(&st2);
                         s.log(format!(
-                            "addons: {} ok, {} failed",
-                            ok.len(),
-                            failed.len()
+                            "addons: profile {pid} account {account_count}, {} ok, {} failed, {disabled} disabled",
+                            ok.len(), failed.len()
                         ));
+                        s.addons_note = if account_count == 0 && ok.is_empty() {
+                            format!("الحساب رجع صفر إضافة مفعّلة في كل الملفات — يُتحقق من إضافات ملف {pname} في Nuvio ثم تُعاد القراءة")
+                        } else if account_count == 0 {
+                            format!("الحساب رجع صفر إضافة — تُعرض آخر قراءة ناجحة ({} إضافة) وتُعاد القراءة بزر التحديث", ok.len())
+                        } else {
+                            format!("قُرئت {} من {account_count} إضافة من ملف {pname} في الحساب{}", ok.len(),
+                                if failed.is_empty() { String::new() } else { format!(" — تعذّرت {}", failed.len()) })
+                        };
                         s.addons = ok.clone();
                         s.failed_addons = failed;
                     }
+                    render_addons(&st2, &weak2);
                     // catalogs in account order, capped fan-out
                     let mut jobs: Vec<(usize, addons::CatalogDef)> = Vec::new();
                     for (i, a) in ok.iter().enumerate() {
@@ -528,6 +567,8 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                 }
                 Err(e) => {
                     note = format!("تعذّر سحب الإضافات: {e}");
+                    lock(&st2).addons_note = note.clone();
+                    render_addons(&st2, &weak2);
                 }
             }
         }
@@ -2365,7 +2406,7 @@ fn play_channel_at(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
 }
 
 fn render_addons(st: &Shared, weak: &Weak<AppWindow>) {
-    let (addons, failed) = { let s = lock(st); (s.addons.clone(), s.failed_addons.clone()) };
+    let (addons, failed, note) = { let s = lock(st); (s.addons.clone(), s.failed_addons.clone(), s.addons_note.clone()) };
     let weak2 = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         let Some(ui) = weak2.upgrade() else { return };
@@ -2378,6 +2419,7 @@ fn render_addons(st: &Shared, weak: &Weak<AppWindow>) {
             model.push(SourceRow { label: "إضافة متعذّرة".into(), detail: f.clone().into() });
         }
         ui.set_addon_rows(ModelRc::from(model));
+        ui.set_addons_note(note.into());
     });
 }
 

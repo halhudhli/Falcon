@@ -136,18 +136,20 @@ export global Theme {
         : identity == 4 ? "Almarai" : "IBM Plex Sans Arabic";
 
     // geometry: دفتري حاد / شفرة / برقع ناعم / سماء مستديرة / خيط
-    out property <length> card-radius: identity == 1 ? 2px
+    // Owner order 2026-12-21: no sharp corners on any poster,
+    // card, button, panel, field or badge in any identity.
+    out property <length> card-radius: identity == 1 ? 20px
         : identity == 2 ? 26px
         : identity == 3 ? 30px
-        : identity == 4 ? 12px : 8px;
-    out property <length> btn-radius: identity == 1 ? 2px
+        : identity == 4 ? 20px : 20px;
+    out property <length> btn-radius: identity == 1 ? 20px
         : identity == 2 ? 26px
         : identity == 3 ? 28px
-        : identity == 4 ? 10px : 6px;
-    out property <length> panel-radius: identity == 1 ? 4px
+        : identity == 4 ? 20px : 20px;
+    out property <length> panel-radius: identity == 1 ? 22px
         : identity == 2 ? 24px
         : identity == 3 ? 28px
-        : identity == 4 ? 14px : 10px;
+        : identity == 4 ? 22px : 22px;
     out property <length> hero-h: identity == 1 ? 470px
         : identity == 2 ? 620px
         : identity == 3 ? 510px

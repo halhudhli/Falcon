@@ -18,6 +18,9 @@ pub struct State {
     pub session: Option<Session>,
     pub addons: Vec<Addon>,
     pub failed_addons: Vec<String>,
+    /// Honest addon-read state line for settings (counts/profile).
+    pub addons_note: String,
+    pub profile_id: i64,
     pub rows: Vec<RowData>,
     pub titles: HashMap<String, Title>,
     pub current: Option<Title>,
@@ -101,6 +104,8 @@ impl State {
             session: None,
             addons: Vec::new(),
             failed_addons: Vec::new(),
+            addons_note: String::new(),
+            profile_id: 1,
             rows: Vec::new(),
             titles: HashMap::new(),
             current: None,
