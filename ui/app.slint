@@ -1104,9 +1104,7 @@ export component AppWindow inherits Window {
                 padding-left: Theme.page-pad;
                 padding-right: Theme.page-pad;
                 Rectangle {
-                    width: Theme.identity == 0 ? 420px
-                        : Theme.identity == 2 ? 180px
-                        : Theme.identity == 4 ? 400px : 0px;
+                    horizontal-stretch: 1;
                 }
                 Rectangle {
                     horizontal-stretch: 1;
@@ -1159,12 +1157,12 @@ export component AppWindow inherits Window {
                                 : Theme.identity == 2 ? center : end;
                             spacing: 16px;
                             GoldButton {
-                                width: Theme.identity == 4 ? 210px : 280px;
+                                horizontal-stretch: 1;
                                 text: Str.login;
                                 clicked => { root.nav(0); }
                             }
                             GhostButton {
-                                width: Theme.identity == 4 ? 170px : 220px;
+                                horizontal-stretch: 1;
                                 text: Str.refresh;
                                 clicked => { root.refresh(); }
                             }
