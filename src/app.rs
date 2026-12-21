@@ -379,7 +379,11 @@ fn account_line(st: &Shared) -> String {
             s.profiles.first().cloned().unwrap_or_else(|| sess.email.clone()),
             s.addons.len()
         ),
-        None => "دون حساب".to_string(),
+        None => if s.account_note.is_empty() {
+            "دون حساب — يُسجَّل الدخول إلى Nuvio".to_string()
+        } else {
+            format!("دون حساب — {}", s.account_note)
+        },
     }
 }
 
@@ -571,6 +575,14 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                     render_addons(&st2, &weak2);
                 }
             }
+        }
+        if lock(&st2).session.is_none() {
+            let mut s = lock(&st2);
+            if s.addons_note.is_empty() {
+                s.addons_note = "لا جلسة Nuvio — تُقرأ الإضافات بعد تسجيل الدخول".into();
+            }
+            drop(s);
+            render_addons(&st2, &weak2);
         }
         if !tmdb_key.is_empty() {
             rows.extend(tmdb::trending_rows(&tmdb_key));
@@ -2687,6 +2699,12 @@ fn play_yt(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
 /// ornament only, never layout/fonts/navigation/text colours.
 /// Logs only on change so the 300ms tick can re-check the date.
 fn apply_season(ui: &AppWindow, st: &Shared) {
+    // Owner order: one identity only — seasonal layer removed.
+    let _ = st;
+    ui.global::<Theme>().set_season(0);
+    ui.set_season_note("".into());
+    if true { return; }
+    #[allow(unreachable_code)]
     let (mode, manual) = {
         let s = lock(st);
         (s.season_mode, s.season_manual)
@@ -2845,11 +2863,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             let weak2 = weak.clone();
             pool.submit(move || match nuvio::login(&email, &password) {
                 Ok(sess) => {
-                    {
+                    let saved = {
                         let mut s = lock(&st2);
                         s.session = Some(sess);
-                        s.persist();
-                        s.log("nuvio login ok");
+                        s.account_note.clear();
+                        let ok = s.persist();
+                        s.log(format!("nuvio login ok, session_saved={ok}"));
+                        ok
+                    };
+                    if !saved {
+                        set_status(&weak2, "سُجّل الدخول لكن تعذّر حفظ الجلسة مشفرة — تُعاد المحاولة", false);
                     }
                     let weak3 = weak2.clone();
                     let _ = slint::invoke_from_event_loop(move || {
