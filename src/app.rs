@@ -588,6 +588,9 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             );
                         }
                     }
+                    let profs = nuvio::profiles(&sess);
+                    if !profs.is_empty() { lock(&st2).profiles = profs; }
+                    let lib = nuvio::library_pull(&sess, pid);
                     {
                         let mut s = lock(&st2);
                         s.log(format!("account pull: progress {} rows, library {} items, profile {pid}", progress.len(), lib.len()));
@@ -595,9 +598,6 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
                             s.addons_note = format!("{} · متابعة مشاهدة {} · مكتبة {}", s.addons_note, progress.len(), lib.len());
                         }
                     }
-                    let profs = nuvio::profiles(&sess);
-                    if !profs.is_empty() { lock(&st2).profiles = profs; }
-                    let lib = nuvio::library_pull(&sess, pid);
                     if !lib.is_empty() {
                         let items: Vec<Title> = lib.into_iter().map(|(id, typ, name, poster, background)| Title {
                             id, typ, name, poster, background, ..Default::default()

@@ -149,7 +149,7 @@ pub fn profiles_full(s: &Session) -> Vec<(i64, String, bool)> {
 pub fn profiles_result(s: &Session) -> Result<Vec<(i64, String, bool)>, String> {
     let v = rpc(s, "sync_pull_profiles", json!({}))?;
     let rows = v.as_array().cloned().unwrap_or_default();
-    rows.iter()
+    Ok(rows.iter()
         .filter_map(|r| {
             Some((
                 r["profile_index"].as_i64()?,
@@ -157,8 +157,7 @@ pub fn profiles_result(s: &Session) -> Result<Vec<(i64, String, bool)>, String> 
                 r["uses_primary_addons"].as_bool().unwrap_or(false),
             ))
         })
-        .collect();
-    Ok(rows)
+        .collect())
 }
 
 pub fn parse_addon_rows(v: &Value) -> Vec<AccountAddon> {
