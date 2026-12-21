@@ -2665,131 +2665,112 @@ export component AppWindow inherits Window {
     // Pressing play on the title page lands here; only entering
     // this page pulls addons from the Nuvio server and asks every
     // stream addon, each announced by name with its state.
-    if page == 14: Rectangle {
+    if page == 14: VerticalLayout {
         x: root.content-x;
         y: root.content-y;
         width: root.content-w;
         height: root.content-h;
-        clip: true;
+        padding: 40px;
+        spacing: 16px;
+        HorizontalLayout {
+            alignment: space-between;
+            GhostButton { width: 160px; height: 52px; text: Str.back; clicked => { root.back(); } }
+            SectionTitle { text: Str.sources; }
+        }
+        Text {
+            text: root.t-name;
+            color: Theme.ivory;
+            font-family: Theme.display-font;
+            font-size: 38px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            GhostButton { horizontal-stretch: 1; height: 52px; text: "إعادة القراءة"; clicked => { root.retry-sources(); } }
+            GhostButton { horizontal-stretch: 1; height: 52px; text: "فوري"; clicked => { root.set-source-filter(4); } }
+            GhostButton { horizontal-stretch: 1; height: 52px; text: "ترجمة عربية"; clicked => { root.set-source-filter(3); } }
+            GhostButton { horizontal-stretch: 1; height: 52px; text: "1080p"; clicked => { root.set-source-filter(2); } }
+            GhostButton { horizontal-stretch: 1; height: 52px; text: "4K"; clicked => { root.set-source-filter(1); } }
+            GoldButton { horizontal-stretch: 1; height: 52px; text: "الكل"; clicked => { root.set-source-filter(0); } }
+        }
+        if root.sources-note != "": Text {
+            text: root.sources-note;
+            color: Theme.ivory;
+            font-size: 17px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
         ScrollView {
-            width: parent.width;
-            height: parent.height;
+            vertical-stretch: 1;
             content-width: self.width;
             horizontal-scrollbar-policy: always-off;
-            viewport-y: 0;
             VerticalLayout {
-                width: parent.width;
-            padding: Theme.page-pad;
-            spacing: 18px;
-            HorizontalLayout {
-                alignment: space-between;
-                GhostButton { width: 160px; height: 52px; text: Str.back; clicked => { root.back(); } }
-                SectionTitle { text: Str.sources; }
-            }
-            Text {
-                text: root.t-name;
-                color: Theme.ivory;
-                font-family: Theme.display-font;
-                font-size: 40px;
-                font-weight: 700;
-                horizontal-alignment: right;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                GhostButton {
-                    width: 190px;
-                    height: 52px;
-                    text: "إعادة القراءة";
-                    clicked => { root.retry-sources(); }
-                }
-                for f[i] in ["الكل", "4K", "1080p", "ترجمة عربية", "فوري"]: Rectangle {
-                    horizontal-stretch: 1;
-                    height: 52px;
+                spacing: 10px;
+                for a in root.source-addons: Rectangle {
+                    height: 36px;
                     border-radius: Theme.btn-radius;
-                    background: root.source-filter == i
-                        ? Theme.gold.with-alpha(0.3) : Theme.panel;
+                    background: Theme.panel;
                     border-width: 1px;
-                    border-color: root.source-filter == i ? Theme.gold : Theme.line;
-                    Text {
-                        text: f;
-                        color: Theme.ivory;
-                        font-size: 16px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    border-color: Theme.line;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 14px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: a.detail;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: left;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: a.label;
+                            color: Theme.ivory;
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
-                    TouchArea { clicked => { root.set-source-filter(i); } }
+                    TouchArea { clicked => { root.set-source-addon(a.label); } }
                 }
-            }
-            if root.sources-note != "": Text {
-                text: root.sources-note;
-                color: Theme.ivory;
-                font-size: 17px;
-                font-weight: 700;
-                horizontal-alignment: right;
-                wrap: word-wrap;
-            }
-            for a in root.source-addons: Rectangle {
-                height: 34px;
-                border-radius: Theme.btn-radius;
-                background: Theme.panel;
-                border-width: 1px;
-                border-color: Theme.line;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 14px;
-                    Text {
-                        horizontal-stretch: 1;
-                    text: a.detail;
-                    color: Theme.ivory-dim;
-                    font-size: 15px;
-                    horizontal-alignment: left;
-                    overflow: elide;
-                }
-                    Text {
-                        text: a.label;
-                        color: Theme.ivory;
-                        font-size: 15px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
-                        overflow: elide;
+                for src[i] in root.sources: Rectangle {
+                    height: 62px;
+                    border-radius: Theme.panel-radius;
+                    background: src.dim ? Theme.panel.with-alpha(0.45)
+                        : i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
+                    border-width: 1px;
+                    border-color: src.dim ? Theme.line : i == 0 ? Theme.gold : Theme.line;
+                    opacity: src.dim ? 0.55 : 1;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: src.label;
+                            color: Theme.ivory;
+                            font-size: 18px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: src.detail;
+                            color: Theme.ivory-dim;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
                     }
+                    TouchArea { clicked => { root.play-source(i); } }
                 }
-                TouchArea { clicked => { root.set-source-addon(a.label); } }
-            }
-            for src[i] in root.sources: Rectangle {
-                height: 60px;
-                border-radius: Theme.panel-radius;
-                background: src.dim ? Theme.panel.with-alpha(0.45)
-                    : i == 0 ? Theme.gold.with-alpha(0.13) : Theme.panel;
-                border-width: 1px;
-                border-color: src.dim ? Theme.line : i == 0 ? Theme.gold : Theme.line;
-                opacity: src.dim ? 0.55 : 1;
-                VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: src.label;
-                        color: Theme.ivory;
-                        font-size: 18px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: src.detail;
-                        color: Theme.ivory-dim;
-                        font-size: 15px;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                }
-                TouchArea { clicked => { root.play-source(i); } }
-            }
             }
         }
     }
