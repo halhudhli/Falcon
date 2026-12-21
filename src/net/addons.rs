@@ -221,17 +221,66 @@ pub fn catalog_row(addon: &Addon, def: &CatalogDef) -> Option<RowData> {
     let titles: Vec<Title> = metas
         .iter()
         .filter_map(|m| meta_to_title(m, &addon.name))
-        .take(40)
+        .take(24)
         .collect();
     if titles.is_empty() {
         return None;
     }
-    let title = if def.name.is_empty() {
-        addon.name.clone()
-    } else {
-        format!("{} — {}", def.name, addon.name)
-    };
+    let title = arabic_catalog_title(&def.name, &def.typ);
     Some(RowData { title, titles })
+}
+
+/// Clean Arabic section title; never the raw English catalog
+/// name plus addon name («Trending Series — Nuvio Catalog Addon»
+/// on the tablet). Unknown names pass through trimmed, alone.
+pub fn arabic_catalog_title(name: &str, typ: &str) -> String {
+    let n = name.trim().to_lowercase();
+    let known: &[(&str, &str)] = &[
+        ("trending", "الرائج الآن"),
+        ("popular movies", "أفلام شائعة"),
+        ("popular series", "مسلسلات شائعة"),
+        ("popular", "الشائع"),
+        ("top rated", "الأعلى تقييمًا"),
+        ("critically acclaimed", "إشادة النقاد"),
+        ("new and upcoming", "جديد وقادم"),
+        ("new and returning", "جديد وعائد"),
+        ("documentar", "وثائقيات"),
+        ("international", "عالمي"),
+        ("independent", "مستقل ومهرجانات"),
+        ("christmas", "أجواء الميلاد"),
+        ("anime", "أنمي"),
+        ("kids", "عائلي"),
+        ("family", "عائلي"),
+        ("action", "حركة"),
+        ("comedy", "كوميديا"),
+        ("drama", "دراما"),
+        ("horror", "رعب"),
+        ("romance", "رومانسي"),
+        ("sci-fi", "خيال علمي"),
+        ("science fiction", "خيال علمي"),
+        ("thriller", "إثارة"),
+        ("crime", "جريمة"),
+        ("mystery", "غموض"),
+        ("animation", "رسوم متحركة"),
+        ("recent", "الأحدث"),
+        ("latest", "الأحدث"),
+        ("featured", "مختارات"),
+        ("recommended", "مقترح"),
+        ("discover", "اكتشاف"),
+        ("catalog", "الكتالوج"),
+        ("movies", "أفلام"),
+        ("series", "مسلسلات"),
+        ("shows", "مسلسلات"),
+    ];
+    for (k, ar) in known {
+        if n.contains(k) {
+            return ar.to_string();
+        }
+    }
+    if name.trim().is_empty() {
+        return if typ == "series" { "مسلسلات" } else { "أفلام" }.to_string();
+    }
+    name.trim().to_string()
 }
 
 pub fn search_in(addon: &Addon, query: &str) -> Vec<Title> {

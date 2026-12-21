@@ -52,21 +52,77 @@ fn decode_image(bytes: &[u8], w: u32, h: u32) -> Option<SharedPixelBuffer<slint:
     Some(SharedPixelBuffer::clone_from_slice(img.as_raw(), iw, ih))
 }
 
-/// Fetch one image on the image pool, deliver pixels to the UI thread.
+/// Poster cache: decoded pixels in memory (bounded) + raw bytes
+/// on disk, so scrolling back or reopening never re-downloads a
+/// poster — the blue empty posters on the tablet were every
+/// render re-fetching hundreds of full-size images with no cache.
+static IMG_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, SharedPixelBuffer<slint::Rgba8Pixel>>>> =
+    std::sync::Mutex::new(None);
+
+fn img_cache_key(url: &str, w: u32) -> String {
+    // shrink TMDB posters to card size at the source
+    let url = url
+        .replace("/t/p/original/", "/t/p/w342/")
+        .replace("/t/p/w500/", "/t/p/w342/")
+        .replace("/t/p/w780/", "/t/p/w342/");
+    format!("{w}:{url}")
+}
+
 fn load_image(st: &Shared, url: String, w: u32, h: u32, apply: impl FnOnce(Image) + Send + 'static) {
     if url.is_empty() {
         return;
     }
+    let key = img_cache_key(&url, w);
+    let fetch_url = key.split_once(':').map(|(_, u)| u.to_string()).unwrap_or(url);
+    {
+        let mut guard = IMG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = guard.get_or_insert_with(Default::default);
+        if let Some(buf) = cache.get(&key).cloned() {
+            let _ = slint::invoke_from_event_loop(move || {
+                apply(Image::from_rgba8(buf));
+            });
+            return;
+        }
+    }
     let pool = lock(st).pools.img.clone();
     pool.submit(move || {
-        if let Ok(bytes) = crate::net::get_bytes(&url) {
+        let disk = crate::store::data_dir()
+            .join("imgcache")
+            .join(format!("{:x}", md5ish(&key)));
+        let bytes = std::fs::read(&disk).ok().or_else(|| {
+            let b = crate::net::get_bytes(&fetch_url).ok()?;
+            if let Some(parent) = disk.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&disk, &b);
+            Some(b)
+        });
+        if let Some(bytes) = bytes {
             if let Some(buf) = decode_image(&bytes, w, h) {
+                {
+                    let mut guard = IMG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                    let cache = guard.get_or_insert_with(Default::default);
+                    if cache.len() > 400 {
+                        cache.clear();
+                    }
+                    cache.insert(key, buf.clone());
+                }
                 let _ = slint::invoke_from_event_loop(move || {
                     apply(Image::from_rgba8(buf));
                 });
             }
         }
     });
+}
+
+fn md5ish(s: &str) -> u64 {
+    // FNV-1a, enough for a cache filename
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
 }
 
 fn toast(weak: &Weak<AppWindow>, msg: &str) {
@@ -189,7 +245,7 @@ pub fn render_rows(st: &Shared, weak: &Weak<AppWindow>) {
                 if t.poster.is_empty() {
                     continue;
                 }
-                load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+                load_image(&st2, t.poster.clone(), 252, 378, move |img| {
                     CONTINUE_CARDS.with(|m| {
                         if let Some(cards) = m.borrow().as_ref() {
                             if let Some(mut c) = cards.row_data(ci) {
@@ -220,7 +276,7 @@ pub fn render_rows(st: &Shared, weak: &Weak<AppWindow>) {
                 if t.poster.is_empty() {
                     continue;
                 }
-                load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+                load_image(&st2, t.poster.clone(), 252, 378, move |img| {
                     ROWS_MODEL.with(|m| {
                         if let Some(model) = m.borrow().as_ref() {
                             if let Some(row) = model.row_data(ri) {
@@ -252,7 +308,7 @@ fn render_grid(st: &Shared, weak: &Weak<AppWindow>, titles: Vec<Title>) {
             if t.poster.is_empty() {
                 continue;
             }
-            load_image(&st2, t.poster.clone(), 336, 504, move |img| {
+            load_image(&st2, t.poster.clone(), 252, 378, move |img| {
                 GRID_MODEL.with(|m| {
                     if let Some(model) = m.borrow().as_ref() {
                         if let Some(mut c) = model.row_data(ci) {
@@ -301,7 +357,7 @@ fn render_upcoming(st: &Shared, weak: &Weak<AppWindow>) {
             if u.title.poster.is_empty() {
                 continue;
             }
-            load_image(&st2, u.title.poster.clone(), 336, 504, move |img| {
+            load_image(&st2, u.title.poster.clone(), 252, 378, move |img| {
                 UPCOMING_MODEL.with(|m| {
                     if let Some(model) = m.borrow().as_ref() {
                         if let Some(mut c) = model.row_data(ci) {
@@ -487,6 +543,13 @@ pub fn refresh_account(st: &Shared, weak: &Weak<AppWindow>) {
         }
         if lock(&st2).generation != gen {
             return; // superseded
+        }
+        {
+            let mut seen_rows = HashSet::new();
+            rows.retain(|r| seen_rows.insert(r.title.clone()));
+            for r in &mut rows {
+                r.titles.truncate(24);
+            }
         }
         if !rows.is_empty() {
             store::cache_write("home", &rows_to_json(&rows));

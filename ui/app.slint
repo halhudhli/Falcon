@@ -923,7 +923,7 @@ export component AppWindow inherits Window {
 
     // ================= HOME =================
     if page == 1: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -1354,7 +1354,7 @@ export component AppWindow inherits Window {
 
     // ================= UPCOMING (عرض الكل) =================
     if page == 11: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -1454,9 +1454,10 @@ export component AppWindow inherits Window {
         clip: true;
         Image {
             width: parent.width;
-            height: parent.height;
+            height: parent.height * 0.52;
             source: root.t-backdrop;
             image-fit: cover;
+            opacity: 0.92;
         }
         Rectangle {
             width: parent.width;
@@ -1495,7 +1496,7 @@ export component AppWindow inherits Window {
             commands: "M 0 120 L 2560 0 L 2560 120 Z";
         }
         ScrollView {
-            viewport-width: self.width;
+            content-width: self.width;
             horizontal-scrollbar-policy: always-off;
             width: parent.width;
             height: parent.height;
@@ -2020,7 +2021,7 @@ export component AppWindow inherits Window {
 
     // ================= PERSON / COMPANY =================
     if page == 12: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -2462,7 +2463,7 @@ export component AppWindow inherits Window {
 
     // ================= SETTINGS =================
     if page == 7: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -2818,7 +2819,7 @@ export component AppWindow inherits Window {
 
     // ================= KEYS =================
     if page == 10: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -2886,7 +2887,7 @@ export component AppWindow inherits Window {
 
     // ================= DIAGNOSTICS =================
     if page == 9: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
@@ -2946,7 +2947,7 @@ export component AppWindow inherits Window {
 
     // ================= YOUTUBE (inside settings) =================
     if page == 13: ScrollView {
-        viewport-width: self.width;
+        content-width: self.width;
         horizontal-scrollbar-policy: always-off;
         x: root.content-x;
         y: root.content-y;
