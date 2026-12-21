@@ -218,7 +218,8 @@ jobs:
             adb shell am start -n com.halhudhli.falcon/android.app.NativeActivity --es open_typ movie --es open_id tt0111161
             sleep 10
             adb exec-out screencap -p > shots/06d-title.png
-            for y in 700 800 900; do for x in 400 900 1400 2000; do adb shell input tap $x $y; sleep 1; done; done
+            # one precise tap on the play button (rightmost action)
+            adb shell input tap 1970 910
             sleep 8
             adb exec-out screencap -p > shots/06e-sources.png
             adb logcat -d > shots/logcat-sources.txt
