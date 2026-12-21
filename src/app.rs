@@ -2437,6 +2437,7 @@ fn open_sources_page_forced(st: &Shared, weak: &Weak<AppWindow>, force_page: boo
             ui.set_sources_note("تُسحب المصادر من سيرفر Nuvio ومن كل إضافة بث…".into());
             ui.set_page(14);
             ui.set_busy(true);
+            crate::log_stage(&format!("sources page set, page={}", ui.get_page()));
         }
     });
     set_status(weak, "تُسحب المصادر من السيرفر والإضافات…", true);

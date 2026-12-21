@@ -222,6 +222,8 @@ jobs:
             adb shell input tap 1970 910
             sleep 8
             adb exec-out screencap -p > shots/06e-sources.png
+            sleep 6
+            adb exec-out screencap -p > shots/06f-sources-late.png
             adb logcat -d > shots/logcat-sources.txt
             grep -q "sources page opened" shots/logcat-sources.txt || (echo "SOURCES PAGE DID NOT OPEN"; exit 1)
             grep -E "sources page opened|sources server pull|sources:" shots/logcat-sources.txt | tail -5
