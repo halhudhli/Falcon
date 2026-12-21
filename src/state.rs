@@ -20,6 +20,8 @@ pub struct State {
     pub failed_addons: Vec<String>,
     /// Honest addon-read state line for settings (counts/profile).
     pub addons_note: String,
+    /// Explicit account state reason (never silent «دون حساب»).
+    pub account_note: String,
     pub profile_id: i64,
     pub rows: Vec<RowData>,
     pub titles: HashMap<String, Title>,
@@ -103,6 +105,7 @@ impl State {
             addons: Vec::new(),
             failed_addons: Vec::new(),
             addons_note: String::new(),
+            account_note: String::new(),
             profile_id: 1,
             rows: Vec::new(),
             titles: HashMap::new(),
@@ -180,7 +183,9 @@ impl State {
         }
     }
 
-    pub fn persist(&self) {
+    /// Returns false when a session exists but could not be
+    /// encrypted/stored, so callers can say so instead of silence.
+    pub fn persist(&self) -> bool {
         let mut doc = store::settings_read();
         doc["legacy_vo"] = json!(self.legacy_vo);
         // v2 key: the dawn artwork became the default, so an old
@@ -203,8 +208,13 @@ impl State {
                 "email": s.email,
             })
             .to_string();
-            if let Some(blob) = bridge::secure_encrypt(&plain) {
-                doc["session_enc"] = json!(blob);
+            match bridge::secure_encrypt(&plain) {
+                Some(blob) => doc["session_enc"] = json!(blob),
+                None => {
+                    crate::log_stage("session persist FAILED: secure_encrypt unavailable");
+                    store::settings_write(&doc);
+                    return false;
+                }
             }
         } else {
             doc["session_enc"] = Value::Null;
@@ -216,6 +226,7 @@ impl State {
             }
         }
         store::settings_write(&doc);
+        true
     }
 
     pub fn load_persisted(&mut self) {
@@ -232,16 +243,36 @@ impl State {
                 .filter_map(|v| v.as_str().map(|s| s.to_string()))
                 .collect();
         }
-        if let Some(blob) = doc["session_enc"].as_str() {
-            if let Some(plain) = bridge::secure_decrypt(blob) {
-                if let Ok(v) = serde_json::from_str::<Value>(&plain) {
-                    self.session = Some(Session {
-                        access_token: v["access_token"].as_str().unwrap_or("").to_string(),
-                        refresh_token: v["refresh_token"].as_str().unwrap_or("").to_string(),
-                        user_id: v["user_id"].as_str().unwrap_or("").to_string(),
-                        email: v["email"].as_str().unwrap_or("").to_string(),
-                    });
+        match doc["session_enc"].as_str() {
+            Some(blob) if !blob.is_empty() => {
+                match bridge::secure_decrypt(blob)
+                    .and_then(|p| serde_json::from_str::<Value>(&p).ok())
+                {
+                    Some(v) => {
+                        let sess = Session {
+                            access_token: v["access_token"].as_str().unwrap_or("").to_string(),
+                            refresh_token: v["refresh_token"].as_str().unwrap_or("").to_string(),
+                            user_id: v["user_id"].as_str().unwrap_or("").to_string(),
+                            email: v["email"].as_str().unwrap_or("").to_string(),
+                        };
+                        if sess.access_token.is_empty() && sess.refresh_token.is_empty() {
+                            self.account_note = "جلسة محفوظة فارغة — يُسجَّل الدخول من جديد".into();
+                            crate::log_stage("session restore: empty tokens");
+                        } else {
+                            crate::log_stage("session restored from Keystore blob");
+                            self.session = Some(sess);
+                        }
+                    }
+                    None => {
+                        self.account_note =
+                            "تعذّرت استعادة الجلسة المحفوظة — يُسجَّل الدخول من جديد".into();
+                        crate::log_stage("session restore FAILED: decrypt/parse");
+                    }
                 }
+            }
+            _ => {
+                self.account_note = "لا جلسة محفوظة — يُسجَّل الدخول إلى Nuvio".into();
+                crate::log_stage("session restore: no saved blob");
             }
         }
         if let Some(blob) = doc["keys_enc"].as_str() {
