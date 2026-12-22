@@ -5,6 +5,12 @@ import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.util.Rational;
+import android.app.PictureInPictureParams;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -17,7 +23,6 @@ import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -121,6 +126,14 @@ public class PlayerActivity extends Activity {
 
     private LinearLayout bottomBar;
     private LinearLayout topBar;
+    private LinearLayout centerBar;
+    private TextView playPauseBtn;
+    private TextView speedBtn;
+    private TextView aspectBtn;
+    private TextView endsLabel;
+    private TextView lockBtn;
+    private boolean controlsLocked;
+    private int aspectMode;
     private SeekBar seekBar;
     private TextView timeLabel;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -264,7 +277,8 @@ public class PlayerActivity extends Activity {
         pendingResume = startSecs > 1 ? startSecs : -1;
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(10, 22, 38));
+        root.setBackgroundColor(Color.BLACK);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         status = new TextView(this);
         status.setTextColor(Color.rgb(245, 217, 168));
         status.setTextSize(19);
@@ -272,96 +286,25 @@ public class PlayerActivity extends Activity {
         status.setText("يُفتح البث…\n" + title);
         root.addView(status, matchParent());
         setContentView(root);
-
-        topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.addView(controlButton("رجوع", v -> finish()));
-        TextView titleView = new TextView(this);
-        titleView.setText(title);
-        titleView.setTextColor(Color.rgb(255, 246, 232));
-        titleView.setTextSize(20);
-        titleView.setPadding(24, 8, 24, 8);
-        topBar.addView(titleView);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        tp.gravity = Gravity.TOP;
-        tp.setMargins(24, 24, 24, 24);
-        topBar.setLayoutParams(tp);
-        root.addView(topBar);
-
-        bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout seekRow = new LinearLayout(this);
-        seekRow.setOrientation(LinearLayout.HORIZONTAL);
-        seekRow.setGravity(Gravity.CENTER_VERTICAL);
-        timeLabel = new TextView(this);
-        timeLabel.setText("0:00 / 0:00");
-        timeLabel.setTextColor(Color.rgb(255, 246, 232));
-        timeLabel.setTextSize(16);
-        seekRow.addView(timeLabel);
-        seekBar = new SeekBar(this);
-        seekBar.setMax(1000);
-        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int p, boolean u) {}
-            @Override public void onStartTrackingTouch(SeekBar b) {
-                userSeeking = true;
-                showControls();
-            }
-            @Override public void onStopTrackingTouch(SeekBar b) {
-                userSeeking = false;
-                double dur = snapDur;
-                if (dur > 0) {
-                    double target = dur * b.getProgress() / 1000.0;
-                    executeMpv(() -> mpvView.getMpv().command(
-                            new String[]{"seek", String.valueOf(target), "absolute"}));
-                }
-                showControls();
-            }
-        });
-        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        bottomBar.addView(seekRow);
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.addView(controlButton("إيقاف/تشغيل", v -> togglePause()));
-        controls.addView(controlButton("رجوع ١٠", v -> seek(-10)));
-        controls.addView(controlButton("تقديم ١٠", v -> seek(10)));
-        controls.addView(controlButton("المصادر", v -> showSourcesDialog()));
-        controls.addView(controlButton("الترجمة", v -> showTrackDialog("sub")));
-        controls.addView(controlButton("الصوت", v -> showTrackDialog("audio")));
-        controls.addView(controlButton("السرعة", v -> cycleSpeed()));
-        controls.addView(controlButton("حجم الترجمة", v -> cycleSubSize()));
-        controls.addView(controlButton("توقيت الترجمة", v -> cycleSubDelay()));
-        controls.addView(controlButton("مؤقّت النوم", v -> cycleSleep()));
-        bottomBar.addView(controls);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        cp.gravity = Gravity.BOTTOM;
-        cp.setMargins(24, 24, 24, 36);
-        bottomBar.setLayoutParams(cp);
-        root.addView(bottomBar);
+        buildPlayerChrome();
 
         // Mawj ErrorModal: retry + sources, inside the player (§9.1).
         errorBar = new LinearLayout(this);
         errorBar.setOrientation(LinearLayout.HORIZONTAL);
         errorBar.setGravity(Gravity.CENTER);
-        errorBar.addView(controlButton("إعادة المحاولة", v -> retry()));
-        errorBar.addView(controlButton("المصادر", v -> showSourcesDialog()));
+        errorBar.addView(capsuleButton("إعادة المحاولة", v -> retry()));
+        errorBar.addView(capsuleButton("المصادر", v -> showSourcesDialog()));
         FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
         ep.gravity = Gravity.CENTER;
-        ep.setMargins(24, 180, 24, 24);
+        ep.setMargins(dp(24), dp(180), dp(24), dp(24));
         errorBar.setLayoutParams(ep);
         errorBar.setVisibility(View.GONE);
         root.addView(errorBar);
         showControls();
         Log.i(TAG, "player controls ready seekbar track-dialog sleep-timer autohide"
-                + " retry sources alt-sources=" + altSources.size());
+                + " retry sources mawj-shape alt-sources=" + altSources.size());
 
         requestAudioFocus();
         if (!startMpv()) {
@@ -419,14 +362,278 @@ public class PlayerActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT);
     }
 
-    private Button controlButton(String text, View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextColor(Color.rgb(255, 246, 232));
-        b.setBackgroundColor(Color.argb(165, 18, 35, 58));
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable rounded(int argb, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(argb);
+        g.setCornerRadius(dp((int) radiusDp));
+        return g;
+    }
+
+    private GradientDrawable circleBg(int argb) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(argb);
+        g.setStroke(dp(1), Color.argb(90, 255, 255, 255));
+        return g;
+    }
+
+    /** Circular translucent icon button, Mawj player shape. */
+    private TextView circleButton(String glyph, int sizeDp, float textSp,
+                                  View.OnClickListener click) {
+        TextView b = new TextView(this);
+        b.setText(glyph);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(textSp);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(circleBg(Color.argb(70, 10, 14, 22)));
         b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        b.setLayoutParams(lp);
         return b;
     }
+
+    /** Dark capsule button with spacing, Mawj bottom bar shape. */
+    private TextView capsuleButton(String text, View.OnClickListener click) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(15);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(10), dp(18), dp(10));
+        b.setBackground(rounded(Color.argb(235, 24, 30, 42), 999));
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(5), dp(4), dp(5), dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private String seasonEpisodeLabel() {
+        String[] parts = meta.split("\t", -1);
+        if (parts.length >= 3) {
+            String[] v = parts[2].split(":");
+            if (v.length >= 3) {
+                return "الموسم " + v[v.length - 2] + " · الحلقة " + v[v.length - 1];
+            }
+        }
+        return "";
+    }
+
+    /** Mawj player chrome: title+back top-right, icons top-left,
+     *  translucent circles centre, dark rounded bottom bar. */
+    private void buildPlayerChrome() {
+        // ---- top bar (RTL: first child is rightmost) ----
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        topBar.setPadding(dp(18), dp(14), dp(18), dp(10));
+        topBar.setBackgroundColor(Color.argb(120, 0, 0, 0));
+        topBar.addView(circleButton("→", 52, 22, v -> finish()));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String se = seasonEpisodeLabel();
+        if (!se.isEmpty()) {
+            TextView seView = new TextView(this);
+            seView.setText(se);
+            seView.setTextColor(Color.argb(210, 255, 255, 255));
+            seView.setTextSize(13);
+            titles.addView(seView);
+        }
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(24);
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titles.addView(titleView);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.setMargins(dp(10), 0, dp(10), 0);
+        titles.setLayoutParams(titleLp);
+        topBar.addView(titles);
+        lockBtn = circleButton("🔒", 52, 19, v -> setControlsLocked(!controlsLocked));
+        topBar.addView(lockBtn);
+        topBar.addView(circleButton("⧉", 52, 20, v -> enterPip()));
+        topBar.addView(circleButton("☰", 52, 20, v -> showSourcesDialog()));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        tp.gravity = Gravity.TOP;
+        topBar.setLayoutParams(tp);
+        root.addView(topBar);
+
+        // ---- centre transport circles ----
+        centerBar = new LinearLayout(this);
+        centerBar.setOrientation(LinearLayout.HORIZONTAL);
+        centerBar.setGravity(Gravity.CENTER);
+        centerBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        centerBar.addView(circleButton("↺10", 76, 20, v -> { seek(-10); showControls(); }));
+        playPauseBtn = circleButton("❚❚", 92, 30, v -> togglePause());
+        centerBar.addView(playPauseBtn);
+        centerBar.addView(circleButton("↻10", 76, 20, v -> { seek(10); showControls(); }));
+        FrameLayout.LayoutParams cenp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        cenp.gravity = Gravity.CENTER;
+        centerBar.setLayoutParams(cenp);
+        root.addView(centerBar);
+
+        // ---- bottom dark rounded bar ----
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bottomBar.setPadding(dp(22), dp(12), dp(22), dp(14));
+        bottomBar.setBackground(rounded(Color.argb(242, 13, 17, 26), 26));
+        LinearLayout seekRow = new LinearLayout(this);
+        seekRow.setOrientation(LinearLayout.HORIZONTAL);
+        seekRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        seekRow.setGravity(Gravity.CENTER_VERTICAL);
+        timeLabel = new TextView(this);
+        timeLabel.setText("‏0:00 / 0:00‏");
+        timeLabel.setTextDirection(View.TEXT_DIRECTION_LTR);
+        timeLabel.setTextColor(Color.WHITE);
+        timeLabel.setTextSize(14);
+        seekRow.addView(timeLabel);
+        seekBar = new SeekBar(this);
+        seekBar.setMax(1000);
+        seekBar.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable track = rounded(Color.argb(90, 255, 255, 255), 999);
+        GradientDrawable fill = rounded(Color.rgb(232, 197, 119), 999);
+        LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{
+                track, new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        seekBar.setProgressDrawable(layers);
+        GradientDrawable thumb = new GradientDrawable();
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setColor(Color.WHITE);
+        thumb.setSize(dp(14), dp(14));
+        seekBar.setThumb(thumb);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean u) {}
+            @Override public void onStartTrackingTouch(SeekBar b) {
+                userSeeking = true;
+                showControls();
+            }
+            @Override public void onStopTrackingTouch(SeekBar b) {
+                userSeeking = false;
+                double dur = snapDur;
+                if (dur > 0) {
+                    double target = dur * b.getProgress() / 1000.0;
+                    executeMpv(() -> mpvView.getMpv().command(
+                            new String[]{"seek", String.valueOf(target), "absolute"}));
+                }
+                showControls();
+            }
+        });
+        LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        seekRow.addView(seekBar, seekLp);
+        bottomBar.addView(seekRow);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.addView(capsuleButton("الترجمات  CC", v -> showTrackDialog("sub")));
+        controls.addView(capsuleButton("الصوت", v -> showTrackDialog("audio")));
+        speedBtn = capsuleButton("السرعة  ×1", v -> cycleSpeed());
+        controls.addView(speedBtn);
+        aspectBtn = capsuleButton("الأبعاد  ملاءمة", v -> cycleAspect());
+        controls.addView(aspectBtn);
+        controls.addView(capsuleButton("المزيد  ✦", v -> showMoreDialog()));
+        View spacer = new View(this);
+        controls.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        endsLabel = new TextView(this);
+        endsLabel.setTextColor(Color.argb(220, 255, 255, 255));
+        endsLabel.setTextSize(14);
+        endsLabel.setVisibility(View.GONE);
+        controls.addView(endsLabel);
+        // Next-episode data does not reach the player yet (stage د);
+        // the button stays hidden rather than dead.
+        TextView nextBtn = capsuleButton("الحلقة التالية  ⏭", v -> {});
+        nextBtn.setVisibility(View.GONE);
+        controls.addView(nextBtn);
+        bottomBar.addView(controls);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        cp.gravity = Gravity.BOTTOM;
+        cp.setMargins(dp(18), dp(12), dp(18), dp(16));
+        bottomBar.setLayoutParams(cp);
+        root.addView(bottomBar);
+    }
+
+    private void setControlsLocked(boolean locked) {
+        controlsLocked = locked;
+        if (lockBtn != null) lockBtn.setText(locked ? "🔓" : "🔒");
+        if (locked) {
+            uiHandler.removeCallbacks(hideControls);
+            if (bottomBar != null) bottomBar.setVisibility(View.GONE);
+            if (centerBar != null) centerBar.setVisibility(View.GONE);
+            if (topBar != null) topBar.setVisibility(View.VISIBLE);
+            Toast.makeText(this, "قُفلت عناصر التحكم", Toast.LENGTH_SHORT).show();
+        } else {
+            showControls();
+        }
+    }
+
+    private void enterPip() {
+        try {
+            PictureInPictureParams params = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9)).build();
+            enterPictureInPictureMode(params);
+        } catch (Throwable t) {
+            Toast.makeText(this, "صورة داخل صورة غير متاحة هنا",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Mawj resize cycle (§6): Fit / Fill / Zoom. */
+    private void cycleAspect() {
+        aspectMode = (aspectMode + 1) % 3;
+        String[] labels = {"ملاءمة", "ملء", "تكبير"};
+        executeMpv(() -> {
+            if (aspectMode == 0) {
+                mpvView.getMpv().setPropertyString("keepaspect", "yes");
+                mpvView.getMpv().setPropertyDouble("panscan", 0);
+            } else if (aspectMode == 1) {
+                mpvView.getMpv().setPropertyString("keepaspect", "no");
+                mpvView.getMpv().setPropertyDouble("panscan", 0);
+            } else {
+                mpvView.getMpv().setPropertyString("keepaspect", "yes");
+                mpvView.getMpv().setPropertyDouble("panscan", 1);
+            }
+        });
+        if (aspectBtn != null) aspectBtn.setText("الأبعاد  " + labels[aspectMode]);
+        showControls();
+    }
+
+    private void showMoreDialog() {
+        showControls();
+        String[] items = {"المصادر", "حجم الترجمة", "توقيت الترجمة", "مؤقّت النوم"};
+        new AlertDialog.Builder(this)
+                .setTitle("المزيد")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) showSourcesDialog();
+                    else if (which == 1) cycleSubSize();
+                    else if (which == 2) cycleSubDelay();
+                    else cycleSleep();
+                })
+                .show();
+    }
+
 
     private boolean startMpv() {
         try {
@@ -1043,10 +1250,18 @@ public class PlayerActivity extends Activity {
     }
 
     private void setControlsVisible(boolean show) {
+        if (controlsLocked) {
+            controlsShown = true;
+            if (topBar != null) topBar.setVisibility(View.VISIBLE);
+            if (bottomBar != null) bottomBar.setVisibility(View.GONE);
+            if (centerBar != null) centerBar.setVisibility(View.GONE);
+            return;
+        }
         controlsShown = show;
         int vis = show ? View.VISIBLE : View.GONE;
         if (bottomBar != null) bottomBar.setVisibility(vis);
         if (topBar != null) topBar.setVisibility(vis);
+        if (centerBar != null) centerBar.setVisibility(vis);
     }
 
     private void showControls() {
@@ -1077,7 +1292,7 @@ public class PlayerActivity extends Activity {
         if (!userSeeking && dur > 0) {
             seekBar.setProgress((int) (1000 * pos / dur));
         }
-        String label = fmtTime(pos) + " / " + fmtTime(dur);
+        String label = "\u2066" + fmtTime(pos) + " / " + fmtTime(dur) + "\u2069";
         if (snapCache) {
             label += "  ·  يُحمَّل…";
             if (snapCachePct >= 0) label += " " + (int) snapCachePct + "%";
@@ -1085,6 +1300,14 @@ public class PlayerActivity extends Activity {
             if (!speed.isEmpty()) label += "  ·  " + speed;
         }
         timeLabel.setText(label);
+        if (playPauseBtn != null) playPauseBtn.setText(snapPaused ? "▶" : "❚❚");
+        if (endsLabel != null && dur > 0 && pos < dur) {
+            long endMs = System.currentTimeMillis() + (long) ((dur - pos) * 1000);
+            String hhmm = new java.text.SimpleDateFormat("HH:mm", Locale.US)
+                    .format(new java.util.Date(endMs));
+            endsLabel.setText("ينتهي  \u2066" + hhmm + "\u2069");
+            endsLabel.setVisibility(View.VISIBLE);
+        }
     }
 
     private void cycleSleep() {
@@ -1167,8 +1390,14 @@ public class PlayerActivity extends Activity {
             Double speed = mpvView.getMpv().getPropertyDouble("speed");
             double next = speed == null ? 1.25 : speed >= 2.0 ? 0.75 : speed + 0.25;
             mpvView.getMpv().setPropertyDouble("speed", next);
-            postUi(() -> Toast.makeText(this, "السرعة " + next + "×",
-                    Toast.LENGTH_SHORT).show());
+            postUi(() -> {
+                if (speedBtn != null) {
+                    speedBtn.setText("السرعة  ×" + (next == Math.floor(next)
+                            ? String.valueOf((int) next) : String.valueOf(next)));
+                }
+                Toast.makeText(this, "السرعة " + next + "×",
+                        Toast.LENGTH_SHORT).show();
+            });
         });
     }
 
@@ -1259,7 +1488,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (!released.get() && !isFinishing()) {
+        if (!released.get() && !isFinishing() && !isInPictureInPictureMode()) {
             lastProgressSave = 0;
             saveProgress(snapPos);
             if (!snapPaused) {
@@ -1272,8 +1501,8 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        // Mawj §7: ON_STOP pauses (no PiP yet in Falcon).
-        if (!released.get()) {
+        // Mawj §7: ON_STOP pauses unless in picture-in-picture.
+        if (!released.get() && !isInPictureInPictureMode()) {
             userPaused = true;
             executeMpv(() -> mpvView.getMpv().setPropertyBoolean("pause", true));
         }

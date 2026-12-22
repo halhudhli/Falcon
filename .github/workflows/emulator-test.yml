@@ -232,6 +232,7 @@ jobs:
             # player gate: safe path, headers, subtitles, fd monitor
             adb shell am start -n com.halhudhli.falcon/com.halhudhli.falcon.PlayerActivity --es url "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" --es title "mpv-test" --es headers 'User-Agent:FalconGate' --es subtitles "https://raw.githubusercontent.com/opensubtitles/opensubtitles-api/master/README.md"
             sleep 22
+            adb shell input tap 1280 300; sleep 1
             adb exec-out screencap -p > shots/07-player.png
             adb logcat -d > shots/logcat.txt
             grep -E "FalconPlayer|libmpv|falcon-fd" shots/logcat.txt | tail -30 || true
@@ -249,6 +250,7 @@ jobs:
             grep -q "fence guard armed" shots/logcat.txt || (echo "FENCE GUARD MISSING"; exit 1)
             grep -q "player audio focus requested" shots/logcat.txt || (echo "AUDIO FOCUS MISSING"; exit 1)
             grep -q "retry sources" shots/logcat.txt || (echo "RETRY/SOURCES CONTROLS MISSING"; exit 1)
+            grep -q "mawj-shape" shots/logcat.txt || (echo "MAWJ PLAYER SHAPE MISSING"; exit 1)
             echo "PLAYER_GATE_OK"
             adb shell input keyevent 4; sleep 4
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED AFTER PLAYER"; adb logcat -d > shots/logcat.txt; exit 1)

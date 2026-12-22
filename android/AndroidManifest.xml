@@ -48,7 +48,9 @@
             android:label="Falcon Player"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true" />
         <receiver
             android:name=".EpisodeAlertReceiver"
             android:exported="false" />
