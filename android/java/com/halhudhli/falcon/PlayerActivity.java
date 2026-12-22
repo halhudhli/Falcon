@@ -4,7 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -25,6 +29,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -127,11 +132,18 @@ public class PlayerActivity extends Activity {
     private LinearLayout bottomBar;
     private LinearLayout topBar;
     private LinearLayout centerBar;
-    private TextView playPauseBtn;
-    private TextView speedBtn;
-    private TextView aspectBtn;
+    private IconView playPauseBtn;
+    private TextView speedValue;
+    private TextView aspectValue;
+    private TextView subsValue;
     private TextView endsLabel;
-    private TextView lockBtn;
+    private IconView lockBtn;
+    private View topShade;
+    private View bottomShade;
+    private LinearLayout panel;
+    private Typeface plexRegular;
+    private Typeface plexBold;
+    private Typeface ruqaaBold;
     private boolean controlsLocked;
     private int aspectMode;
     private SeekBar seekBar;
@@ -695,31 +707,308 @@ public class PlayerActivity extends Activity {
         return g;
     }
 
-    /** Circular translucent icon button, Mawj player shape. */
-    private TextView circleButton(String glyph, int sizeDp, float textSp,
-                                  View.OnClickListener click) {
-        TextView b = new TextView(this);
-        b.setText(glyph);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(textSp);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(circleBg(Color.argb(70, 10, 14, 22)));
+    // ---- HTML player shape (shkl-mshgwl-falcon), copied literally ----
+    // Colours: gold #d9b26a, ink #f5f1e8, muted 62%, glass rgba(10,14,22,.72),
+    // glass-2 rgba(16,22,34,.86), line white 14%, radius 22.
+    private static final int GOLD = Color.rgb(217, 178, 106);
+    private static final int INK = Color.rgb(245, 241, 232);
+    private static final int MUTED = Color.argb(158, 245, 241, 232);
+    private static final int LINE = Color.argb(36, 255, 255, 255);
+
+    private Typeface font(String asset, Typeface fallback) {
+        try {
+            return Typeface.createFromAsset(getAssets(), asset);
+        } catch (Throwable t) {
+            return fallback;
+        }
+    }
+
+    private void loadPlayerFonts() {
+        if (plexRegular != null) return;
+        plexRegular = font("IBMPlexSansArabic-Regular.ttf", Typeface.DEFAULT);
+        plexBold = font("IBMPlexSansArabic-Bold.ttf", Typeface.DEFAULT_BOLD);
+        ruqaaBold = font("ArefRuqaa-Bold.ttf", plexBold);
+    }
+
+    private GradientDrawable glass(int argb, float radiusDp, int strokeArgb) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(argb);
+        g.setCornerRadius(dp((int) radiusDp));
+        g.setStroke(Math.max(1, dp(1)), strokeArgb);
+        return g;
+    }
+
+    /** Stroke icon drawn from the HTML SVG paths (24x24 viewBox). */
+    class IconView extends View {
+        String icon;
+        String secs = "";
+        int tint = INK;
+        IconView(String icon) {
+            super(PlayerActivity.this);
+            this.icon = icon;
+        }
+        void setIcon(String icon) { this.icon = icon; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w = getWidth(), h = getHeight();
+            float u = Math.min(w, h) / 24f;
+            float ox = (w - 24 * u) / 2f, oy = (h - 24 * u) / 2f;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(tint);
+            p.setStrokeWidth(1.9f * u);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStyle(Paint.Style.STROKE);
+            Path path = new Path();
+            switch (icon) {
+                case "back":
+                    path.moveTo(ox + 4 * u, oy + 12 * u);
+                    path.lineTo(ox + 19 * u, oy + 12 * u);
+                    path.moveTo(ox + 13 * u, oy + 5 * u);
+                    path.lineTo(ox + 20 * u, oy + 12 * u);
+                    path.lineTo(ox + 13 * u, oy + 19 * u);
+                    c.drawPath(path, p);
+                    break;
+                case "lock":
+                case "unlock":
+                    c.drawRoundRect(new RectF(ox + 5 * u, oy + 11 * u,
+                            ox + 19 * u, oy + 20 * u), 2 * u, 2 * u, p);
+                    path.moveTo(ox + 8 * u, oy + 11 * u);
+                    path.lineTo(ox + 8 * u, oy + 8 * u);
+                    path.arcTo(new RectF(ox + 8 * u, oy + 4 * u,
+                            ox + 16 * u, oy + 12 * u), 180, 180);
+                    if ("lock".equals(icon)) path.lineTo(ox + 16 * u, oy + 11 * u);
+                    c.drawPath(path, p);
+                    break;
+                case "pip":
+                    c.drawRoundRect(new RectF(ox + 3 * u, oy + 5 * u,
+                            ox + 21 * u, oy + 19 * u), 2.5f * u, 2.5f * u, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawRoundRect(new RectF(ox + 12.5f * u, oy + 12 * u,
+                            ox + 18.5f * u, oy + 16.5f * u), u, u, p);
+                    break;
+                case "sources":
+                    path.moveTo(ox + 12 * u, oy + 3 * u);
+                    path.lineTo(ox + 3 * u, oy + 8 * u);
+                    path.lineTo(ox + 12 * u, oy + 13 * u);
+                    path.lineTo(ox + 21 * u, oy + 8 * u);
+                    path.close();
+                    path.moveTo(ox + 3 * u, oy + 13 * u);
+                    path.lineTo(ox + 12 * u, oy + 18 * u);
+                    path.lineTo(ox + 21 * u, oy + 13 * u);
+                    c.drawPath(path, p);
+                    break;
+                case "pause":
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawRoundRect(new RectF(ox + 6 * u, oy + 4.5f * u,
+                            ox + 10.2f * u, oy + 19.5f * u), 1.4f * u, 1.4f * u, p);
+                    c.drawRoundRect(new RectF(ox + 13.8f * u, oy + 4.5f * u,
+                            ox + 18 * u, oy + 19.5f * u), 1.4f * u, 1.4f * u, p);
+                    break;
+                case "play":
+                    p.setStyle(Paint.Style.FILL);
+                    path.moveTo(ox + 8 * u, oy + 5.2f * u);
+                    path.lineTo(ox + 8 * u, oy + 18.8f * u);
+                    path.lineTo(ox + 20 * u, oy + 12 * u);
+                    path.close();
+                    c.drawPath(path, p);
+                    break;
+                case "rew":
+                case "fwd": {
+                    boolean fwd = "fwd".equals(icon);
+                    RectF arc = new RectF(ox + 4 * u, oy + 4 * u,
+                            ox + 20 * u, oy + 20 * u);
+                    if (fwd) {
+                        path.arcTo(arc, -55, -300);
+                        path.moveTo(ox + 20 * u, oy + 4.5f * u);
+                        path.lineTo(ox + 20 * u, oy + 9.5f * u);
+                        path.lineTo(ox + 15 * u, oy + 9.5f * u);
+                    } else {
+                        path.arcTo(arc, 235, 300);
+                        path.moveTo(ox + 4 * u, oy + 4.5f * u);
+                        path.lineTo(ox + 4 * u, oy + 9.5f * u);
+                        path.lineTo(ox + 9 * u, oy + 9.5f * u);
+                    }
+                    c.drawPath(path, p);
+                    if (!secs.isEmpty()) {
+                        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        t.setColor(tint);
+                        t.setTextAlign(Paint.Align.CENTER);
+                        t.setTypeface(plexBold);
+                        t.setTextSize(4.4f * u);
+                        c.drawText(secs, w / 2f, oy + 16.2f * u, t);
+                    }
+                    break;
+                }
+                case "cc":
+                    c.drawRoundRect(new RectF(ox + 2.5f * u, oy + 5 * u,
+                            ox + 21.5f * u, oy + 19 * u), 3 * u, 3 * u, p);
+                    path.arcTo(new RectF(ox + 6 * u, oy + 9.5f * u,
+                            ox + 11 * u, oy + 14.5f * u), -55, -250);
+                    path.arcTo(new RectF(ox + 13 * u, oy + 9.5f * u,
+                            ox + 18 * u, oy + 14.5f * u), -55, -250);
+                    c.drawPath(path, p);
+                    break;
+                case "audio":
+                    path.moveTo(ox + 4 * u, oy + 9.5f * u);
+                    path.lineTo(ox + 4 * u, oy + 14.5f * u);
+                    path.lineTo(ox + 7.5f * u, oy + 14.5f * u);
+                    path.lineTo(ox + 12 * u, oy + 18.5f * u);
+                    path.lineTo(ox + 12 * u, oy + 5.5f * u);
+                    path.lineTo(ox + 7.5f * u, oy + 9.5f * u);
+                    path.close();
+                    path.arcTo(new RectF(ox + 12 * u, oy + 8 * u,
+                            ox + 18 * u, oy + 16 * u), -55, 110);
+                    path.arcTo(new RectF(ox + 12 * u, oy + 5 * u,
+                            ox + 22 * u, oy + 19 * u), -55, 110);
+                    c.drawPath(path, p);
+                    break;
+                case "speed":
+                    path.arcTo(new RectF(ox + 3.5f * u, oy + 5 * u,
+                            ox + 20.5f * u, oy + 22 * u), 165, 210);
+                    path.moveTo(ox + 12 * u, oy + 15.5f * u);
+                    path.lineTo(ox + 15.8f * u, oy + 9 * u);
+                    c.drawPath(path, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(ox + 12 * u, oy + 15.8f * u, 1.3f * u, p);
+                    break;
+                case "aspect":
+                    c.drawRoundRect(new RectF(ox + 3 * u, oy + 6 * u,
+                            ox + 21 * u, oy + 18 * u), 2 * u, 2 * u, p);
+                    path.moveTo(ox + 7 * u, oy + 10 * u);
+                    path.lineTo(ox + 7 * u, oy + 14 * u);
+                    path.moveTo(ox + 17 * u, oy + 10 * u);
+                    path.lineTo(ox + 17 * u, oy + 14 * u);
+                    path.moveTo(ox + 7 * u, oy + 12 * u);
+                    path.lineTo(ox + 10 * u, oy + 12 * u);
+                    path.moveTo(ox + 14 * u, oy + 12 * u);
+                    path.lineTo(ox + 17 * u, oy + 12 * u);
+                    c.drawPath(path, p);
+                    break;
+                case "sparkle":
+                    p.setStyle(Paint.Style.FILL);
+                    path.moveTo(ox + 11 * u, oy + 3.5f * u);
+                    path.lineTo(ox + 12.3f * u, oy + 8 * u);
+                    path.lineTo(ox + 17 * u, oy + 9.3f * u);
+                    path.lineTo(ox + 12.3f * u, oy + 10.6f * u);
+                    path.lineTo(ox + 11 * u, oy + 15.1f * u);
+                    path.lineTo(ox + 9.7f * u, oy + 10.6f * u);
+                    path.lineTo(ox + 5 * u, oy + 9.3f * u);
+                    path.lineTo(ox + 9.7f * u, oy + 8 * u);
+                    path.close();
+                    path.moveTo(ox + 18.2f * u, oy + 13.8f * u);
+                    path.lineTo(ox + 19 * u, oy + 16.5f * u);
+                    path.lineTo(ox + 21.7f * u, oy + 17.3f * u);
+                    path.lineTo(ox + 19 * u, oy + 18.1f * u);
+                    path.lineTo(ox + 18.2f * u, oy + 20.8f * u);
+                    path.lineTo(ox + 17.4f * u, oy + 18.1f * u);
+                    path.lineTo(ox + 14.7f * u, oy + 17.3f * u);
+                    path.lineTo(ox + 17.4f * u, oy + 16.5f * u);
+                    path.close();
+                    c.drawPath(path, p);
+                    break;
+                case "next":
+                    p.setStyle(Paint.Style.FILL);
+                    path.moveTo(ox + 6 * u, oy + 5 * u);
+                    path.lineTo(ox + 6 * u, oy + 19 * u);
+                    path.lineTo(ox + 16 * u, oy + 12 * u);
+                    path.close();
+                    c.drawPath(path, p);
+                    c.drawRect(ox + 17.5f * u, oy + 5 * u,
+                            ox + 19.5f * u, oy + 19 * u, p);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    /** .circle-btn: 56dp, rgba(8,12,20,.55), 1px line, icon 24. */
+    private IconView circleButton(String icon, View.OnClickListener click) {
+        IconView b = new IconView(icon);
+        b.setBackground(glass(Color.argb(140, 8, 12, 20), 999, LINE));
+        b.setPadding(dp(16), dp(16), dp(16), dp(16));
         b.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
-        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
         b.setLayoutParams(lp);
         return b;
     }
 
-    /** Dark capsule button with spacing, Mawj bottom bar shape. */
+    /** Centre transport circle: seek 104dp / play 132dp, bg .34, border .42. */
+    private IconView centreButton(String icon, int sizeDp, String secs,
+                                  View.OnClickListener click) {
+        IconView b = new IconView(icon);
+        b.secs = secs;
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(Color.argb(87, 6, 10, 16));
+        g.setStroke(Math.max(1, dp(1)), Color.argb(107, 255, 255, 255));
+        b.setBackground(g);
+        int pad = sizeDp >= 132 ? dp(35) : dp(25);
+        b.setPadding(pad, pad - dp(8), pad, pad + dp(8));
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        lp.setMargins(dp(42), 0, dp(42), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** .cap: radius 17, glass, label 16/600 over value 12.5 muted, icon 22. */
+    private LinearLayout capsule(String label, String value, String icon,
+                                 boolean gold, View.OnClickListener click,
+                                 TextView[] valueOut) {
+        LinearLayout cap = new LinearLayout(this);
+        cap.setOrientation(LinearLayout.HORIZONTAL);
+        cap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        cap.setGravity(Gravity.CENTER_VERTICAL);
+        cap.setPadding(dp(18), dp(9), dp(18), dp(9));
+        cap.setBackground(glass(gold ? Color.argb(18, 217, 178, 106)
+                        : Color.argb(11, 255, 255, 255), 17,
+                gold ? Color.argb(140, 217, 178, 106) : LINE));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView lab = new TextView(this);
+        lab.setText(label);
+        lab.setTextColor(gold ? GOLD : INK);
+        lab.setTextSize(16);
+        lab.setTypeface(plexBold);
+        lab.setSingleLine(true);
+        texts.addView(lab);
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextColor(gold ? Color.argb(191, 217, 178, 106) : MUTED);
+        val.setTextSize(12.5f);
+        val.setTypeface(plexRegular);
+        val.setSingleLine(true);
+        texts.addView(val);
+        if (valueOut != null) valueOut[0] = val;
+        cap.addView(texts);
+        IconView ic = new IconView(icon);
+        ic.tint = gold ? GOLD : INK;
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        ilp.setMargins(dp(10), 0, 0, 0);
+        ic.setLayoutParams(ilp);
+        cap.addView(ic);
+        cap.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(5), 0, dp(5), 0);
+        cap.setLayoutParams(lp);
+        return cap;
+    }
+
+    /** Plain capsule for the error bar. */
     private TextView capsuleButton(String text, View.OnClickListener click) {
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
+        b.setTextColor(INK);
+        b.setTextSize(16);
+        b.setTypeface(plexBold);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(18), dp(10), dp(18), dp(10));
-        b.setBackground(rounded(Color.argb(235, 24, 30, 42), 999));
+        b.setBackground(glass(Color.argb(184, 10, 14, 22), 17, LINE));
         b.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -727,6 +1016,64 @@ public class PlayerActivity extends Activity {
         lp.setMargins(dp(5), dp(4), dp(5), dp(4));
         b.setLayoutParams(lp);
         return b;
+    }
+
+    /** .panel: glass-2, radius 20, width 400, above the bottom bar. */
+    private void showPanel(String title, String[] labels, boolean[] selected,
+                           java.util.function.IntConsumer onPick) {
+        hidePanel();
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        panel.setPadding(dp(18), dp(18), dp(18), dp(18));
+        panel.setBackground(glass(Color.argb(219, 16, 22, 34), 20, LINE));
+        TextView head = new TextView(this);
+        head.setText(title);
+        head.setTextColor(INK);
+        head.setTextSize(18);
+        head.setTypeface(plexBold);
+        head.setGravity(Gravity.RIGHT);
+        panel.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = selected != null && i < selected.length && selected[i];
+            TextView row = new TextView(this);
+            row.setText((sel ? "✓  " : "") + labels[i]);
+            row.setTextColor(sel ? GOLD : INK);
+            row.setTextSize(15.5f);
+            row.setTypeface(sel ? plexBold : plexRegular);
+            row.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(12), dp(14), dp(12));
+            if (sel) row.setBackground(glass(Color.argb(26, 217, 178, 106), 14,
+                    Color.argb(89, 217, 178, 106)));
+            row.setOnClickListener(v -> {
+                hidePanel();
+                onPick.accept(idx);
+                showControls();
+            });
+            list.addView(row);
+        }
+        scroll.addView(list);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
+                dp(400), LinearLayout.LayoutParams.WRAP_CONTENT);
+        pp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+        pp.setMargins(dp(28), dp(28), dp(28), dp(150));
+        panel.setLayoutParams(pp);
+        root.addView(panel);
+        showControls();
+    }
+
+    private void hidePanel() {
+        if (panel != null) {
+            root.removeView(panel);
+            panel = null;
+        }
     }
 
     private String seasonEpisodeLabel() {
@@ -740,78 +1087,134 @@ public class PlayerActivity extends Activity {
         return "";
     }
 
-    /** Mawj player chrome: title+back top-right, icons top-left,
-     *  translucent circles centre, dark rounded bottom bar. */
+    /** Player chrome copied literally from the accepted HTML
+     *  (shkl-mshgwl-falcon): shades, header, centre circles, bottom bar. */
     private void buildPlayerChrome() {
-        // ---- top bar (RTL: first child is rightmost) ----
+        loadPlayerFonts();
+        // .shade.top / .shade.bottom gradients
+        topShade = new View(this);
+        GradientDrawable ts = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(209, 0, 0, 0), Color.argb(97, 0, 0, 0),
+                        Color.TRANSPARENT});
+        topShade.setBackground(ts);
+        FrameLayout.LayoutParams tsp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(190));
+        tsp.gravity = Gravity.TOP;
+        topShade.setLayoutParams(tsp);
+        root.addView(topShade);
+        bottomShade = new View(this);
+        GradientDrawable bs = new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(199, 0, 0, 0), Color.argb(77, 0, 0, 0),
+                        Color.TRANSPARENT});
+        bottomShade.setBackground(bs);
+        FrameLayout.LayoutParams bsp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(260));
+        bsp.gravity = Gravity.BOTTOM;
+        bottomShade.setLayoutParams(bsp);
+        root.addView(bottomShade);
+
+        // header.chrome: padding 18 top, 40 sides, gap 16
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setGravity(Gravity.TOP);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        topBar.setPadding(dp(18), dp(14), dp(18), dp(10));
-        topBar.setBackgroundColor(Color.argb(165, 0, 0, 0));
-        topBar.addView(circleButton("→", 52, 22, v -> finish()));
+        topBar.setPadding(dp(40), dp(18), dp(40), 0);
+        topBar.addView(circleButton("back", v -> finish()));
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        titles.setPadding(0, dp(2), 0, 0);
         String se = seasonEpisodeLabel();
         if (!se.isEmpty()) {
             TextView seView = new TextView(this);
             seView.setText(se);
-            seView.setTextColor(Color.argb(210, 255, 255, 255));
-            seView.setTextSize(13);
+            seView.setTextColor(MUTED);
+            seView.setTextSize(14);
+            seView.setTypeface(plexRegular);
             seView.setGravity(Gravity.RIGHT);
             titles.addView(seView);
         }
         TextView titleView = new TextView(this);
         titleView.setText(title);
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(24);
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTextColor(INK);
+        titleView.setTextSize(46);
+        titleView.setTypeface(ruqaaBold);
         titleView.setSingleLine(true);
         titleView.setGravity(Gravity.RIGHT);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setShadowLayer(dp(6), 0, dp(2), Color.argb(166, 0, 0, 0));
         titles.addView(titleView);
+        if (!se.isEmpty()) {
+            String[] v = se.split("·");
+            TextView epName = new TextView(this);
+            epName.setText("«" + v[v.length - 1].trim() + "»");
+            epName.setTextColor(GOLD);
+            epName.setTextSize(15);
+            epName.setTypeface(plexRegular, Typeface.ITALIC);
+            epName.setGravity(Gravity.RIGHT);
+            titles.addView(epName);
+        }
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleLp.setMargins(dp(10), 0, dp(10), 0);
+        titleLp.setMargins(dp(16), 0, dp(16), 0);
         titles.setLayoutParams(titleLp);
         topBar.addView(titles);
-        lockBtn = circleButton("🔒", 52, 19, v -> setControlsLocked(!controlsLocked));
-        topBar.addView(lockBtn);
+        // .top-actions gap 12: sources, pip, lock (HTML order, RTL row)
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        IconView srcBtn = circleButton("sources", v -> showSourcesDialog());
+        actions.addView(srcBtn);
         if (ps.miniPlayer) {
-            topBar.addView(circleButton("⧉", 52, 20, v -> enterPip()));
+            IconView pipBtn = circleButton("pip", v -> enterPip());
+            LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) pipBtn.getLayoutParams();
+            plp.setMargins(dp(12), 0, 0, 0);
+            actions.addView(pipBtn);
         }
-        topBar.addView(circleButton("☰", 52, 20, v -> showSourcesDialog()));
+        lockBtn = circleButton("lock", v -> setControlsLocked(!controlsLocked));
+        LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lockBtn.getLayoutParams();
+        llp.setMargins(dp(12), 0, 0, 0);
+        actions.addView(lockBtn);
+        topBar.addView(actions);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         tp.gravity = Gravity.TOP;
         topBar.setLayoutParams(tp);
         root.addView(topBar);
 
-        // ---- centre transport circles ----
+        // #center: gap 84, seek 104, play 132
         centerBar = new LinearLayout(this);
         centerBar.setOrientation(LinearLayout.HORIZONTAL);
         centerBar.setGravity(Gravity.CENTER);
         centerBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        centerBar.addView(circleButton("↺" + ps.skipBack, 76, 20, v -> { seek(-ps.skipBack); showControls(); }));
-        playPauseBtn = circleButton("❚❚", 92, 30, v -> togglePause());
+        centerBar.addView(centreButton("rew", 104, String.valueOf(ps.skipBack),
+                v -> { seek(-ps.skipBack); showControls(); }));
+        playPauseBtn = centreButton("pause", 132, "", v -> togglePause());
         centerBar.addView(playPauseBtn);
-        centerBar.addView(circleButton("↻" + ps.skipForward, 76, 20, v -> { seek(ps.skipForward); showControls(); }));
+        centerBar.addView(centreButton("fwd", 104, String.valueOf(ps.skipForward),
+                v -> { seek(ps.skipForward); showControls(); }));
         FrameLayout.LayoutParams cenp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         cenp.gravity = Gravity.CENTER;
         centerBar.setLayoutParams(cenp);
         root.addView(centerBar);
 
-        // ---- bottom dark rounded bar ----
+        // #bar: inset 28, bottom 24, radius 22, gradient glass, padding 16/28/18
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         bottomBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        bottomBar.setPadding(dp(22), dp(12), dp(22), dp(14));
-        bottomBar.setBackground(rounded(Color.argb(242, 13, 17, 26), 26));
+        bottomBar.setPadding(dp(28), dp(16), dp(28), dp(18));
+        GradientDrawable barBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(209, 18, 24, 38), Color.argb(235, 7, 11, 18)});
+        barBg.setCornerRadius(dp(22));
+        barBg.setStroke(Math.max(1, dp(1)), Color.argb(20, 255, 255, 255));
+        bottomBar.setBackground(barBg);
+        bottomBar.setElevation(dp(18));
         LinearLayout seekRow = new LinearLayout(this);
         seekRow.setOrientation(LinearLayout.HORIZONTAL);
         seekRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -819,17 +1222,21 @@ public class PlayerActivity extends Activity {
         timeLabel = new TextView(this);
         timeLabel.setText("‏0:00 / 0:00‏");
         timeLabel.setTextDirection(View.TEXT_DIRECTION_LTR);
-        timeLabel.setTextColor(Color.WHITE);
-        timeLabel.setTextSize(14);
+        timeLabel.setTextColor(INK);
+        timeLabel.setTextSize(16);
+        timeLabel.setTypeface(plexBold);
         seekRow.addView(timeLabel);
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
         seekBar.setPadding(dp(14), dp(6), dp(14), dp(6));
         seekBar.setMinHeight(dp(6));
         seekBar.setMaxHeight(dp(6));
-        GradientDrawable track = rounded(Color.argb(90, 255, 255, 255), 999);
+        GradientDrawable track = rounded(Color.argb(56, 255, 255, 255), 999);
         track.setSize(-1, dp(4));
-        GradientDrawable fill = rounded(Color.rgb(232, 197, 119), 999);
+        GradientDrawable fill = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.rgb(185, 143, 69), GOLD});
+        fill.setCornerRadius(dp(99));
         fill.setSize(-1, dp(4));
         LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{
                 track, new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
@@ -838,8 +1245,9 @@ public class PlayerActivity extends Activity {
         seekBar.setProgressDrawable(layers);
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(Color.WHITE);
-        thumb.setSize(dp(14), dp(14));
+        thumb.setColor(GOLD);
+        thumb.setStroke(dp(4), Color.argb(64, 217, 178, 106));
+        thumb.setSize(dp(15), dp(15));
         seekBar.setThumb(thumb);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int p, boolean u) {
@@ -866,51 +1274,60 @@ public class PlayerActivity extends Activity {
         });
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        seekLp.setMargins(dp(16), 0, 0, 0);
         seekRow.addView(seekBar, seekLp);
         bottomBar.addView(seekRow);
 
+        // #capsRow: gap 10 capsules right, ends-at left
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.addView(capsuleButton("الترجمات  CC", v -> showTrackDialog("sub")));
-        controls.addView(capsuleButton("الصوت", v -> showTrackDialog("audio")));
-        speedBtn = capsuleButton("السرعة  ×1", v -> cycleSpeed());
-        controls.addView(speedBtn);
-        aspectBtn = capsuleButton("الأبعاد  ملاءمة", v -> cycleAspect());
-        controls.addView(aspectBtn);
-        controls.addView(capsuleButton("المزيد  ✦", v -> showMoreDialog()));
+        controls.setPadding(0, dp(12), 0, 0);
+        TextView[] out = new TextView[1];
+        controls.addView(capsule("الترجمات", "العربية", "cc", false,
+                v -> showTrackDialog("sub"), out));
+        subsValue = out[0];
+        controls.addView(capsule("الصوت", "الأصلي", "audio", false,
+                v -> showTrackDialog("audio"), null));
+        controls.addView(capsule("السرعة", "×1", "speed", false,
+                v -> cycleSpeed(), out));
+        speedValue = out[0];
+        controls.addView(capsule("الأبعاد", "ملاءمة", "aspect", false,
+                v -> cycleAspect(), out));
+        aspectValue = out[0];
+        controls.addView(capsule("المزيد", "نوم · تخطي · إعدادات", "sparkle", true,
+                v -> showMoreDialog(), null));
         View spacer = new View(this);
         controls.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         endsLabel = new TextView(this);
-        endsLabel.setTextColor(Color.argb(220, 255, 255, 255));
-        endsLabel.setTextSize(14);
+        endsLabel.setTextColor(MUTED);
+        endsLabel.setTextSize(15);
+        endsLabel.setTypeface(plexRegular);
         endsLabel.setVisibility(View.GONE);
         controls.addView(endsLabel);
         // Next-episode data does not reach the player yet (stage د);
-        // the button stays hidden rather than dead.
-        TextView nextBtn = capsuleButton("الحلقة التالية  ⏭", v -> {});
+        // the capsule stays hidden rather than dead.
+        LinearLayout nextBtn = capsule("الحلقة التالية", "", "next", false, v -> {}, null);
         nextBtn.setVisibility(View.GONE);
         controls.addView(nextBtn);
         bottomBar.addView(controls);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         cp.gravity = Gravity.BOTTOM;
-        cp.setMargins(dp(18), dp(12), dp(18), dp(16));
+        cp.setMargins(dp(28), 0, dp(28), dp(24));
         bottomBar.setLayoutParams(cp);
         root.addView(bottomBar);
         if (ps.oldShape) {
-            // الشكل القديم: no centre circles, plain bars.
             centerBar.setVisibility(View.GONE);
-            topBar.setBackgroundColor(Color.TRANSPARENT);
-            bottomBar.setBackgroundColor(Color.argb(200, 0, 0, 0));
         }
+        Log.i(TAG, "player html-shape chrome ready");
     }
 
     private void setControlsLocked(boolean locked) {
         controlsLocked = locked;
-        if (lockBtn != null) lockBtn.setText(locked ? "🔓" : "🔒");
+        if (lockBtn != null) lockBtn.setIcon(locked ? "unlock" : "lock");
         if (locked) {
             uiHandler.removeCallbacks(hideControls);
             if (bottomBar != null) bottomBar.setVisibility(View.GONE);
@@ -949,23 +1366,20 @@ public class PlayerActivity extends Activity {
                 mpvView.getMpv().setPropertyDouble("panscan", 1);
             }
         });
-        if (aspectBtn != null) aspectBtn.setText("الأبعاد  " + labels[aspectMode]);
+        if (aspectValue != null) aspectValue.setText(labels[aspectMode]);
         showControls();
     }
 
     private void showMoreDialog() {
         showControls();
         String[] items = {"المصادر", "حجم الترجمة", "توقيت الترجمة", "مؤقّت النوم", muted ? "إلغاء الكتم" : "كتم الصوت"};
-        new AlertDialog.Builder(this)
-                .setTitle("المزيد")
-                .setItems(items, (d, which) -> {
-                    if (which == 0) showSourcesDialog();
-                    else if (which == 1) cycleSubSize();
-                    else if (which == 2) cycleSubDelay();
-                    else if (which == 3) cycleSleep();
-                    else toggleMute();
-                })
-                .show();
+        showPanel("المزيد", items, null, which -> {
+            if (which == 0) showSourcesDialog();
+            else if (which == 1) cycleSubSize();
+            else if (which == 2) cycleSubDelay();
+            else if (which == 3) cycleSleep();
+            else toggleMute();
+        });
     }
 
 
@@ -1428,18 +1842,16 @@ public class PlayerActivity extends Activity {
             return;
         }
         String[] labels = new String[altSources.size()];
+        boolean[] sel = new boolean[altSources.size()];
         for (int i = 0; i < altSources.size(); i++) {
             AltSource s = altSources.get(i);
-            labels[i] = (s.url.equals(url) ? "✓ " : "")
-                    + (s.label.isEmpty() ? s.addon : s.label);
+            sel[i] = s.url.equals(url);
+            labels[i] = s.label.isEmpty() ? s.addon : s.label;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("المصادر")
-                .setItems(labels, (d, which) -> {
-                    AltSource s = altSources.get(which);
-                    if (!s.url.equals(url)) switchToSource(s, snapPos);
-                })
-                .show();
+        showPanel("المصادر", labels, sel, which -> {
+            AltSource s = altSources.get(which);
+            if (!s.url.equals(url)) switchToSource(s, snapPos);
+        });
     }
 
     private void switchToSource(AltSource s, double resumePos) {
@@ -1727,6 +2139,9 @@ public class PlayerActivity extends Activity {
         int vis = show ? View.VISIBLE : View.GONE;
         if (bottomBar != null) bottomBar.setVisibility(vis);
         if (topBar != null) topBar.setVisibility(vis);
+        if (topShade != null) topShade.setVisibility(vis);
+        if (bottomShade != null) bottomShade.setVisibility(vis);
+        if (!show) hidePanel();
         if (centerBar != null) {
             centerBar.setVisibility(ps.oldShape ? View.GONE : vis);
         }
@@ -1768,7 +2183,7 @@ public class PlayerActivity extends Activity {
             if (!speed.isEmpty()) label += "  ·  " + speed;
         }
         timeLabel.setText(label);
-        if (playPauseBtn != null) playPauseBtn.setText(snapPaused ? "▶" : "❚❚");
+        if (playPauseBtn != null) playPauseBtn.setIcon(snapPaused ? "play" : "pause");
         if (endsLabel != null && dur > 0 && pos < dur) {
             long endMs = System.currentTimeMillis() + (long) ((dur - pos) * 1000);
             String hhmm = new java.text.SimpleDateFormat("HH:mm", Locale.US)
@@ -1834,17 +2249,22 @@ public class PlayerActivity extends Activity {
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
-                new AlertDialog.Builder(this)
-                        .setTitle("sub".equals(type) ? "الترجمة" : "الصوت")
-                        .setItems(labels.toArray(new String[0]), (d, which) -> {
+                boolean[] sel = new boolean[labels.size()];
+                for (int i = 0; i < labels.size(); i++) {
+                    sel[i] = labels.get(i).startsWith("✓ ");
+                    if (sel[i]) labels.set(i, labels.get(i).substring(2));
+                }
+                showPanel("sub".equals(type) ? "الترجمات" : "الصوت",
+                        labels.toArray(new String[0]), sel, which -> {
                             String id = ids.get(which);
                             executeMpv(() -> mpvView.getMpv().setPropertyString(
                                     "sub".equals(type) ? "sid" : "aid", id));
+                            if ("sub".equals(type) && subsValue != null) {
+                                subsValue.setText(labels.get(which));
+                            }
                             Toast.makeText(this, labels.get(which),
                                     Toast.LENGTH_SHORT).show();
-                            showControls();
-                        })
-                        .show();
+                        });
             });
         });
     }
@@ -1887,8 +2307,8 @@ public class PlayerActivity extends Activity {
             double next = speed == null ? 1.25 : speed >= 2.0 ? 0.75 : speed + 0.25;
             mpvView.getMpv().setPropertyDouble("speed", next);
             postUi(() -> {
-                if (speedBtn != null) {
-                    speedBtn.setText("السرعة  ×" + (next == Math.floor(next)
+                if (speedValue != null) {
+                    speedValue.setText("×" + (next == Math.floor(next)
                             ? String.valueOf((int) next) : String.valueOf(next)));
                 }
                 Toast.makeText(this, "السرعة " + next + "×",

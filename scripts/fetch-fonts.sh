@@ -18,6 +18,7 @@ fetch Almarai-Regular.ttf ofl/almarai/Almarai-Regular.ttf
 fetch Almarai-Bold.ttf ofl/almarai/Almarai-Bold.ttf
 fetch ReadexPro.ttf 'ofl/readexpro/ReadexPro%5BHEXP%2Cwght%5D.ttf'
 fetch Rubik.ttf 'ofl/rubik/Rubik%5Bwght%5D.ttf'
+fetch ArefRuqaa-Bold.ttf ofl/arefruqaa/ArefRuqaa-Bold.ttf
 fetch Cairo.ttf 'ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf'
 echo "ab391c4147d054c48976e98322ad0eefe1427aa0e0502a12a4c75d80a70cfcd7  assets/fonts/Amiri-Regular.ttf" | sha256sum -c -
 echo "cfccb794268e7d573d857e6d6a67f89cf8a053e8ffd85dfa0c8ec1bb36fc4827  assets/fonts/Amiri-Bold.ttf" | sha256sum -c -
@@ -32,6 +33,7 @@ echo "06401391b5b39fbcf2bc0c6a6e03faf992435e7b011183a1861737e913af8613  assets/f
 echo "268bba7e1e8f3b14d798b3fb0e40ebaa3fc39308c9ac0020e2faf6df181cc30e  assets/fonts/ReadexPro.ttf" | sha256sum -c -
 echo "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88  assets/fonts/Rubik.ttf" | sha256sum -c -
 echo "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964  assets/fonts/Cairo.ttf" | sha256sum -c -
+echo "247071015b7eefd63f94d6e47949c5d10294ed31bd432f809ba9a219d93f91bb  assets/fonts/ArefRuqaa-Bold.ttf" | sha256sum -c -
 ls -lh assets/fonts/
 python3 - <<'PY'
 import struct, zlib

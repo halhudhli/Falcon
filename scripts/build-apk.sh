@@ -88,6 +88,8 @@ cp "$MPV_DIR/assets/cacert.pem" "$MPV_DIR/assets/subfont.ttf" "$OUT/stage/assets
 # Animated home background loop (silent H.264). Stored uncompressed
 # below so AssetManager.openFd gives MediaPlayer a seekable fd.
 cp assets/falcon-home-bg.mp4 "$OUT/stage/assets/"
+# Player chrome fonts (HTML shape: Aref Ruqaa title, IBM Plex Arabic UI)
+cp assets/fonts/ArefRuqaa-Bold.ttf assets/fonts/IBMPlexSansArabic-Regular.ttf assets/fonts/IBMPlexSansArabic-Bold.ttf "$OUT/stage/assets/"
 cp "$OUT/dex/"*.dex "$OUT/stage/"
 # Compress everything (extractNativeLibs=true, so native libs are extracted
 # at install and need not be stored). Stored-only packaging made an 86MB APK;
