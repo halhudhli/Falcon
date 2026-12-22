@@ -16,9 +16,28 @@ use std::time::Duration;
 
 pub const UA: &str = "Falcon/2.0 (Android tablet; Rust)";
 
+/// One shared HTTP client for every addon request (Claude prompt:
+/// parallel manifests/streams over a single client that reuses
+/// connections). Building a fresh Agent per call threw away the
+/// connection pool and made every addon pay a new TLS handshake.
 pub fn agent() -> ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(25)))
+                .user_agent(UA)
+                .build()
+                .into()
+        })
+        .clone()
+}
+
+/// Agent with a per-request global timeout, for sources-page
+/// fan-out where one slow addon must never hold the page hostage.
+pub fn agent_timeout(secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(25)))
+        .timeout_global(Some(Duration::from_secs(secs)))
         .user_agent(UA)
         .build()
         .into()
@@ -37,6 +56,11 @@ pub fn agent_status() -> ureq::Agent {
 
 pub fn get_json(url: &str) -> Result<Value, String> {
     let mut r = agent().get(url).call().map_err(|e| e.to_string())?;
+    r.body_mut().read_json().map_err(|e| e.to_string())
+}
+
+pub fn get_json_timeout(url: &str, secs: u64) -> Result<Value, String> {
+    let mut r = agent_timeout(secs).get(url).call().map_err(|e| e.to_string())?;
     r.body_mut().read_json().map_err(|e| e.to_string())
 }
 

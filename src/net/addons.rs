@@ -4,7 +4,7 @@
 //! Arabic first. One addon failing never fails the screen, and addon
 //! URLs (which carry user config) are never logged.
 
-use super::{enc, get_json, str_list};
+use super::{enc, get_json, get_json_timeout, str_list};
 use crate::data::{CompanyRef, Episode, RowData, Source, Title};
 use serde_json::Value;
 
@@ -85,7 +85,7 @@ pub fn fetch_manifest(url: &str) -> Result<Addon, String> {
         .to_string();
     // Error carries host only: addon URLs embed user config.
     let host = full.split('/').nth(2).unwrap_or("إضافة").to_string();
-    let v = get_json(&full).map_err(|e| {
+    let v = get_json_timeout(&full, 8).map_err(|e| {
         let kind = if e.contains("timed out") || e.contains("timeout") { "انتهت المهلة" }
             else if e.contains("404") { "404" }
             else if e.contains("403") { "403" }
@@ -531,7 +531,7 @@ pub fn streams(
     video_id: &str,
 ) -> (Vec<Source>, usize, Option<String>) {
     let url = addon.url(&format!("/stream/{}/{}.json", typ, enc(video_id)));
-    let v = match get_json(&url) {
+    let v = match get_json_timeout(&url, 12) {
         Ok(v) => v,
         Err(e) => return (Vec::new(), 0, Some(e)),
     };
@@ -550,8 +550,11 @@ pub fn streams(
             let mut headers = Vec::new();
             if let Some(req) = hints["proxyHeaders"]["request"].as_object() {
                 for (k, val) in req {
-                    if let Some(val) = val.as_str() {
-                        headers.push((k.clone(), val.to_string()));
+                    // Mawj sanitizePlaybackHeaders: trim, drop
+                    // empty and Range (mpv sets its own ranges).
+                    let (k, val) = (k.trim(), val.as_str().unwrap_or("").trim());
+                    if !k.is_empty() && !val.is_empty() && !k.eq_ignore_ascii_case("range") {
+                        headers.push((k.to_string(), val.to_string()));
                     }
                 }
             }
@@ -601,21 +604,25 @@ pub fn streams(
             if text.contains('\u{26a1}') {
                 badges.push("ديبريد \u{26a1}".to_string());
             }
+            if hints["notWebReady"].as_bool() == Some(true) {
+                badges.push("تشغيل أصلي".to_string());
+            }
             // Playable forms: direct url, ytId. Everything else is
             // shown greyed with its reason, never silently dropped
             // and never offered as playable.
             let direct = st["url"].as_str().filter(|u| u.starts_with("http")).map(|u| u.to_string());
             let yt = st["ytId"].as_str().filter(|u| !u.is_empty())
                 .map(|id| format!("https://www.youtube.com/watch?v={id}"));
-            let not_web_ready = hints["notWebReady"].as_bool() == Some(true);
+            // notWebReady only means "not for a web player":
+            // Mawj/Nuvio play it natively with its proxyHeaders,
+            // and so does libmpv here. Greying it out removed
+            // exactly the debrid sources that do play.
             let (stream_url, unplayable_reason) = match (direct, yt) {
-                (Some(u), _) if !not_web_ready => (u, String::new()),
-                (_, Some(u)) if !not_web_ready => (u, String::new()),
+                (Some(u), _) => (u, String::new()),
+                (_, Some(u)) => (u, String::new()),
                 _ => {
                     unplayable += 1;
-                    let reason = if not_web_ready {
-                        "غير جاهز للتشغيل المباشر (notWebReady)"
-                    } else if st["infoHash"].as_str().is_some_and(|h| !h.is_empty()) {
+                    let reason = if st["infoHash"].as_str().is_some_and(|h| !h.is_empty()) {
                         "تورنت بلا ديبريد — لا محرك P2P داخل Falcon"
                     } else if st["externalUrl"].as_str().is_some() {
                         "رابط خارجي لا يُشغَّل داخل Falcon"
@@ -692,10 +699,25 @@ pub fn stream_candidates(typ: &str, video_id: &str, imdb_id: &str) -> Vec<(Strin
     out
 }
 
+/// The one (type, id) to ask this addon: first candidate its
+/// manifest declares support for (supportsResource), else the
+/// first candidate (asked anyway, announced). One request per
+/// addon — trying every candidate sequentially at 25s each is
+/// how a group took a minute to appear.
+pub fn best_candidate<'a>(
+    addon: &Addon,
+    candidates: &'a [(String, String)],
+) -> Option<&'a (String, String)> {
+    candidates
+        .iter()
+        .find(|(t, id)| addon.serves("stream", t, id))
+        .or_else(|| candidates.first())
+}
+
 /// Subtitle URLs from one addon: (lang, url). Arabic sorted first by caller.
 pub fn subtitles(addon: &Addon, typ: &str, video_id: &str) -> Vec<(String, String)> {
     let url = addon.url(&format!("/subtitles/{}/{}.json", typ, enc(video_id)));
-    let Ok(v) = get_json(&url) else {
+    let Ok(v) = get_json_timeout(&url, 5) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -771,6 +793,21 @@ mod tests {
             ..Default::default()
         };
         assert!(!b.has_stream());
+    }
+
+    #[test]
+    fn best_candidate_picks_supported_id_once() {
+        let a = Addon {
+            resources: vec![("stream".into(), vec!["movie".into()], vec!["tt".into()])],
+            ..Default::default()
+        };
+        let c = vec![
+            ("movie".to_string(), "tmdb:1".to_string()),
+            ("movie".to_string(), "tt9".to_string()),
+        ];
+        assert_eq!(best_candidate(&a, &c).unwrap().1, "tt9");
+        let b = Addon::default();
+        assert_eq!(best_candidate(&b, &c).unwrap().1, "tmdb:1");
     }
 
     #[test]

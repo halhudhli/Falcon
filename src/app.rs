@@ -2063,15 +2063,25 @@ fn render_sources(st: &Shared, weak: &Weak<AppWindow>) {
     });
 }
 
-/// Re-pull the addon rows from the Nuvio server and re-read every
-/// enabled manifest, exactly the server half of NuvioMobile's
-/// AddonRepository.pullFromServer (PostgREST `addons` filtered by
-/// profile_id, ordered by sort_order). Runs when the sources page
-/// is entered (owner order: «خليه يسحب من السيرفر»), so an addon
-/// added in Nuvio after login is never missing here. Returns an
-/// announced line; on failure the last good read stays and the
-/// failure is named, never silent.
-fn pull_addons_from_server(st: &Shared, weak: &Weak<AppWindow>) -> String {
+/// Addon rows pulled from the Nuvio server, manifests NOT yet
+/// read: the sources page publishes every account addon by name
+/// the moment rows land, then each addon's manifest+streams
+/// pipeline answers on its own (Claude prompt: a group appears
+/// as soon as its addon answers, never wait for the slowest).
+/// The old flow read ALL manifests first (6 workers, 25s timeout,
+/// one retry each) and only then asked for streams, so on the
+/// owner's 17-addon account nothing appeared group by group and
+/// slow manifests read as «بعضها» missing.
+struct AddonPull {
+    note: String,
+    /// (account label, url, from_account)
+    fetch: Vec<(String, String, bool)>,
+    /// (label, reason) disabled/duplicate/invalid, announced
+    announced: Vec<(String, String)>,
+    account_count: usize,
+}
+
+fn pull_addon_rows(st: &Shared) -> AddonPull {
     let (session, addons_pid, manual) = {
         let s = lock(st);
         (
@@ -2080,11 +2090,21 @@ fn pull_addons_from_server(st: &Shared, weak: &Weak<AppWindow>) -> String {
             s.keys.get("manual_addons").cloned().unwrap_or_default(),
         )
     };
+    let mut fetch: Vec<(String, String, bool)> = Vec::new();
+    for u in manual.lines() {
+        let u = u.trim().to_string();
+        if u.starts_with("http") && !fetch.iter().any(|(_, x, _)| x == &u) {
+            fetch.push(("إضافة يدوية".to_string(), u, false));
+        }
+    }
     let Some(sess) = session else {
-        return "دون حساب — تُقرأ الإضافات اليدوية فقط، ويُسجَّل الدخول إلى Nuvio لسحب إضافات الحساب من السيرفر".to_string();
+        return AddonPull {
+            note: "دون حساب — تُقرأ الإضافات اليدوية فقط، ويُسجَّل الدخول إلى Nuvio لسحب إضافات الحساب من السيرفر".to_string(),
+            fetch,
+            announced: Vec::new(),
+            account_count: 0,
+        };
     };
-    // Refresh before expiry or on 401, once, persisting the
-    // rotated pair immediately; read-only pull, never write-back.
     let mut sess = sess;
     if sess.expiring_soon() {
         if let Ok(ns) = nuvio::refresh(&sess) {
@@ -2107,19 +2127,29 @@ fn pull_addons_from_server(st: &Shared, weak: &Weak<AppWindow>) -> String {
                 Ok(rows) => rows,
                 Err(e2) => {
                     lock(st).log(format!("sources server pull failed after refresh: {e2}"));
-                    return format!("تعذّر سحب الإضافات من سيرفر Nuvio بعد تجديد الجلسة: {e2} — تُستخدم آخر قراءة ناجحة");
+                    return AddonPull {
+                        note: format!("تعذّر سحب الإضافات من سيرفر Nuvio بعد تجديد الجلسة: {e2} — تُستخدم آخر قراءة ناجحة"),
+                        fetch: cached_fetch(st, fetch),
+                        announced: Vec::new(),
+                        account_count: 0,
+                    };
                 }
             }
         }
         Err(e) => {
             lock(st).log(format!("sources server pull failed: {e}"));
-            return format!("تعذّر سحب الإضافات من سيرفر Nuvio: {e} — تُستخدم آخر قراءة ناجحة");
+            return AddonPull {
+                note: format!("تعذّر سحب الإضافات من سيرفر Nuvio: {e} — تُستخدم آخر قراءة ناجحة"),
+                fetch: cached_fetch(st, fetch),
+                announced: Vec::new(),
+                account_count: 0,
+            };
         }
     };
     let account_count = rows.len();
-    let mut fetch: Vec<(String, String, bool)> = Vec::new();
-    let mut announced: Vec<String> = Vec::new();
+    let mut announced: Vec<(String, String)> = Vec::new();
     let (mut disabled, mut duplicates) = (0usize, 0usize);
+    let mut account_fetch: Vec<(String, String, bool)> = Vec::new();
     for r in &rows {
         let label = if r.name.trim().is_empty() {
             r.url.split('/').nth(2).unwrap_or("إضافة").to_string()
@@ -2128,47 +2158,19 @@ fn pull_addons_from_server(st: &Shared, weak: &Weak<AppWindow>) -> String {
         };
         if !r.enabled {
             disabled += 1;
-            announced.push(format!("{label} — معطّلة في الحساب"));
+            announced.push((label, "معطّلة في الحساب".to_string()));
             continue;
         }
         if !r.url.starts_with("http") {
-            announced.push(format!("{label} — رابط غير صالح في الحساب"));
+            announced.push((label, "رابط غير صالح في الحساب".to_string()));
             continue;
         }
-        if fetch.iter().any(|(_, u, _)| u == &r.url) {
+        if account_fetch.iter().any(|(_, u, _)| u == &r.url) {
             duplicates += 1;
-            announced.push(format!("{label} — مكررة الرابط في الحساب"));
+            announced.push((label, "مكررة الرابط في الحساب".to_string()));
             continue;
         }
-        fetch.push((label, r.url.clone(), true));
-    }
-    for u in manual.lines() {
-        let u = u.trim().to_string();
-        if u.starts_with("http") && !fetch.iter().any(|(_, x, _)| x == &u) {
-            fetch.push(("إضافة يدوية".to_string(), u, false));
-        }
-    }
-    let fetched = parallel_map(fetch, 6, |(label, u, from_account)| {
-        let r = addons::fetch_manifest(&u).or_else(|_| addons::fetch_manifest(&u));
-        (label, from_account, r)
-    });
-    let mut ok = Vec::new();
-    let (mut ok_account, mut failed_account) = (0usize, 0usize);
-    for (label, from_account, r) in fetched {
-        match r {
-            Ok(a) => {
-                if from_account {
-                    ok_account += 1;
-                }
-                ok.push(a);
-            }
-            Err(e) => {
-                if from_account {
-                    failed_account += 1;
-                }
-                announced.push(format!("{label} — {e}"));
-            }
-        }
+        account_fetch.push((label, r.url.clone(), true));
     }
     let mut parts: Vec<String> = Vec::new();
     if disabled > 0 {
@@ -2177,157 +2179,163 @@ fn pull_addons_from_server(st: &Shared, weak: &Weak<AppWindow>) -> String {
     if duplicates > 0 {
         parts.push(format!("مكررة {duplicates}"));
     }
-    if failed_account > 0 {
-        parts.push(format!("متعذّرة {failed_account}"));
-    }
     let note = format!(
-        "سُحبت الإضافات من سيرفر Nuvio: قُرئت {ok_account} من {account_count} إضافة في الحساب{}",
+        "سُحبت الإضافات من سيرفر Nuvio: {} إضافة مفعّلة من {account_count} في الحساب{} — تُسأل كلها الآن",
+        account_fetch.len(),
         if parts.is_empty() {
             String::new()
         } else {
             format!(" — {}", parts.join(" · "))
         }
     );
-    {
-        let mut s = lock(st);
-        s.log(format!(
-            "sources server pull: account {account_count}, {ok_account} ok, {failed_account} failed, {disabled} disabled, {duplicates} duplicate"
-        ));
-        s.addons = ok;
-        s.failed_addons = announced;
-        s.addons_note = note.clone();
+    lock(st).log(format!(
+        "sources server pull: account {account_count}, {} enabled, {disabled} disabled, {duplicates} duplicate",
+        account_fetch.len()
+    ));
+    account_fetch.extend(fetch);
+    AddonPull {
+        note,
+        fetch: account_fetch,
+        announced,
+        account_count,
     }
-    render_addons(st, weak);
-    note
+}
+
+/// Last good account read, announced as such, when the server
+/// pull itself fails — never a silent zero.
+fn cached_fetch(st: &Shared, mut fetch: Vec<(String, String, bool)>) -> Vec<(String, String, bool)> {
+    for a in lock(st).addons.clone() {
+        let u = if a.query.is_empty() {
+            format!("{}/manifest.json", a.base)
+        } else {
+            format!("{}/manifest.json?{}", a.base, a.query)
+        };
+        if !fetch.iter().any(|(_, x, _)| x == &u) {
+            fetch.push((a.name.clone(), u, true));
+        }
+    }
+    fetch
 }
 
 /// Sources for the current work, pulled only when the dedicated
-/// sources page is entered. On the NuvioMobile model
-/// (StreamsRepository): every enabled addon whose manifest
-/// declares a `stream` resource is asked concurrently via
-/// buildAddonResourceUrl(manifest, "stream", type, id) and grouped
-/// per addon with its error named. The old Falcon two-pass code
-/// asked only the addons whose manifest prefix matched first and
-/// skipped the rest whenever those returned anything playable —
-/// that is exactly how the owner saw 8 addons read out of more.
-/// Now every stream addon is asked, and every other account addon
-/// is announced with why it contributes no sources.
+/// sources page is entered. Per-addon pipeline (manifest ->
+/// streams) over 12 workers: each group is published the moment
+/// its addon answers. Every account addon is named with its
+/// state; no silent count.
 fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str) {
-    let server_note = pull_addons_from_server(st, weak);
-    let (addons, failed, imdb_id) = {
-        let s = lock(st);
-        (
-            s.addons.clone(),
-            s.failed_addons.clone(),
-            s.current.as_ref().map(|t| t.imdb_id.clone()).unwrap_or_default(),
-        )
-    };
+    let pull = pull_addon_rows(st);
+    let imdb_id = lock(st)
+        .current
+        .as_ref()
+        .map(|t| t.imdb_id.clone())
+        .unwrap_or_default();
     let candidates = addons::stream_candidates(typ, video_id, &imdb_id);
-    let stream_addons: Vec<addons::Addon> = addons
-        .iter()
-        .filter(|a| a.has_stream())
-        .cloned()
-        .collect();
-    // supportsResource (type + id prefix, empty lists fall back to
-    // the manifest-level types/idPrefixes) marks compatibility,
-    // but never gates an addon out silently: the old prefix gate
-    // is exactly how the owner saw 8 addons read out of more, so
-    // every stream addon is asked and incompatibility is announced
-    // in its status line instead.
-    let compatible: Vec<bool> = stream_addons
-        .iter()
-        .map(|a| candidates.iter().any(|(t, id)| a.serves("stream", t, id)))
-        .collect();
-    let mut status: Vec<(String, String)> = vec![("سيرفر Nuvio".to_string(), server_note)];
-    for a in &stream_addons {
-        status.push((a.name.clone(), "تُقرأ…".to_string()));
+    let total = pull.fetch.len();
+    let mut status: Vec<(String, String)> = vec![("سيرفر Nuvio".to_string(), pull.note.clone())];
+    for (label, _, _) in &pull.fetch {
+        status.push((label.clone(), "تُقرأ…".to_string()));
     }
-    for a in addons.iter().filter(|a| !a.has_stream()) {
-        let kinds: Vec<&str> = a.resources.iter().map(|(r, _, _)| r.as_str()).collect();
-        status.push((
-            a.name.clone(),
-            format!("لا تقدّم مصادر — مواردها: {}", kinds.join("، ")),
-        ));
+    for (label, reason) in &pull.announced {
+        status.push((label.clone(), reason.clone()));
     }
-    for f in &failed {
-        let (label, reason) = f.split_once(" — ").unwrap_or((f.as_str(), ""));
-        status.push((label.to_string(), reason.to_string()));
-    }
-    if stream_addons.is_empty() {
+    if total == 0 {
         status.push((
             "الإضافات".to_string(),
             "لا إضافة مصادر متصلة — يُسجَّل الدخول إلى Nuvio".to_string(),
         ));
     }
     publish_source_status(weak, &status);
+    {
+        let mut s = lock(st);
+        s.sources_note = format!("تُقرأ الإضافات… 0 من {total}");
+    }
+    render_sources(st, weak);
 
-    // Concurrent asks, capped at 6 workers; each addon's group is
-    // published the moment it answers, never waiting for the
-    // slowest (NuvioMobile StreamsRepository groups per addon).
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, Vec<crate::data::Source>, usize, Option<String>)>();
+    // (index, addon if manifest ok, sources, unplayable, status line)
+    let (tx, rx) = std::sync::mpsc::channel::<(
+        usize,
+        Option<addons::Addon>,
+        Vec<crate::data::Source>,
+        usize,
+        String,
+    )>();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut sources: Vec<crate::data::Source> = Vec::new();
     let mut unplayable = 0usize;
+    let mut stream_asked = 0usize;
+    let mut ok_addons: Vec<addons::Addon> = Vec::new();
     std::thread::scope(|scope| {
-        for _ in 0..6.min(stream_addons.len().max(1)) {
+        for _ in 0..12.min(total.max(1)) {
             let tx = tx.clone();
             let next = &next;
-            let stream_addons = &stream_addons;
+            let fetch = &pull.fetch;
             let candidates = &candidates;
             scope.spawn(move || loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let Some(a) = stream_addons.get(i) else { return };
-                let mut best: Vec<crate::data::Source> = Vec::new();
-                let mut un = 0usize;
-                let mut err: Option<String> = None;
-                for (t, id) in candidates {
-                    let (list, u, e) = addons::streams(a, t, id);
-                    un += u;
-                    if e.is_some() {
-                        err = e;
+                let Some((label, url, _)) = fetch.get(i) else { return };
+                let addon = match addons::fetch_manifest(url) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        let _ = tx.send((i, None, Vec::new(), 0, format!("تعذّرت قراءة المانيفست · {e}")));
+                        continue;
                     }
-                    if list.iter().any(|s| s.unplayable_reason.is_empty()) {
-                        best = list;
-                        break;
-                    }
-                    if best.is_empty() {
-                        best = list;
-                    }
+                };
+                if !addon.has_stream() {
+                    let kinds: Vec<&str> =
+                        addon.resources.iter().map(|(r, _, _)| r.as_str()).collect();
+                    let line = format!("لا تقدّم مصادر — مواردها: {}", kinds.join("، "));
+                    let _ = tx.send((i, Some(addon), Vec::new(), 0, line));
+                    continue;
                 }
-                let _ = tx.send((i, best, un, err));
+                let Some((t, id)) = addons::best_candidate(&addon, candidates) else {
+                    let _ = tx.send((i, Some(addon), Vec::new(), 0, "لا معرف عمل للسؤال".to_string()));
+                    continue;
+                };
+                let compatible = addon.serves("stream", t, id);
+                let (list, un, err) = addons::streams(&addon, t, id);
+                let playable = list.iter().filter(|s| s.unplayable_reason.is_empty()).count();
+                let mut line = if playable > 0 {
+                    format!("قُرئت · {playable} مصدرًا قابلًا للتشغيل")
+                } else if let Some(e) = &err {
+                    format!(
+                        "تعذّرت القراءة · {}",
+                        e.chars().take(60).collect::<String>()
+                    )
+                } else if un > 0 {
+                    format!("قُرئت · {un} غير قابل للتشغيل مباشرة فقط")
+                } else {
+                    "قُرئت · لا مصادر لهذا العمل".to_string()
+                };
+                if !compatible {
+                    line.push_str(" · سُئلت رغم عدم إعلان مانيفستها دعم هذا النوع/المعرف");
+                }
+                let _ = label;
+                let _ = tx.send((i, Some(addon), list, un, line));
             });
         }
         drop(tx);
         let mut done = 0usize;
-        while let Ok((i, list, un, err)) = rx.recv() {
+        while let Ok((i, addon, list, un, line)) = rx.recv() {
             done += 1;
             unplayable += un;
-            let playable = list.iter().filter(|s| s.unplayable_reason.is_empty()).count();
-            let mut line = if playable > 0 {
-                format!("قُرئت · {playable} مصدرًا قابلًا للتشغيل")
-            } else if let Some(e) = &err {
-                format!("تعذّرت القراءة · {}", e.chars().take(60).collect::<String>())
-            } else if un > 0 {
-                format!("قُرئت · {un} غير قابل للتشغيل مباشرة فقط")
-            } else {
-                "قُرئت · لا مصادر لهذا العمل".to_string()
-            };
-            if !compatible[i] {
-                line.push_str(" · سُئلت رغم عدم إعلان مانيفستها دعم هذا النوع/المعرف");
+            if let Some(a) = addon {
+                if a.has_stream() {
+                    stream_asked += 1;
+                }
+                ok_addons.push(a);
             }
             status[i + 1].1 = line;
             sources.extend(list);
-            // Publish this group immediately.
+            // Publish this group immediately, sorted so far.
             let mut snapshot = sources.clone();
             snapshot.sort_by(|a, b| b.score.cmp(&a.score));
             snapshot.dedup_by(|a, b| a.url == b.url && !a.url.is_empty());
+            snapshot.truncate(160);
             {
                 let mut s = lock(st);
                 s.sources = snapshot;
-                s.sources_note = format!(
-                    "تُقرأ الإضافات… اكتملت {done} من {} إضافة بث",
-                    stream_addons.len()
-                );
+                s.addons = ok_addons.clone();
+                s.sources_note = format!("تُقرأ الإضافات… اكتملت {done} من {total} إضافة");
             }
             publish_source_status(weak, &status);
             render_sources(st, weak);
@@ -2340,27 +2348,33 @@ fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str)
     {
         let mut s = lock(st);
         s.log(format!(
-            "sources: {playable_total} playable, {unplayable} unplayable, {} stream addons asked, {} addons accounted",
-            stream_addons.len(),
+            "sources: {playable_total} playable, {unplayable} unplayable, {stream_asked} stream addons asked, {} addons accounted",
             status.len().saturating_sub(1)
         ));
         s.sources = sources;
+        s.addons = ok_addons;
+        s.failed_addons = pull
+            .announced
+            .iter()
+            .map(|(l, r)| format!("{l} — {r}"))
+            .collect();
+        s.addons_note = pull.note.clone();
         s.sources_note = if playable_total == 0 {
             if unplayable > 0 {
                 format!("لا مصادر قابلة للتشغيل مباشرة — وُجد {unplayable} مصدر غير قابل للتشغيل داخل Falcon معلنة أسبابها أدناه، ويُضغط «إعادة القراءة» للمحاولة")
-            } else if stream_addons.is_empty() {
+            } else if total == 0 {
                 "لا إضافة مصادر متصلة — يُسجَّل الدخول إلى Nuvio لتُسحب الإضافات من السيرفر".to_string()
             } else {
                 "لا مصادر لهذا العمل من الإضافات الحالية — حالة كل إضافة معلنة أدناه ويُضغط «إعادة القراءة»".to_string()
             }
         } else {
             format!(
-                "{playable_total} مصدرًا قابلًا للتشغيل من {} إضافة بث سُئلت كلها — مرتبة بالجودة والديبريد والترجمة العربية، ويُنقر اسم إضافة لتصفية مصادرها وحدها",
-                stream_addons.len()
+                "{playable_total} مصدرًا قابلًا للتشغيل من {stream_asked} إضافة بث سُئلت كلها — مرتبة بالجودة والديبريد والترجمة العربية، ويُنقر اسم إضافة لتصفية مصادرها وحدها"
             )
         };
     }
     publish_source_status(weak, &status);
+    render_addons(st, weak);
     render_sources(st, weak);
 }
 
@@ -2536,9 +2550,14 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
     let weak2 = weak.clone();
     pool.submit(move || {
         let addons = lock(&st2).addons.clone();
+        // Subtitles must never hold the player hostage: at most
+        // 6 subtitle addons, 5s each, all in parallel. The old
+        // unbounded fan-out at 25s per addon delayed bridge::play
+        // by a minute or more — «اخترت مصدر وما اشتغل».
         let serving: Vec<addons::Addon> = addons
             .into_iter()
             .filter(|a| a.serves("subtitles", &typ, &video_id))
+            .take(6)
             .collect();
         let results = parallel_map(serving, 6, |a| addons::subtitles(&a, &typ, &video_id));
         let mut subs: Vec<(String, String)> = results.into_iter().flatten().collect();
@@ -2563,6 +2582,13 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             .collect::<Vec<_>>()
             .join("\n");
         let meta = format!("{content_id}\t{typ}\t{video_id}\t{}", source.binge_group);
+        lock(&st2).log(format!(
+            "play source: addon {} headers {} subs {} resume {:.0}s",
+            source.addon,
+            source.headers.len(),
+            subs.len(),
+            resume_secs
+        ));
         bridge::play(&source.url, &title_name, &headers, &subs_text, resume_secs, legacy, &meta);
         set_status(&weak2, "", false);
     });
