@@ -240,7 +240,10 @@ public class PlayerActivity extends Activity {
             });
             // Addon proxyHeaders: one "Key: Value" per line from Rust.
             // change-list append keeps commas inside values intact.
-            if (!headers.isEmpty()) {
+            // Headers applied BEFORE loadfile (playFile below).
+            // User-Agent goes to the user-agent option alone,
+            // never inside http-header-fields (Mawj/Claude).
+            {
                 try {
                     mpv.command(new String[]{"change-list", "http-header-fields", "clr", ""});
                 } catch (Throwable ignored) {
@@ -249,6 +252,11 @@ public class PlayerActivity extends Activity {
                 for (String line : headers.split("\n")) {
                     String h = line.trim();
                     if (h.isEmpty() || h.regionMatches(true, 0, "Range:", 0, 6)) continue;
+                    if (h.regionMatches(true, 0, "User-Agent:", 0, 11)) {
+                        String ua = h.substring(11).trim();
+                        if (!ua.isEmpty()) mpv.setOptionString("user-agent", ua);
+                        continue;
+                    }
                     try {
                         mpv.command(new String[]{
                                 "change-list", "http-header-fields", "append", h});

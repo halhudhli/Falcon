@@ -558,6 +558,15 @@ pub fn streams(
                     }
                 }
             }
+            let mut response_headers = Vec::new();
+            if let Some(resp) = hints["proxyHeaders"]["response"].as_object() {
+                for (k, val) in resp {
+                    let (k, val) = (k.trim(), val.as_str().unwrap_or("").trim());
+                    if !k.is_empty() && !val.is_empty() {
+                        response_headers.push((k.to_string(), val.to_string()));
+                    }
+                }
+            }
             let text = format!("{name} {desc} {filename}");
             let lower = text.to_lowercase();
             let label = if !name.is_empty() {
@@ -643,6 +652,7 @@ pub fn streams(
                 detail: detail_parts.join(" · "),
                 addon: addon.name.clone(),
                 headers,
+                response_headers,
                 score: if unplayable_reason.is_empty() {
                     score_source(&text, bytes)
                 } else {

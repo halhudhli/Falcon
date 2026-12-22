@@ -1,4 +1,4 @@
-import { LineEdit, Switch, ScrollView } from "std-widgets.slint";
+import { LineEdit, Switch, ScrollView, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 export { Theme } from "theme.slint";
 import { Str } from "strings.slint";
@@ -2705,11 +2705,11 @@ export component AppWindow inherits Window {
             wrap: word-wrap;
         }
         ScrollView {
-            vertical-stretch: 1;
+            height: 180px;
             content-width: self.width;
             horizontal-scrollbar-policy: always-off;
             VerticalLayout {
-                spacing: 10px;
+                spacing: 6px;
                 for a in root.source-addons: Rectangle {
                     height: 36px;
                     border-radius: Theme.btn-radius;
@@ -2741,7 +2741,11 @@ export component AppWindow inherits Window {
                     }
                     TouchArea { clicked => { root.set-source-addon(a.label); } }
                 }
-                for src[i] in root.sources: Rectangle {
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for src[i] in root.sources: Rectangle {
                     height: 62px;
                     border-radius: Theme.panel-radius;
                     background: src.dim ? Theme.panel.with-alpha(0.45)
@@ -2771,7 +2775,6 @@ export component AppWindow inherits Window {
                         }
                     }
                     TouchArea { clicked => { root.play-source(i); } }
-                }
             }
         }
     }

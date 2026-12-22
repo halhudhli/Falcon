@@ -137,6 +137,9 @@ pub struct Source {
     pub detail: String,
     pub addon: String,
     pub headers: Vec<(String, String)>,
+    /// behaviorHints.proxyHeaders.response (Mawj PlayerLaunch
+    /// responseHeaders); carried and logged, mpv needs request only.
+    pub response_headers: Vec<(String, String)>,
     pub score: i64,
     pub quality: String, // 4K | 1080p | 720p | …
     pub arabic: bool,

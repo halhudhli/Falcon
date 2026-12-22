@@ -31,6 +31,8 @@ thread_local! {
     static MUSIC_MODEL: RefCell<Option<Rc<VecModel<MusicRow>>>> = const { RefCell::new(None) };
     static COLLECTION_MODEL: RefCell<Option<Rc<VecModel<Card>>>> = const { RefCell::new(None) };
     static PROVIDERS_MODEL: RefCell<Option<Rc<VecModel<ChipRow>>>> = const { RefCell::new(None) };
+    static SOURCES_MODEL: RefCell<Option<Rc<VecModel<SourceRow>>>> = const { RefCell::new(None) };
+    static SOURCE_ADDONS_MODEL: RefCell<Option<Rc<VecModel<SourceRow>>>> = const { RefCell::new(None) };
 }
 
 fn card(t: &Title) -> Card {
@@ -2008,6 +2010,28 @@ fn open_title(st: &Shared, weak: &Weak<AppWindow>, id: String, typ: String) {
     });
 }
 
+fn sync_source_rows(model: &Rc<VecModel<SourceRow>>, rows: &[(String, String, bool)]) {
+    for (i, (label, detail, dim)) in rows.iter().enumerate() {
+        let row = SourceRow {
+            label: label.clone().into(),
+            detail: detail.clone().into(),
+            dim: *dim,
+        };
+        if i < model.row_count() {
+            if model.row_data(i).map(|r| (r.label.to_string(), r.detail.to_string(), r.dim))
+                != Some((label.clone(), detail.clone(), *dim))
+            {
+                model.set_row_data(i, row);
+            }
+        } else {
+            model.push(row);
+        }
+    }
+    while model.row_count() > rows.len() {
+        model.remove(model.row_count() - 1);
+    }
+}
+
 fn render_sources(st: &Shared, weak: &Weak<AppWindow>) {
     let (rows, note) = {
         let mut s = lock(st);
@@ -2048,15 +2072,19 @@ fn render_sources(st: &Shared, weak: &Weak<AppWindow>) {
     let weak2 = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
-            let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
-            for (label, detail, dim) in &rows {
-                model.push(SourceRow {
-                    label: label.clone().into(),
-                    detail: detail.clone().into(),
-                    dim: *dim,
-                });
-            }
-            ui.set_sources(ModelRc::from(model));
+            // Persistent model updated in place: rebuilding the
+            // whole list on every addon answer is the deviation
+            // Claude flagged; only changed rows move.
+            let model = SOURCES_MODEL.with(|m| {
+                let mut slot = m.borrow_mut();
+                if slot.is_none() {
+                    let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+                    ui.set_sources(ModelRc::from(model.clone()));
+                    *slot = Some(model);
+                }
+                slot.clone().unwrap()
+            });
+            sync_source_rows(&model, &rows);
             ui.set_sources_note(note.into());
             ui.set_busy(false);
         }
@@ -2291,7 +2319,15 @@ fn fetch_sources(st: &Shared, weak: &Weak<AppWindow>, typ: &str, video_id: &str)
                     let _ = tx.send((i, Some(addon), Vec::new(), 0, "لا معرف عمل للسؤال".to_string()));
                     continue;
                 };
-                let compatible = addon.serves("stream", t, id);
+                // Mawj supportsStream gate: only addons whose
+                // manifest supports this type/id are asked; the
+                // rest are announced by name, never silent.
+                if !addon.serves("stream", t, id) {
+                    let line = "لا تدعم هذا النوع/المعرف في مانيفستها — لم تُسأل".to_string();
+                    let _ = tx.send((i, Some(addon), Vec::new(), 0, line));
+                    continue;
+                }
+                let compatible = true;
                 let (list, un, err) = addons::streams(&addon, t, id);
                 let playable = list.iter().filter(|s| s.unplayable_reason.is_empty()).count();
                 let mut line = if playable > 0 {
@@ -2383,15 +2419,20 @@ fn publish_source_status(weak: &Weak<AppWindow>, status: &[(String, String)]) {
     let weak2 = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
-            let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
-            for (label, detail) in &status {
-                model.push(SourceRow {
-                    label: label.clone().into(),
-                    detail: detail.clone().into(),
-                    dim: false,
-                });
-            }
-            ui.set_source_addons(ModelRc::from(model));
+            let model = SOURCE_ADDONS_MODEL.with(|m| {
+                let mut slot = m.borrow_mut();
+                if slot.is_none() {
+                    let model: Rc<VecModel<SourceRow>> = Rc::new(VecModel::default());
+                    ui.set_source_addons(ModelRc::from(model.clone()));
+                    *slot = Some(model);
+                }
+                slot.clone().unwrap()
+            });
+            let rows: Vec<(String, String, bool)> = status
+                .iter()
+                .map(|(l, d)| (l.clone(), d.clone(), false))
+                .collect();
+            sync_source_rows(&model, &rows);
         }
     });
 }
@@ -2583,9 +2624,10 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             .join("\n");
         let meta = format!("{content_id}\t{typ}\t{video_id}\t{}", source.binge_group);
         lock(&st2).log(format!(
-            "play source: addon {} headers {} subs {} resume {:.0}s",
+            "play source: addon {} headers {} response-headers {} subs {} resume {:.0}s",
             source.addon,
             source.headers.len(),
+            source.response_headers.len(),
             subs.len(),
             resume_secs
         ));
