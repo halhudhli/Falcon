@@ -510,6 +510,8 @@ public class PlayerActivity extends Activity {
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
         seekBar.setPadding(dp(14), dp(6), dp(14), dp(6));
+        seekBar.setMinHeight(dp(6));
+        seekBar.setMaxHeight(dp(6));
         GradientDrawable track = rounded(Color.argb(90, 255, 255, 255), 999);
         track.setSize(-1, dp(4));
         GradientDrawable fill = rounded(Color.rgb(232, 197, 119), 999);
