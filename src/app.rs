@@ -2528,11 +2528,11 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
              s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(), s.legacy_vo)
         };
         if !direct.is_empty() {
-            bridge::play(&direct, &name, "", "", 0.0, legacy, "");
+            bridge::play(&direct, &name, "", "", 0.0, legacy, "", "");
             return;
         }
     }
-    let (source, title_name, typ, video_id, legacy, content_id, resume_secs) = {
+    let (source, title_name, typ, video_id, legacy, content_id, resume_secs, alt_sources) = {
         let s = lock(st);
         let Some(src) = s.sources.get(idx).cloned() else {
             toast(weak, "لا مصدر متاح بعد — تُنتظر نتائج الإضافات");
@@ -2550,6 +2550,16 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             s.legacy_vo,
             s.current.as_ref().map(|t| t.id.clone()).unwrap_or_default(),
             s.progress.get(&format!("{}:{}", s.current.as_ref().map(|t| t.typ.clone()).unwrap_or_default(), s.current_video)).map(|(p, d)| if *d > 0.0 && p / d < 0.95 { *p } else { 0.0 }).unwrap_or(0.0),
+            // Alternate playable sources travel with the launch so the
+            // player can switch / refresh a dead credentialed link
+            // without leaving playback (Mawj reference §9).
+            s.sources.iter().filter(|x| x.unplayable_reason.is_empty() && !x.url.is_empty()).take(40).map(|x| serde_json::json!({
+                "label": if x.label.is_empty() { x.addon.clone() } else { x.label.clone() },
+                "url": x.url,
+                "headers": x.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"),
+                "addon": x.addon,
+                "binge": x.binge_group,
+            })).collect::<Vec<_>>(),
         )
     };
     // Mirror playback start to the trackers once per video (source
@@ -2631,7 +2641,8 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             subs.len(),
             resume_secs
         ));
-        bridge::play(&source.url, &title_name, &headers, &subs_text, resume_secs, legacy, &meta);
+        let sources_json = serde_json::Value::Array(alt_sources).to_string();
+        bridge::play(&source.url, &title_name, &headers, &subs_text, resume_secs, legacy, &meta, &sources_json);
         set_status(&weak2, "", false);
     });
 }
@@ -2933,7 +2944,7 @@ fn play_channel_at(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             let pool = lock(st).pools.net.clone();
             let weak2 = weak.clone();
             pool.submit(move || match iptv::stalker_resolve(&ch.url) {
-                Ok(link) => bridge::play(&link, &ch.name, "", "", 0.0, legacy, ""),
+                Ok(link) => bridge::play(&link, &ch.name, "", "", 0.0, legacy, "", ""),
                 Err(e) => toast(&weak2, &e),
             });
             return;
@@ -2944,7 +2955,7 @@ fn play_channel_at(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             .map(|(k, v)| format!("{k}: {v}"))
             .collect::<Vec<_>>()
             .join("\n");
-        bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy, "");
+        bridge::play(&ch.url, &ch.name, &headers, "", 0.0, legacy, "", "");
     } else {
         toast(weak, "القناة غير متاحة");
     }
@@ -3115,7 +3126,7 @@ fn play_music(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
         if !yt_enabled {
             if !track.preview.is_empty() {
                 toast(weak, "تُشغَّل معاينة ٣٠ ثانية — ميزة يوتيوب موقوفة");
-                bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "");
+                bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "", "");
             } else {
                 toast(weak, "ميزة يوتيوب موقوفة — تُشغَّل من إعدادات يوتيوب");
             }
@@ -3150,7 +3161,7 @@ fn play_music(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
                                     .join(",")
                             )
                         };
-                        bridge::play(&stream.url, &track.label, "", &stream.subs.join("\n"), 0.0, legacy, &meta);
+                        bridge::play(&stream.url, &track.label, "", &stream.subs.join("\n"), 0.0, legacy, &meta, "");
                     }
                     Err(e) => {
                         lock(&st2).log(format!("work music resolve failed: {e}"));
@@ -3165,7 +3176,7 @@ fn play_music(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
         });
     } else {
         lock(st).log(format!("work music play direct: {}", track.source));
-        bridge::play(&track.url, &track.label, "", "", 0.0, legacy, "");
+        bridge::play(&track.url, &track.label, "", "", 0.0, legacy, "", "");
     }
 }
 
@@ -3174,7 +3185,7 @@ fn play_music_preview(weak: &Weak<AppWindow>, track: &music::Track, legacy: bool
         toast(weak, "تعذّر العثور على تشغيل موثوق لهذا المقطع");
     } else {
         toast(weak, "تُشغَّل معاينة ٣٠ ثانية من iTunes");
-        bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "");
+        bridge::play(&track.preview, &track.label, "", "", 0.0, legacy, "", "");
     }
 }
 
@@ -3217,7 +3228,7 @@ fn play_yt(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
                     stream.skips.iter().map(|(a, b)| format!("{a:.2}-{b:.2}")).collect::<Vec<_>>().join(",")
                 )
             };
-            bridge::play(&stream.url, &title, "", &stream.subs.join("\n"), 0.0, legacy, &meta);
+            bridge::play(&stream.url, &title, "", &stream.subs.join("\n"), 0.0, legacy, &meta, "");
             set_yt_note(&weak2, "");
         }
         Err(e) => {

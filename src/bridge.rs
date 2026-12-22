@@ -30,10 +30,10 @@ mod android {
         }
     }
 
-    pub fn play(url: &str, title: &str, headers: &str, subs: &str, start_secs: f64, legacy_vo: bool, meta: &str) {
+    pub fn play(url: &str, title: &str, headers: &str, subs: &str, start_secs: f64, legacy_vo: bool, meta: &str, sources: &str) {
         let clean = |t: &str| t.replace('\0', "");
-        let (url, title, headers, subs, meta) =
-            (clean(url), clean(title), clean(headers), clean(subs), clean(meta));
+        let (url, title, headers, subs, meta, sources) =
+            (clean(url), clean(title), clean(headers), clean(subs), clean(meta), clean(sources));
         with_env(|env, activity| {
             let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.PlayerActivity") else {
                 return;
@@ -57,6 +57,7 @@ mod android {
                 ("headers", headers.as_str()),
                 ("subtitles", subs.as_str()),
                 ("meta", meta.as_str()),
+                ("sources", sources.as_str()),
             ] {
                 let (Ok(jk), Ok(jv)) = (env.new_string(k), env.new_string(v)) else {
                     return;
@@ -425,7 +426,7 @@ mod android {
 
 #[cfg(not(target_os = "android"))]
 mod stub {
-    pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool, _meta: &str) {}
+    pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool, _meta: &str, _sources: &str) {}
     pub fn home_bg_set_active(_active: bool) {}
     pub fn home_bg_playing() -> bool {
         false
