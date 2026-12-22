@@ -8,6 +8,7 @@ mod app;
 mod bridge;
 mod data;
 mod net;
+mod player_settings;
 mod sched;
 mod state;
 mod store;

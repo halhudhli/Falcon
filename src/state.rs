@@ -7,6 +7,7 @@ use crate::alerts::Alert;
 use crate::data::{Channel, CompanyRef, EntityPage, Episode, PersonRef, RawAlert, RowData, Source, Title, Upcoming};
 use crate::net::addons::Addon;
 use crate::net::nuvio::Session;
+use crate::player_settings::PlayerSettings;
 use crate::sched::Pools;
 use crate::store;
 use serde_json::{json, Value};
@@ -56,6 +57,8 @@ pub struct State {
     pub profiles: Vec<String>,
     pub keys: HashMap<String, String>,
     pub legacy_vo: bool,
+    /// Player settings (Mawj reference §12), persisted whole.
+    pub player: PlayerSettings,
     /// Animated background setting. Off (the default since
     /// «انقضاضة الفجر») = the fixed dawn-dive artwork at full
     /// colour behind every page; on = the falcon loop video.
@@ -141,6 +144,7 @@ impl State {
             profiles: Vec::new(),
             keys: HashMap::new(),
             legacy_vo: false,
+            player: PlayerSettings::default(),
             animated_bg: false,
             generation: 0,
             diag: Vec::new(),
@@ -197,7 +201,8 @@ impl State {
     /// encrypted/stored, so callers can say so instead of silence.
     pub fn persist(&self) -> bool {
         let mut doc = store::settings_read();
-        doc["legacy_vo"] = json!(self.legacy_vo);
+        doc["legacy_vo"] = json!(self.player.legacy_vo());
+        doc["player_settings"] = self.player.to_json();
         // v2 key: the dawn artwork became the default, so an old
         // animated_bg=true must not silently keep the video as
         // the default after upgrade. The video stays one switch
@@ -264,6 +269,13 @@ impl State {
     pub fn load_persisted(&mut self) {
         let doc = store::settings_read();
         self.legacy_vo = doc["legacy_vo"].as_bool().unwrap_or(false);
+        self.player = PlayerSettings::from_json(&doc["player_settings"]);
+        // Migrate the old single legacy_vo switch into the renderer
+        // choice when no player settings were saved yet.
+        if doc["player_settings"].is_null() && self.legacy_vo {
+            self.player.renderer = "gpu".to_string();
+        }
+        self.legacy_vo = self.player.legacy_vo();
         self.animated_bg = doc["animated_bg_v2"].as_bool().unwrap_or(false);
         self.sources_page_enabled = doc["sources_page_enabled"].as_bool().unwrap_or(true);
         self.yt_enabled = doc["yt_enabled"].as_bool().unwrap_or(true);

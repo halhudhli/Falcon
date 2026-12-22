@@ -12,6 +12,13 @@ mod android {
 
     pub static VM: Mutex<Option<usize>> = Mutex::new(None);
     pub static ACTIVITY: Mutex<Option<usize>> = Mutex::new(None);
+    /// Player settings JSON (Mawj §12), refreshed on load/change;
+    /// every launch carries it to PlayerActivity.
+    pub static PLAYER_SETTINGS: Mutex<String> = Mutex::new(String::new());
+
+    pub fn set_player_settings(json: &str) {
+        *PLAYER_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = json.to_string();
+    }
 
     fn with_env<F: FnOnce(&mut jni::JNIEnv, &jni::objects::JObject)>(f: F) {
         let vm_ptr = *VM.lock().unwrap_or_else(|e| e.into_inner());
@@ -34,6 +41,7 @@ mod android {
         let clean = |t: &str| t.replace('\0', "");
         let (url, title, headers, subs, meta, sources) =
             (clean(url), clean(title), clean(headers), clean(subs), clean(meta), clean(sources));
+        let psettings = PLAYER_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).clone();
         with_env(|env, activity| {
             let Some(cls) = app_class(env, activity, "com.halhudhli.falcon.PlayerActivity") else {
                 return;
@@ -58,6 +66,7 @@ mod android {
                 ("subtitles", subs.as_str()),
                 ("meta", meta.as_str()),
                 ("sources", sources.as_str()),
+                ("psettings", psettings.as_str()),
             ] {
                 let (Ok(jk), Ok(jv)) = (env.new_string(k), env.new_string(v)) else {
                     return;
@@ -426,6 +435,7 @@ mod android {
 
 #[cfg(not(target_os = "android"))]
 mod stub {
+    pub fn set_player_settings(_json: &str) {}
     pub fn play(_u: &str, _t: &str, _h: &str, _s: &str, _start: f64, _legacy: bool, _meta: &str, _sources: &str) {}
     pub fn home_bg_set_active(_active: bool) {}
     pub fn home_bg_playing() -> bool {

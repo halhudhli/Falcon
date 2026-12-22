@@ -251,6 +251,8 @@ jobs:
             grep -q "player audio focus requested" shots/logcat.txt || (echo "AUDIO FOCUS MISSING"; exit 1)
             grep -q "retry sources" shots/logcat.txt || (echo "RETRY/SOURCES CONTROLS MISSING"; exit 1)
             grep -q "mawj-shape" shots/logcat.txt || (echo "MAWJ PLAYER SHAPE MISSING"; exit 1)
+            grep -q "player settings applied" shots/logcat.txt || (echo "PLAYER SETTINGS NOT APPLIED"; exit 1)
+            grep -q "player settings loaded mawj sections" shots/logcat.txt || (echo "PLAYER SETTINGS PAGE NOT LOADED"; exit 1)
             echo "PLAYER_GATE_OK"
             adb shell input keyevent 4; sleep 4
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED AFTER PLAYER"; adb logcat -d > shots/logcat.txt; exit 1)

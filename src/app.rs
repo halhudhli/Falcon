@@ -127,6 +127,202 @@ fn md5ish(s: &str) -> u64 {
     h
 }
 
+
+/// Push every player-setting value into the settings page (§12).
+fn refresh_player_settings(ui: &AppWindow, st: &Shared) {
+    let ps = lock(st).player.clone();
+    ui.set_ps_old_shape(ps.old_shape);
+    ui.set_ps_loading_ui(ps.loading_ui);
+    ui.set_ps_loading_stages(ps.loading_stages);
+    ui.set_ps_pause_details(ps.pause_details);
+    ui.set_ps_content_warnings(ps.content_warnings);
+    ui.set_ps_movie_recommendations(ps.movie_recommendations);
+    ui.set_ps_mini_player(ps.mini_player);
+    ui.set_ps_private_viewing(ps.private_viewing);
+    ui.set_ps_player_type_label(ps.label("player_type").into());
+    ui.set_ps_external_app_label(ps.label("external_app").into());
+    ui.set_ps_send_subs_external(ps.send_subs_external);
+    ui.set_ps_send_skip_external(ps.send_skip_external);
+    ui.set_ps_seek_thumbnails(ps.seek_thumbnails);
+    ui.set_ps_touch_gestures(ps.touch_gestures);
+    ui.set_ps_swipe_seek(ps.swipe_seek);
+    ui.set_ps_hold_speed(ps.hold_speed);
+    ui.set_ps_hold_speed_value_label(ps.label("hold_speed_value").into());
+    ui.set_ps_skip_back_label(ps.label("skip_back").into());
+    ui.set_ps_skip_forward_label(ps.label("skip_forward").into());
+    ui.set_ps_audio_lang_label(ps.label("audio_lang").into());
+    ui.set_ps_audio_lang2_label(ps.label("audio_lang2").into());
+    ui.set_ps_sub_lang_label(ps.label("sub_lang").into());
+    ui.set_ps_sub_lang2_label(ps.label("sub_lang2").into());
+    ui.set_ps_strip_sdh(ps.strip_sdh);
+    ui.set_ps_forced_subs(ps.forced_subs);
+    ui.set_ps_preferred_only(ps.preferred_only);
+    ui.set_ps_sub_on_rewind(ps.sub_on_rewind);
+    ui.set_ps_sub_on_mute(ps.sub_on_mute);
+    ui.set_ps_sub_size_sp_label(ps.label("sub_size_sp").into());
+    ui.set_ps_sub_bottom_label(ps.label("sub_bottom").into());
+    ui.set_ps_sub_bold(ps.sub_bold);
+    ui.set_ps_sub_font_label(ps.label("sub_font").into());
+    ui.set_ps_sub_color_label(ps.label("sub_color").into());
+    ui.set_ps_sub_back_label(ps.label("sub_back").into());
+    ui.set_ps_sub_outline(ps.sub_outline);
+    ui.set_ps_sub_outline_color_label(ps.label("sub_outline_color").into());
+    ui.set_ps_sub_shadow(ps.sub_shadow);
+    ui.set_ps_sub_shadow_strength_label(ps.label("sub_shadow_strength").into());
+    ui.set_ps_libass_ass(ps.libass_ass);
+    ui.set_ps_libass_mode_label(ps.label("libass_mode").into());
+    ui.set_ps_libass_mpv(ps.libass_mpv);
+    ui.set_ps_reuse_last_link(ps.reuse_last_link);
+    ui.set_ps_reuse_period_label(ps.label("reuse_period").into());
+    ui.set_ps_auto_source_label(ps.label("auto_source").into());
+    ui.set_ps_auto_pattern(ps.auto_pattern.clone().into());
+    ui.set_ps_auto_scope_label(ps.label("auto_scope").into());
+    ui.set_ps_auto_addons(ps.auto_addons.clone().into());
+    ui.set_ps_auto_extensions(ps.auto_extensions.clone().into());
+    ui.set_ps_engine_label(ps.label("engine").into());
+    ui.set_ps_renderer_label(ps.label("renderer").into());
+    ui.set_ps_hwdec(ps.hwdec);
+    ui.set_ps_yuv420p(ps.yuv420p);
+    ui.set_ps_custom_buffer(ps.custom_buffer);
+    ui.set_ps_buf_min_label(ps.label("buf_min").into());
+    ui.set_ps_buf_max_label(ps.label("buf_max").into());
+    ui.set_ps_buf_start_label(ps.label("buf_start").into());
+    ui.set_ps_buf_stall_label(ps.label("buf_stall").into());
+    ui.set_ps_buf_back_label(ps.label("buf_back").into());
+    ui.set_ps_buf_target_label(ps.label("buf_target").into());
+    ui.set_ps_disk_cache_label(ps.label("disk_cache").into());
+    ui.set_ps_disk_cache_size_label(ps.label("disk_cache_size").into());
+    ui.set_ps_skip_intro(ps.skip_intro);
+    ui.set_ps_auto_skip_label(ps.label("auto_skip").into());
+    ui.set_ps_anime_skip(ps.anime_skip);
+    ui.set_ps_anime_client_id(ps.anime_client_id.clone().into());
+    ui.set_ps_submit_skip(ps.submit_skip);
+    ui.set_ps_next_autoplay(ps.next_autoplay);
+    ui.set_ps_next_fallback(ps.next_fallback);
+    ui.set_ps_binge_pref(ps.binge_pref);
+    ui.set_ps_binge_save(ps.binge_save);
+    ui.set_ps_prefetch_next(ps.prefetch_next);
+    ui.set_ps_next_mode_label(ps.label("next_mode").into());
+    ui.set_ps_next_percent_label(ps.label("next_percent").into());
+    ui.set_ps_next_minutes_label(ps.label("next_minutes").into());
+    ui.set_ps_introdb_key(
+        if lock(st).keys.contains_key("introdb") { "••••••" } else { "" }.into(),
+    );
+}
+
+/// Settings JSON for the next player launch, with the per-title
+/// content warning computed from real genres.
+fn player_settings_json(st: &Shared) -> String {
+    let s = lock(st);
+    let mut doc = s.player.to_json();
+    if s.player.content_warnings {
+        if let Some(cur) = &s.current {
+            let warn: Vec<&str> = cur
+                .genres
+                .iter()
+                .filter(|g| {
+                    let g = g.to_lowercase();
+                    g.contains("horror") || g.contains("رعب") || g.contains("thriller")
+                        || g.contains("إثارة") || g.contains("war") || g.contains("حرب")
+                })
+                .map(|g| g.as_str())
+                .collect();
+            if !warn.is_empty() {
+                doc["_warn"] = serde_json::json!(format!("تحذير محتوى: {}", warn.join(" · ")));
+            }
+        }
+    }
+    doc.to_string()
+}
+
+fn sync_player_settings(st: &Shared) {
+    bridge::set_player_settings(&player_settings_json(st));
+}
+
+/// Last working link saved by the player (SharedPreferences XML),
+/// reused within its period for the same work (Mawj §3.5/§12.5).
+fn saved_last_link(st: &Shared, typ: &str, video_id: &str) -> Option<(String, String, String)> {
+    let ps = lock(st).player.clone();
+    if !ps.reuse_last_link || ps.private_viewing {
+        return None;
+    }
+    let path = store::data_dir()
+        .parent()?
+        .join("shared_prefs/player_link.xml");
+    let text = std::fs::read_to_string(path).ok()?;
+    let get = |k: &str| -> String {
+        let pat = format!("name=\"{k}\">");
+        text.split(&pat)
+            .nth(1)
+            .and_then(|r| r.split('<').next())
+            .unwrap_or("")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+    };
+    let url = get("url");
+    let meta = get("meta");
+    let ts: i64 = text
+        .split("name=\"ts\" value=\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let parts: Vec<&str> = meta.split('\t').collect();
+    if url.is_empty() || parts.len() < 3 || parts[1] != typ || parts[2] != video_id {
+        return None;
+    }
+    let ttl = ps.reuse_ttl_secs();
+    if ttl > 0 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        if ts <= 0 || now - ts > ttl * 1000 {
+            return None;
+        }
+    }
+    Some((url, get("headers"), meta))
+}
+
+/// Auto-source pick (Mawj §12.6): first good, or pattern match
+/// within the chosen scope; falls back to first good.
+fn auto_pick_source(st: &Shared) -> Option<usize> {
+    let s = lock(st);
+    let ps = &s.player;
+    let playable = |x: &crate::data::Source| x.unplayable_reason.is_empty() && !x.url.is_empty();
+    let in_scope = |x: &crate::data::Source| match ps.auto_scope.as_str() {
+        "addons" => ps
+            .auto_addons
+            .split(',')
+            .map(|a| a.trim().to_lowercase())
+            .filter(|a| !a.is_empty())
+            .any(|a| x.addon.to_lowercase().contains(&a)),
+        "extensions" => ps
+            .auto_extensions
+            .split(',')
+            .map(|e| e.trim().trim_start_matches('.').to_lowercase())
+            .filter(|e| !e.is_empty())
+            .any(|e| x.url.to_lowercase().contains(&format!(".{e}"))),
+        _ => true,
+    };
+    if ps.auto_source == "regex" && !ps.auto_pattern.trim().is_empty() {
+        if let Some(idx) = s.sources.iter().position(|x| {
+            playable(x)
+                && in_scope(x)
+                && crate::player_settings::pattern_matches(
+                    &ps.auto_pattern,
+                    &format!("{} {} {}", x.addon, x.label, x.quality),
+                )
+        }) {
+            return Some(idx);
+        }
+    }
+    s.sources.iter().position(|x| playable(x) && in_scope(x))
+        .or_else(|| s.sources.iter().position(|x| playable(x)))
+}
+
 fn toast(weak: &Weak<AppWindow>, msg: &str) {
     let msg = msg.to_string();
     let weak = weak.clone();
@@ -2462,7 +2658,21 @@ fn open_sources_page_forced(st: &Shared, weak: &Weak<AppWindow>, force_page: boo
         return;
     }
     let page_enabled = lock(st).sources_page_enabled;
-    if !force_page && !page_enabled {
+    let auto_source = lock(st).player.auto_source.clone();
+    if !force_page {
+        // Reuse the last working link for this work (Mawj §12.5).
+        if let Some((url, headers, meta)) = saved_last_link(st, &typ, &video_id) {
+            let (name, legacy) = {
+                let s = lock(st);
+                (s.current.as_ref().map(|t| t.name.clone()).unwrap_or_default(), s.legacy_vo)
+            };
+            lock(st).log("player last-link reused".to_string());
+            sync_player_settings(st);
+            bridge::play(&url, &name, &headers, "", 0.0, legacy, &meta, "");
+            return;
+        }
+    }
+    if !force_page && (!page_enabled || auto_source != "manual") {
         // «صفحة المصادر» off: pull, play the first good source
         // directly, and open the page only when nothing playable.
         set_status(weak, "تُسحب المصادر من السيرفر والإضافات…", true);
@@ -2471,10 +2681,7 @@ fn open_sources_page_forced(st: &Shared, weak: &Weak<AppWindow>, force_page: boo
         let weak2 = weak.clone();
         pool.submit(move || {
             fetch_sources(&st2, &weak2, &typ, &video_id);
-            let first = {
-                let s = lock(&st2);
-                s.sources.iter().position(|x| x.unplayable_reason.is_empty())
-            };
+            let first = auto_pick_source(&st2);
             match first {
                 Some(idx) => play_source(&st2, &weak2, idx),
                 None => open_sources_page_forced(&st2, &weak2, true),
@@ -2553,13 +2760,21 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             // Alternate playable sources travel with the launch so the
             // player can switch / refresh a dead credentialed link
             // without leaving playback (Mawj reference §9).
-            s.sources.iter().filter(|x| x.unplayable_reason.is_empty() && !x.url.is_empty()).take(40).map(|x| serde_json::json!({
+            {
+                let mut alts: Vec<&crate::data::Source> = s.sources.iter()
+                    .filter(|x| x.unplayable_reason.is_empty() && !x.url.is_empty()).collect();
+                if s.player.binge_pref && !s.sources.get(idx).map(|x| x.binge_group.is_empty()).unwrap_or(true) {
+                    let binge = s.sources[idx].binge_group.clone();
+                    alts.sort_by_key(|x| if x.binge_group == binge { 0 } else { 1 });
+                }
+                alts.into_iter().take(40).map(|x| serde_json::json!({
                 "label": if x.label.is_empty() { x.addon.clone() } else { x.label.clone() },
                 "url": x.url,
                 "headers": x.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"),
                 "addon": x.addon,
                 "binge": x.binge_group,
-            })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>()
+            },
         )
     };
     // Mirror playback start to the trackers once per video (source
@@ -2642,6 +2857,7 @@ fn play_source(st: &Shared, weak: &Weak<AppWindow>, idx: usize) {
             resume_secs
         ));
         let sources_json = serde_json::Value::Array(alt_sources).to_string();
+        sync_player_settings(&st2);
         bridge::play(&source.url, &title_name, &headers, &subs_text, resume_secs, legacy, &meta, &sources_json);
         set_status(&weak2, "", false);
     });
@@ -4047,9 +4263,37 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let st = st.clone();
         ui.on_set_legacy_vo(move |on| {
             let mut s = lock(&st);
+            s.player.renderer = if on { "gpu".into() } else { "embed".into() };
             s.legacy_vo = on;
             s.persist();
             s.log(format!("legacy_vo={on}"));
+        });
+    }
+    {
+        let st = st.clone();
+        let weak = weak.clone();
+        ui.on_ps_set(move |key, value| {
+            {
+                let mut s = lock(&st);
+                if key.as_str() == "introdb_key" {
+                    // Secret: Keystore blob via keys, never plain.
+                    if value.trim().is_empty() || value.contains('•') {
+                        // keep existing
+                    } else {
+                        s.keys.insert("introdb".to_string(), value.trim().to_string());
+                    }
+                } else {
+                    s.player.set(key.as_str(), value.as_str());
+                }
+                s.legacy_vo = s.player.legacy_vo();
+                s.persist();
+                s.log(format!("player setting {key}={}", if key.as_str() == "introdb_key" { "***" } else { value.as_str() }));
+            }
+            sync_player_settings(&st);
+            if let Some(ui) = weak.upgrade() {
+                refresh_player_settings(&ui, &st);
+                ui.set_legacy_vo(lock(&st).legacy_vo);
+            }
         });
     }
 
@@ -4256,6 +4500,9 @@ pub fn start(ui: &AppWindow, st: &Shared) {
     }
     apply_season(ui, st);
     ui.set_legacy_vo(lock(st).legacy_vo);
+    refresh_player_settings(ui, st);
+    sync_player_settings(st);
+    lock(st).log("player settings loaded mawj sections".to_string());
     ui.set_animated_bg(lock(st).animated_bg);
     ui.set_sources_page_enabled(lock(st).sources_page_enabled);
     {

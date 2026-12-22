@@ -378,6 +378,118 @@ component SeasonalOrnament inherits Rectangle {
     }
 }
 
+
+// ---- Player settings (Mawj §12): section title + rounded card,
+// switch / choice / text rows, dependents shown only when on.
+component PsSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    Text {
+        text: root.title;
+        color: Theme.ivory;
+        font-size: 22px;
+        font-weight: 800;
+        horizontal-alignment: right;
+    }
+    Rectangle {
+        border-radius: Theme.panel-radius;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+            @children
+        }
+    }
+}
+
+component PsSwitch inherits Rectangle {
+    in property <string> label;
+    in property <string> sub: "";
+    in-out property <bool> checked;
+    callback toggled(bool);
+    height: sub == "" ? 64px : 84px;
+    border-radius: 16px;
+    background: transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: space-between;
+        Switch {
+            checked <=> root.checked;
+            toggled => { root.toggled(self.checked); }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; }
+            if root.sub != "": Text { text: root.sub; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; wrap: word-wrap; }
+        }
+    }
+}
+
+component PsChoice inherits Rectangle {
+    in property <string> label;
+    in property <string> sub: "";
+    in property <string> value;
+    callback tapped();
+    height: sub == "" ? 64px : 84px;
+    border-radius: 16px;
+    background: touch.pressed ? Theme.gold.with-alpha(0.16) : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: space-between;
+        Text {
+            text: root.value + "  ‹";
+            color: Theme.gold-soft;
+            font-size: 18px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; }
+            if root.sub != "": Text { text: root.sub; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; wrap: word-wrap; }
+        }
+    }
+    touch := TouchArea { clicked => { root.tapped(); } }
+}
+
+component PsNote inherits Rectangle {
+    in property <string> label;
+    in property <string> sub: "";
+    height: 84px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.label; color: Theme.ivory-dim; font-size: 18px; font-weight: 700; horizontal-alignment: right; }
+        Text { text: root.sub; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; wrap: word-wrap; }
+    }
+}
+
+component PsText inherits VerticalLayout {
+    in property <string> label;
+    in property <string> sub: "";
+    in-out property <string> text;
+    callback accepted(string);
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 6px;
+    Text { text: root.label; color: Theme.ivory; font-size: 19px; font-weight: 700; horizontal-alignment: right; }
+    if root.sub != "": Text { text: root.sub; color: Theme.ivory-dim; font-size: 14px; horizontal-alignment: right; wrap: word-wrap; }
+    LineEdit {
+        height: 54px;
+        text <=> root.text;
+        accepted => { root.accepted(self.text); }
+    }
+    Rectangle { height: 8px; }
+}
+
 export component AppWindow inherits Window {
     title: "Falcon";
     // Transparent so the home video surface behind Slint shows
@@ -388,7 +500,7 @@ export component AppWindow inherits Window {
 
     // page: 0 login, 1 home, 2 discover, 3 movies, 4 series, 5 library,
     //       6 live, 7 settings, 8 title, 9 diagnostics, 10 keys, 11 upcoming,
-    //       12 person/company, 13 youtube (inside settings), 14 sources
+    //       12 person/company, 13 youtube (inside settings), 14 sources, 15 player settings
     in-out property <int> page: 0;
     in property <bool> busy: false;
     in property <string> status: "";
@@ -547,6 +659,82 @@ export component AppWindow inherits Window {
     callback set-alerts-enabled(bool);
     callback set-title-alerts(bool);
     callback back();
+    callback ps-set(string, string);
+    in-out property <bool> ps-old-shape: false;
+    in-out property <bool> ps-loading-ui: false;
+    in-out property <bool> ps-loading-stages: false;
+    in-out property <bool> ps-pause-details: false;
+    in-out property <bool> ps-content-warnings: false;
+    in-out property <bool> ps-movie-recommendations: false;
+    in-out property <bool> ps-mini-player: false;
+    in-out property <bool> ps-private-viewing: false;
+    in property <string> ps-player-type-label: "";
+    in property <string> ps-external-app-label: "";
+    in-out property <bool> ps-send-subs-external: false;
+    in-out property <bool> ps-send-skip-external: false;
+    in-out property <bool> ps-seek-thumbnails: false;
+    in-out property <bool> ps-touch-gestures: false;
+    in-out property <bool> ps-swipe-seek: false;
+    in-out property <bool> ps-hold-speed: false;
+    in property <string> ps-hold-speed-value-label: "";
+    in property <string> ps-skip-back-label: "";
+    in property <string> ps-skip-forward-label: "";
+    in property <string> ps-audio-lang-label: "";
+    in property <string> ps-audio-lang2-label: "";
+    in property <string> ps-sub-lang-label: "";
+    in property <string> ps-sub-lang2-label: "";
+    in-out property <bool> ps-strip-sdh: false;
+    in-out property <bool> ps-forced-subs: false;
+    in-out property <bool> ps-preferred-only: false;
+    in-out property <bool> ps-sub-on-rewind: false;
+    in-out property <bool> ps-sub-on-mute: false;
+    in property <string> ps-sub-size-sp-label: "";
+    in property <string> ps-sub-bottom-label: "";
+    in-out property <bool> ps-sub-bold: false;
+    in property <string> ps-sub-font-label: "";
+    in property <string> ps-sub-color-label: "";
+    in property <string> ps-sub-back-label: "";
+    in-out property <bool> ps-sub-outline: false;
+    in property <string> ps-sub-outline-color-label: "";
+    in-out property <bool> ps-sub-shadow: false;
+    in property <string> ps-sub-shadow-strength-label: "";
+    in-out property <bool> ps-libass-ass: false;
+    in property <string> ps-libass-mode-label: "";
+    in-out property <bool> ps-libass-mpv: false;
+    in-out property <bool> ps-reuse-last-link: false;
+    in property <string> ps-reuse-period-label: "";
+    in property <string> ps-auto-source-label: "";
+    in-out property <string> ps-auto-pattern: "";
+    in property <string> ps-auto-scope-label: "";
+    in-out property <string> ps-auto-addons: "";
+    in-out property <string> ps-auto-extensions: "";
+    in property <string> ps-engine-label: "";
+    in property <string> ps-renderer-label: "";
+    in-out property <bool> ps-hwdec: false;
+    in-out property <bool> ps-yuv420p: false;
+    in-out property <bool> ps-custom-buffer: false;
+    in property <string> ps-buf-min-label: "";
+    in property <string> ps-buf-max-label: "";
+    in property <string> ps-buf-start-label: "";
+    in property <string> ps-buf-stall-label: "";
+    in property <string> ps-buf-back-label: "";
+    in property <string> ps-buf-target-label: "";
+    in property <string> ps-disk-cache-label: "";
+    in property <string> ps-disk-cache-size-label: "";
+    in-out property <bool> ps-skip-intro: false;
+    in property <string> ps-auto-skip-label: "";
+    in-out property <bool> ps-anime-skip: false;
+    in-out property <string> ps-anime-client-id: "";
+    in-out property <bool> ps-submit-skip: false;
+    in-out property <string> ps-introdb-key: "";
+    in-out property <bool> ps-next-autoplay: false;
+    in-out property <bool> ps-next-fallback: false;
+    in-out property <bool> ps-binge-pref: false;
+    in-out property <bool> ps-binge-save: false;
+    in-out property <bool> ps-prefetch-next: false;
+    in property <string> ps-next-mode-label: "";
+    in property <string> ps-next-percent-label: "";
+    in property <string> ps-next-minutes-label: "";
 
     // content area beside/above/below the identity's navigation
     property <length> content-x: Theme.nav-mode == 2 ? 104px : 0px;
@@ -2403,30 +2591,13 @@ export component AppWindow inherits Window {
                 background: Theme.panel;
                 border-width: 1px;
                 border-color: Theme.line;
-                HorizontalLayout {
+                VerticalLayout {
                     padding: 20px;
-                    alignment: space-between;
-                    Switch {
-                        checked <=> root.legacy-vo;
-                        toggled => { root.set-legacy-vo(self.checked); }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: Str.legacy-vo;
-                            color: Theme.ivory;
-                            font-size: 21px;
-                            font-weight: 700;
-                            horizontal-alignment: right;
-                        }
-                        Text {
-                            text: Str.legacy-vo-sub;
-                            color: Theme.ivory-dim;
-                            font-size: 15px;
-                            horizontal-alignment: right;
-                        }
-                    }
+                    alignment: center;
+                    Text { text: "إعدادات المشغّل"; color: Theme.ivory; font-size: 21px; font-weight: 700; horizontal-alignment: right; }
+                    Text { text: "نوع المشغل والترجمة والصوت وفك الترميز والتخطي والحلقة التالية — بأقسام موج وترتيبها"; color: Theme.ivory-dim; font-size: 15px; horizontal-alignment: right; wrap: word-wrap; }
                 }
+                TouchArea { clicked => { root.nav(15); } }
             }
             Rectangle {
                 height: 80px;
@@ -2445,6 +2616,125 @@ export component AppWindow inherits Window {
                     width: parent.width - 40px;
                 }
                 TouchArea { clicked => { root.nav(9); } }
+            }
+        }
+    }
+
+
+    // ================= PLAYER SETTINGS (Mawj §12) =================
+    if page == 15: ScrollView {
+        content-width: self.width;
+        horizontal-scrollbar-policy: always-off;
+        x: root.content-x;
+        y: root.content-y;
+        width: root.content-w;
+        height: root.content-h;
+        VerticalLayout {
+            padding: 48px;
+            spacing: 22px;
+            HorizontalLayout {
+                alignment: space-between;
+                GhostButton {
+                    width: 160px;
+                    text: Str.back;
+                    clicked => { root.nav(7); }
+                }
+                SectionTitle { text: "إعدادات المشغّل"; }
+            }
+            PsSection { title: "نوع المشغل";
+                PsSwitch { label: "الشكل القديم للمشغل"; sub: "تحكمات بسيطة بلا دوائر وسط الشاشة"; checked <=> root.ps-old-shape; toggled(on) => { root.ps-set("old_shape", on ? "1" : "0"); } }
+                PsSwitch { label: "واجهة التحميل"; sub: ""; checked <=> root.ps-loading-ui; toggled(on) => { root.ps-set("loading_ui", on ? "1" : "0"); } }
+                if root.ps-loading-ui: PsSwitch { label: "إظهار مراحل التحميل"; sub: "يُفتح البث، يُقرأ المصدر، يُجهَّز التشغيل"; checked <=> root.ps-loading-stages; toggled(on) => { root.ps-set("loading_stages", on ? "1" : "0"); } }
+                PsSwitch { label: "تفاصيل عند الإيقاف المؤقت"; sub: ""; checked <=> root.ps-pause-details; toggled(on) => { root.ps-set("pause_details", on ? "1" : "0"); } }
+                PsSwitch { label: "تحذيرات المحتوى"; sub: ""; checked <=> root.ps-content-warnings; toggled(on) => { root.ps-set("content_warnings", on ? "1" : "0"); } }
+                PsSwitch { label: "اقتراحات بعد الفيلم"; sub: ""; checked <=> root.ps-movie-recommendations; toggled(on) => { root.ps-set("movie_recommendations", on ? "1" : "0"); } }
+                PsSwitch { label: "المشغل المصغّر"; sub: "زر صورة داخل صورة في المشغّل"; checked <=> root.ps-mini-player; toggled(on) => { root.ps-set("mini_player", on ? "1" : "0"); } }
+                PsSwitch { label: "المشاهدة الخاصة"; sub: "لا يُحفظ موضع ولا رابط أخير"; checked <=> root.ps-private-viewing; toggled(on) => { root.ps-set("private_viewing", on ? "1" : "0"); } }
+                PsChoice { label: "نوع المشغل"; sub: ""; value: root.ps-player-type-label; tapped => { root.ps-set("player_type", "cycle"); } }
+                if root.ps-player-type-label == "خارجي": PsChoice { label: "تطبيق المشغّل الخارجي"; sub: ""; value: root.ps-external-app-label; tapped => { root.ps-set("external_app", "cycle"); } }
+                if root.ps-player-type-label == "خارجي": PsSwitch { label: "إرسال الترجمات إلى المشغّل الخارجي"; sub: ""; checked <=> root.ps-send-subs-external; toggled(on) => { root.ps-set("send_subs_external", on ? "1" : "0"); } }
+                if root.ps-player-type-label == "خارجي": PsSwitch { label: "إرسال توقيتات المقدمة والنهاية"; sub: ""; checked <=> root.ps-send-skip-external; toggled(on) => { root.ps-set("send_skip_external", on ? "1" : "0"); } }
+                PsSwitch { label: "صور مصغّرة في شريط التقدم"; sub: "تظهر مدة الموضع أثناء السحب"; checked <=> root.ps-seek-thumbnails; toggled(on) => { root.ps-set("seek_thumbnails", on ? "1" : "0"); } }
+                PsSwitch { label: "إيماءات اللمس"; sub: ""; checked <=> root.ps-touch-gestures; toggled(on) => { root.ps-set("touch_gestures", on ? "1" : "0"); } }
+                if root.ps-touch-gestures: PsSwitch { label: "السحب للتقديم"; sub: ""; checked <=> root.ps-swipe-seek; toggled(on) => { root.ps-set("swipe_seek", on ? "1" : "0"); } }
+                if root.ps-touch-gestures: PsSwitch { label: "الضغط المطوّل للتسريع"; sub: ""; checked <=> root.ps-hold-speed; toggled(on) => { root.ps-set("hold_speed", on ? "1" : "0"); } }
+                if root.ps-touch-gestures && root.ps-hold-speed: PsChoice { label: "سرعة الضغط المطوّل"; sub: ""; value: root.ps-hold-speed-value-label; tapped => { root.ps-set("hold_speed_value", "cycle"); } }
+                PsChoice { label: "التخطي للخلف"; sub: ""; value: root.ps-skip-back-label; tapped => { root.ps-set("skip_back", "cycle"); } }
+                PsChoice { label: "التخطي للأمام"; sub: ""; value: root.ps-skip-forward-label; tapped => { root.ps-set("skip_forward", "cycle"); } }
+            }
+            PsSection { title: "الترجمة والصوت";
+                PsChoice { label: "لغة الصوت المفضلة"; sub: ""; value: root.ps-audio-lang-label; tapped => { root.ps-set("audio_lang", "cycle"); } }
+                PsChoice { label: "لغة الصوت الثانوية"; sub: ""; value: root.ps-audio-lang2-label; tapped => { root.ps-set("audio_lang2", "cycle"); } }
+                PsChoice { label: "اللغة المفضلة للترجمة"; sub: ""; value: root.ps-sub-lang-label; tapped => { root.ps-set("sub_lang", "cycle"); } }
+                PsChoice { label: "اللغة المفضلة الثانوية"; sub: ""; value: root.ps-sub-lang2-label; tapped => { root.ps-set("sub_lang2", "cycle"); } }
+                PsSwitch { label: "إزالة وصف الأصوات"; sub: ""; checked <=> root.ps-strip-sdh; toggled(on) => { root.ps-set("strip_sdh", on ? "1" : "0"); } }
+                PsSwitch { label: "استخدام الترجمات الإجبارية"; sub: ""; checked <=> root.ps-forced-subs; toggled(on) => { root.ps-set("forced_subs", on ? "1" : "0"); } }
+                PsSwitch { label: "إظهار اللغات المفضلة فقط"; sub: ""; checked <=> root.ps-preferred-only; toggled(on) => { root.ps-set("preferred_only", on ? "1" : "0"); } }
+                PsSwitch { label: "إظهار الترجمة عند الرجوع"; sub: ""; checked <=> root.ps-sub-on-rewind; toggled(on) => { root.ps-set("sub_on_rewind", on ? "1" : "0"); } }
+                PsSwitch { label: "إظهار الترجمة عند الكتم"; sub: ""; checked <=> root.ps-sub-on-mute; toggled(on) => { root.ps-set("sub_on_mute", on ? "1" : "0"); } }
+            }
+            PsSection { title: "عرض الترجمة";
+                PsChoice { label: "حجم الترجمة"; sub: ""; value: root.ps-sub-size-sp-label; tapped => { root.ps-set("sub_size_sp", "cycle"); } }
+                PsChoice { label: "الارتفاع"; sub: ""; value: root.ps-sub-bottom-label; tapped => { root.ps-set("sub_bottom", "cycle"); } }
+                PsSwitch { label: "عريض"; sub: ""; checked <=> root.ps-sub-bold; toggled(on) => { root.ps-set("sub_bold", on ? "1" : "0"); } }
+                PsChoice { label: "الخط"; sub: ""; value: root.ps-sub-font-label; tapped => { root.ps-set("sub_font", "cycle"); } }
+                PsChoice { label: "لون النص"; sub: ""; value: root.ps-sub-color-label; tapped => { root.ps-set("sub_color", "cycle"); } }
+                PsChoice { label: "لون الخلفية"; sub: ""; value: root.ps-sub-back-label; tapped => { root.ps-set("sub_back", "cycle"); } }
+                PsSwitch { label: "حدود النص"; sub: ""; checked <=> root.ps-sub-outline; toggled(on) => { root.ps-set("sub_outline", on ? "1" : "0"); } }
+                if root.ps-sub-outline: PsChoice { label: "لون الحدود"; sub: ""; value: root.ps-sub-outline-color-label; tapped => { root.ps-set("sub_outline_color", "cycle"); } }
+                PsSwitch { label: "الظل"; sub: ""; checked <=> root.ps-sub-shadow; toggled(on) => { root.ps-set("sub_shadow", on ? "1" : "0"); } }
+                if root.ps-sub-shadow: PsChoice { label: "قوة الظل"; sub: ""; value: root.ps-sub-shadow-strength-label; tapped => { root.ps-set("sub_shadow_strength", "cycle"); } }
+                PsSwitch { label: "استخدام libass لترجمات ASS/SSA"; sub: ""; checked <=> root.ps-libass-ass; toggled(on) => { root.ps-set("libass_ass", on ? "1" : "0"); } }
+                if root.ps-libass-ass: PsChoice { label: "وضع عرض libass"; sub: ""; value: root.ps-libass-mode-label; tapped => { root.ps-set("libass_mode", "cycle"); } }
+                PsSwitch { label: "استخدام libass من libmpv"; sub: ""; checked <=> root.ps-libass-mpv; toggled(on) => { root.ps-set("libass_mpv", on ? "1" : "0"); } }
+            }
+            PsSection { title: "التورنت P2P";
+                PsNote { label: "غير متوفر في Falcon بعد"; sub: "مصادر التورنت بلا ديبريد تظهر معلنة السبب في صفحة المصادر"; }
+            }
+            PsSection { title: "اختيار المصدر";
+                PsSwitch { label: "إعادة استخدام الرابط الأخير"; sub: ""; checked <=> root.ps-reuse-last-link; toggled(on) => { root.ps-set("reuse_last_link", on ? "1" : "0"); } }
+                if root.ps-reuse-last-link: PsChoice { label: "فترة حفظ الرابط"; sub: ""; value: root.ps-reuse-period-label; tapped => { root.ps-set("reuse_period", "cycle"); } }
+            }
+            PsSection { title: "التشغيل التلقائي للمصادر";
+                PsChoice { label: "اختيار المصدر التلقائي"; sub: ""; value: root.ps-auto-source-label; tapped => { root.ps-set("auto_source", "cycle"); } }
+                if root.ps-auto-source-label == "نمط Regex": PsText { label: "نمط Regex"; sub: "يدعم * — يُطابَق على اسم المصدر"; text <=> root.ps-auto-pattern; accepted(v) => { root.ps-set("auto_pattern", v); } }
+                if root.ps-auto-source-label != "يدوي": PsChoice { label: "نطاق التشغيل التلقائي"; sub: ""; value: root.ps-auto-scope-label; tapped => { root.ps-set("auto_scope", "cycle"); } }
+                if root.ps-auto-scope-label == "إضافات محددة": PsText { label: "الإضافات المسموح بها"; sub: "أسماء مفصولة بفواصل"; text <=> root.ps-auto-addons; accepted(v) => { root.ps-set("auto_addons", v); } }
+                if root.ps-auto-scope-label == "ملحقات محددة": PsText { label: "الملحقات المسموح بها"; sub: "مثل mkv, mp4"; text <=> root.ps-auto-extensions; accepted(v) => { root.ps-set("auto_extensions", v); } }
+            }
+            PsSection { title: "فك الترميز";
+                PsChoice { label: "محرك التشغيل"; sub: "ExoPlayer غير مدمج بعد — يعمل libmpv عند اختياره"; value: root.ps-engine-label; tapped => { root.ps-set("engine", "cycle"); } }
+                PsChoice { label: "عارض libmpv"; sub: ""; value: root.ps-renderer-label; tapped => { root.ps-set("renderer", "cycle"); } }
+                PsSwitch { label: "فك الترميز العتادي في libmpv"; sub: ""; checked <=> root.ps-hwdec; toggled(on) => { root.ps-set("hwdec", on ? "1" : "0"); } }
+                PsSwitch { label: "توافق YUV420P في libmpv"; sub: ""; checked <=> root.ps-yuv420p; toggled(on) => { root.ps-set("yuv420p", on ? "1" : "0"); } }
+                if root.ps-engine-label == "ExoPlayer": PsNote { label: "إعدادات ExoPlayer"; sub: "أولوية فك التشفير وتحويل DV7 والتشغيل النفقي وتمرير الصوت والذاكرة الأصلية — غير مدمجة بعد لأن المحرك نفسه غير مدمج"; }
+                PsSwitch { label: "ذاكرة تشغيل مؤقتة مخصصة"; sub: ""; checked <=> root.ps-custom-buffer; toggled(on) => { root.ps-set("custom_buffer", on ? "1" : "0"); } }
+                if root.ps-custom-buffer: PsChoice { label: "الحد الأدنى"; sub: ""; value: root.ps-buf-min-label; tapped => { root.ps-set("buf_min", "cycle"); } }
+                if root.ps-custom-buffer: PsChoice { label: "الحد الأقصى"; sub: ""; value: root.ps-buf-max-label; tapped => { root.ps-set("buf_max", "cycle"); } }
+                if root.ps-custom-buffer: PsChoice { label: "بدء التشغيل بعد"; sub: ""; value: root.ps-buf-start-label; tapped => { root.ps-set("buf_start", "cycle"); } }
+                if root.ps-custom-buffer: PsChoice { label: "بعد التوقف"; sub: ""; value: root.ps-buf-stall-label; tapped => { root.ps-set("buf_stall", "cycle"); } }
+                if root.ps-custom-buffer: PsChoice { label: "الذاكرة الخلفية"; sub: ""; value: root.ps-buf-back-label; tapped => { root.ps-set("buf_back", "cycle"); } }
+                if root.ps-custom-buffer: PsChoice { label: "الحجم المستهدف"; sub: ""; value: root.ps-buf-target-label; tapped => { root.ps-set("buf_target", "cycle"); } }
+                PsChoice { label: "ذاكرة القرص للفيديو"; sub: ""; value: root.ps-disk-cache-label; tapped => { root.ps-set("disk_cache", "cycle"); } }
+                if root.ps-disk-cache-label == "حجم محدد": PsChoice { label: "حجم ذاكرة القرص"; sub: ""; value: root.ps-disk-cache-size-label; tapped => { root.ps-set("disk_cache_size", "cycle"); } }
+            }
+            PsSection { title: "مقاطع التخطي";
+                PsSwitch { label: "تخطي المقدمة"; sub: "يعمل على مقاطع SponsorBlock حاليًا؛ بيانات IntroDB في مرحلة التخطي"; checked <=> root.ps-skip-intro; toggled(on) => { root.ps-set("skip_intro", on ? "1" : "0"); } }
+                if root.ps-skip-intro: PsChoice { label: "التخطي التلقائي"; sub: ""; value: root.ps-auto-skip-label; tapped => { root.ps-set("auto_skip", "cycle"); } }
+                PsSwitch { label: "تخطي الأنمي"; sub: ""; checked <=> root.ps-anime-skip; toggled(on) => { root.ps-set("anime_skip", on ? "1" : "0"); } }
+                if root.ps-anime-skip: PsText { label: "معرّف عميل الأنمي"; sub: "يُحفظ؛ جلب مقاطع الأنمي في مرحلة التخطي"; text <=> root.ps-anime-client-id; accepted(v) => { root.ps-set("anime_client_id", v); } }
+                PsSwitch { label: "تفعيل إرسال مقاطع المقدمة"; sub: ""; checked <=> root.ps-submit-skip; toggled(on) => { root.ps-set("submit_skip", on ? "1" : "0"); } }
+                if root.ps-submit-skip: PsText { label: "مفتاح IntroDB"; sub: "يُحفظ مشفرًا؛ الإرسال في مرحلة التخطي"; text <=> root.ps-introdb-key; accepted(v) => { root.ps-set("introdb_key", v); } }
+            }
+            PsSection { title: "الحلقة التالية";
+                PsSwitch { label: "تشغيل الحلقة التالية تلقائياً"; sub: "بيانات الحلقة التالية تصل المشغّل في مرحلتها"; checked <=> root.ps-next-autoplay; toggled(on) => { root.ps-set("next_autoplay", on ? "1" : "0"); } }
+                if root.ps-next-autoplay: PsSwitch { label: "البديل عند فشل مجموعة المتابعة"; sub: ""; checked <=> root.ps-next-fallback; toggled(on) => { root.ps-set("next_fallback", on ? "1" : "0"); } }
+                PsSwitch { label: "تفضيل مجموعة المشاهدة المتتالية"; sub: "مصادر نفس المجموعة تتقدم في قائمة المشغّل"; checked <=> root.ps-binge-pref; toggled(on) => { root.ps-set("binge_pref", on ? "1" : "0"); } }
+                if root.ps-binge-pref: PsSwitch { label: "حفظ مجموعة المشاهدة المتتالية"; sub: ""; checked <=> root.ps-binge-save; toggled(on) => { root.ps-set("binge_save", on ? "1" : "0"); } }
+                PsSwitch { label: "تجهيز مصادر الحلقة التالية مسبقاً"; sub: "يُحفظ؛ التجهيز في مرحلة الحلقة التالية"; checked <=> root.ps-prefetch-next; toggled(on) => { root.ps-set("prefetch_next", on ? "1" : "0"); } }
+                PsChoice { label: "نمط بدء الحلقة التالية"; sub: ""; value: root.ps-next-mode-label; tapped => { root.ps-set("next_mode", "cycle"); } }
+                if root.ps-next-mode-label == "نسبة من الحلقة": PsChoice { label: "النسبة"; sub: ""; value: root.ps-next-percent-label; tapped => { root.ps-set("next_percent", "cycle"); } }
+                if root.ps-next-mode-label == "دقائق قبل النهاية": PsChoice { label: "حد الدقائق"; sub: ""; value: root.ps-next-minutes-label; tapped => { root.ps-set("next_minutes", "cycle"); } }
             }
         }
     }

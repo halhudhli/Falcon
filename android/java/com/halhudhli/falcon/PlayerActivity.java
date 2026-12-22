@@ -151,6 +151,134 @@ public class PlayerActivity extends Activity {
     private MPV.EventObserver observer;
     private MPV.LogObserver logObserver;
 
+
+    /** Player settings (Mawj reference §12), parsed from the
+     *  psettings JSON extra Rust sends on every launch. Defaults
+     *  here match Rust so a bare intent launch behaves the same. */
+    static class Ps {
+        boolean oldShape, privateViewing, sendSubsExternal, sendSkipExternal;
+        boolean loadingUi = true, loadingStages = true, pauseDetails = true;
+        boolean contentWarnings = true, movieRecommendations = true;
+        boolean miniPlayer = true, seekThumbnails = true;
+        boolean touchGestures = true, swipeSeek = true, holdSpeed = true;
+        double holdSpeedValue = 2.0;
+        int skipBack = 10, skipForward = 10;
+        String playerType = "internal", externalApp = "default";
+        String audioLang = "ar", audioLang2 = "none";
+        String subLang = "ar", subLang2 = "none";
+        boolean stripSdh, forcedSubs, preferredOnly;
+        boolean subOnRewind = true, subOnMute = true;
+        int subSizeSp = 18, subBottom = 20;
+        boolean subBold;
+        String subFont = "sans", subColor = "white", subBack = "transparent";
+        boolean subOutline = true;
+        String subOutlineColor = "black";
+        boolean subShadow;
+        int subShadowStrength = 2;
+        boolean libassAss = true, libassMpv = true;
+        String libassMode = "auto";
+        boolean reuseLastLink = true;
+        String engine = "auto", renderer = "embed";
+        boolean hwdec = true, yuv420p;
+        boolean customBuffer;
+        int bufMin = 50, bufMax = 50, bufStart = 3, bufStall = 5;
+        int bufBack = 10, bufTarget = 256;
+        String diskCache = "off";
+        int diskCacheSize = 512;
+        boolean skipIntro = true;
+        String autoSkip = "all";
+        String warn = "";
+
+        static Ps parse(String json) {
+            Ps ps = new Ps();
+            if (json == null || json.isEmpty()) return ps;
+            try {
+                JSONObject o = new JSONObject(json);
+                ps.oldShape = o.optBoolean("old_shape", ps.oldShape);
+                ps.loadingUi = o.optBoolean("loading_ui", ps.loadingUi);
+                ps.loadingStages = o.optBoolean("loading_stages", ps.loadingStages);
+                ps.pauseDetails = o.optBoolean("pause_details", ps.pauseDetails);
+                ps.contentWarnings = o.optBoolean("content_warnings", ps.contentWarnings);
+                ps.movieRecommendations = o.optBoolean("movie_recommendations", ps.movieRecommendations);
+                ps.miniPlayer = o.optBoolean("mini_player", ps.miniPlayer);
+                ps.privateViewing = o.optBoolean("private_viewing", ps.privateViewing);
+                ps.playerType = o.optString("player_type", ps.playerType);
+                ps.externalApp = o.optString("external_app", ps.externalApp);
+                ps.sendSubsExternal = o.optBoolean("send_subs_external", ps.sendSubsExternal);
+                ps.sendSkipExternal = o.optBoolean("send_skip_external", ps.sendSkipExternal);
+                ps.seekThumbnails = o.optBoolean("seek_thumbnails", ps.seekThumbnails);
+                ps.touchGestures = o.optBoolean("touch_gestures", ps.touchGestures);
+                ps.swipeSeek = o.optBoolean("swipe_seek", ps.swipeSeek);
+                ps.holdSpeed = o.optBoolean("hold_speed", ps.holdSpeed);
+                ps.holdSpeedValue = o.optDouble("hold_speed_value", ps.holdSpeedValue);
+                ps.skipBack = o.optInt("skip_back", ps.skipBack);
+                ps.skipForward = o.optInt("skip_forward", ps.skipForward);
+                ps.audioLang = o.optString("audio_lang", ps.audioLang);
+                ps.audioLang2 = o.optString("audio_lang2", ps.audioLang2);
+                ps.subLang = o.optString("sub_lang", ps.subLang);
+                ps.subLang2 = o.optString("sub_lang2", ps.subLang2);
+                ps.stripSdh = o.optBoolean("strip_sdh", ps.stripSdh);
+                ps.forcedSubs = o.optBoolean("forced_subs", ps.forcedSubs);
+                ps.preferredOnly = o.optBoolean("preferred_only", ps.preferredOnly);
+                ps.subOnRewind = o.optBoolean("sub_on_rewind", ps.subOnRewind);
+                ps.subOnMute = o.optBoolean("sub_on_mute", ps.subOnMute);
+                ps.subSizeSp = o.optInt("sub_size_sp", ps.subSizeSp);
+                ps.subBottom = o.optInt("sub_bottom", ps.subBottom);
+                ps.subBold = o.optBoolean("sub_bold", ps.subBold);
+                ps.subFont = o.optString("sub_font", ps.subFont);
+                ps.subColor = o.optString("sub_color", ps.subColor);
+                ps.subBack = o.optString("sub_back", ps.subBack);
+                ps.subOutline = o.optBoolean("sub_outline", ps.subOutline);
+                ps.subOutlineColor = o.optString("sub_outline_color", ps.subOutlineColor);
+                ps.subShadow = o.optBoolean("sub_shadow", ps.subShadow);
+                ps.subShadowStrength = o.optInt("sub_shadow_strength", ps.subShadowStrength);
+                ps.libassAss = o.optBoolean("libass_ass", ps.libassAss);
+                ps.libassMode = o.optString("libass_mode", ps.libassMode);
+                ps.libassMpv = o.optBoolean("libass_mpv", ps.libassMpv);
+                ps.reuseLastLink = o.optBoolean("reuse_last_link", ps.reuseLastLink);
+                ps.engine = o.optString("engine", ps.engine);
+                ps.renderer = o.optString("renderer", ps.renderer);
+                ps.hwdec = o.optBoolean("hwdec", ps.hwdec);
+                ps.yuv420p = o.optBoolean("yuv420p", ps.yuv420p);
+                ps.customBuffer = o.optBoolean("custom_buffer", ps.customBuffer);
+                ps.bufMin = o.optInt("buf_min", ps.bufMin);
+                ps.bufMax = o.optInt("buf_max", ps.bufMax);
+                ps.bufStart = o.optInt("buf_start", ps.bufStart);
+                ps.bufStall = o.optInt("buf_stall", ps.bufStall);
+                ps.bufBack = o.optInt("buf_back", ps.bufBack);
+                ps.bufTarget = o.optInt("buf_target", ps.bufTarget);
+                ps.diskCache = o.optString("disk_cache", ps.diskCache);
+                ps.diskCacheSize = o.optInt("disk_cache_size", ps.diskCacheSize);
+                ps.skipIntro = o.optBoolean("skip_intro", ps.skipIntro);
+                ps.autoSkip = o.optString("auto_skip", ps.autoSkip);
+                ps.warn = o.optString("_warn", "");
+            } catch (Throwable ignored) {
+            }
+            return ps;
+        }
+
+        String slang() { return langList(subLang, subLang2); }
+        String alang() { return langList(audioLang, audioLang2); }
+        private static String langList(String a, String b) {
+            StringBuilder sb = new StringBuilder();
+            for (String code : new String[]{a, b}) {
+                if (code == null || code.isEmpty() || "none".equals(code)) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(code);
+                if ("ar".equals(code)) sb.append(",ara,arabic");
+                if ("en".equals(code)) sb.append(",eng");
+            }
+            // «تلقائي» keeps the Arabic-first behaviour.
+            return sb.length() == 0 ? "ar,ara,arabic,en,eng" : sb.toString();
+        }
+    }
+
+    private Ps ps = new Ps();
+    private boolean muted;
+    private double speedBeforeHold = -1;
+    private double subWatermark = -1;
+    private String sponsorToastKey = "";
+
     private static class AltSource {
         String label = "";
         String url = "";
@@ -162,26 +290,41 @@ public class PlayerActivity extends Activity {
     public static class FalconMpvView extends BaseMPVView {
         private final boolean legacyVo;
         private final String fontsDir;
+        private final Ps ps;
+        private final String cacheDirPath;
 
         public FalconMpvView(android.content.Context context, AttributeSet attrs,
-                             boolean legacyVo, String fontsDir) {
+                             boolean legacyVo, String fontsDir, Ps ps,
+                             String cacheDirPath) {
             super(context, attrs);
             this.legacyVo = legacyVo;
             this.fontsDir = fontsDir;
+            this.ps = ps;
+            this.cacheDirPath = cacheDirPath;
         }
 
         @Override
         public void initOptions() {
             MPV mpv = getMpv();
-            // Owner switch, settled on his tablet (reference §11.1).
-            if (legacyVo) {
+            // Renderer + hwdec settings (§12.7); the embed path is
+            // the owner's default, gpu/gpu-next use mediacodec-copy.
+            if (!ps.hwdec) {
+                mpv.setOptionString("hwdec", "no");
+            } else if (legacyVo) {
                 mpv.setOptionString("hwdec", "mediacodec-copy");
+            } else {
+                mpv.setOptionString("hwdec", "mediacodec");
+            }
+            if ("gpu-next".equals(ps.renderer)) {
+                mpv.setOptionString("vo", "gpu-next");
+                mpv.setOptionString("gpu-context", "android");
+            } else if (legacyVo) {
                 mpv.setOptionString("vo", "gpu");
                 mpv.setOptionString("gpu-context", "android");
             } else {
-                mpv.setOptionString("hwdec", "mediacodec");
                 mpv.setOptionString("vo", "mediacodec_embed");
             }
+            if (ps.yuv420p) mpv.setOptionString("vf", "format=yuv420p");
             // Mawj initOptions verbatim (reference §2.2).
             mpv.setOptionString("profile", "fast");
             mpv.setOptionString("sub-codepage", "cp1256"); // no "+"
@@ -189,22 +332,42 @@ public class PlayerActivity extends Activity {
             mpv.setOptionString("tls-verify", "yes");
             mpv.setOptionString("demuxer-lavf-o",
                     "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]");
-            mpv.setOptionString("demuxer-max-bytes", "150MiB");
-            mpv.setOptionString("demuxer-max-back-bytes", "50MiB");
+            // Custom buffer (§12.7) maps onto mpv demuxer cache.
+            if (ps.customBuffer) {
+                mpv.setOptionString("demuxer-max-bytes", ps.bufTarget + "MiB");
+                mpv.setOptionString("demuxer-max-back-bytes",
+                        Math.max(10, ps.bufTarget / 4) + "MiB");
+                mpv.setOptionString("demuxer-readahead-secs",
+                        String.valueOf(Math.max(ps.bufMin, ps.bufMax)));
+                mpv.setOptionString("cache-pause-wait", String.valueOf(ps.bufStart));
+                mpv.setOptionString("cache-pause-initial", "yes");
+            } else {
+                mpv.setOptionString("demuxer-max-bytes", "150MiB");
+                mpv.setOptionString("demuxer-max-back-bytes", "50MiB");
+            }
+            if (!"off".equals(ps.diskCache) && !cacheDirPath.isEmpty()) {
+                mpv.setOptionString("cache-on-disk", "yes");
+                mpv.setOptionString("cache-dir", cacheDirPath);
+                if ("manual".equals(ps.diskCache)) {
+                    mpv.setOptionString("demuxer-max-bytes", ps.diskCacheSize + "MiB");
+                }
+            }
             mpv.setOptionString("vd-lavc-film-grain", "cpu");
             mpv.setOptionString("demuxer-lavf-probesize", "1048576");
             mpv.setOptionString("demuxer-lavf-analyzeduration", "1");
             mpv.setOptionString("cache", "yes");
-            mpv.setOptionString("demuxer-readahead-secs", "30");
-            mpv.setOptionString("cache-pause-wait", "2");
+            if (!ps.customBuffer) {
+                mpv.setOptionString("demuxer-readahead-secs", "30");
+                mpv.setOptionString("cache-pause-wait", "2");
+            }
             mpv.setOptionString("network-timeout", "30");
             if (!fontsDir.isEmpty()) mpv.setOptionString("sub-fonts-dir", fontsDir);
             mpv.setOptionString("keep-open", "yes");
             mpv.setOptionString("input-default-bindings", "yes");
             mpv.setOptionString("audio-fallback-to-null", "yes");
             mpv.setOptionString("sub-auto", "fuzzy");
-            mpv.setOptionString("slang", "ar,ara,arabic,en,eng");
-            mpv.setOptionString("alang", "ar,ara,arabic,en,eng");
+            mpv.setOptionString("slang", ps.slang());
+            mpv.setOptionString("alang", ps.alang());
             mpv.setOptionString("user-agent", DEFAULT_UA);
             Log.i(TAG, "mpv options mawj profile=fast cp1256 keep-open readahead=30");
         }
@@ -272,8 +435,29 @@ public class PlayerActivity extends Activity {
         parseAltSources(orEmpty(getIntent().getStringExtra("sources")));
         String[] metaParts = meta.split("\t", -1);
         if (metaParts.length >= 4) currentBinge = metaParts[3];
-        legacyVo = getIntent().getBooleanExtra("legacy_vo", false);
+        ps = Ps.parse(orEmpty(getIntent().getStringExtra("psettings")));
+        legacyVo = !"embed".equals(ps.renderer)
+                || getIntent().getBooleanExtra("legacy_vo", false)
+                && "embed".equals(ps.renderer)
+                && orEmpty(getIntent().getStringExtra("psettings")).isEmpty();
+        Log.i(TAG, "player settings applied engine=" + ps.engine
+                + " renderer=" + ps.renderer + " hwdec=" + ps.hwdec
+                + " skip=" + ps.skipBack + "/" + ps.skipForward
+                + " private=" + ps.privateViewing);
         startSecs = getIntent().getDoubleExtra("start", 0);
+        if ("external".equals(ps.playerType) && !url.isEmpty()) {
+            launchExternalPlayer();
+            finish();
+            return;
+        }
+        if ("exoplayer".equals(ps.engine)) {
+            Toast.makeText(this,
+                    "ExoPlayer غير مدمج بعد — يُشغَّل بـ libmpv",
+                    Toast.LENGTH_LONG).show();
+        }
+        if (ps.contentWarnings && !ps.warn.isEmpty()) {
+            Toast.makeText(this, ps.warn, Toast.LENGTH_LONG).show();
+        }
         pendingResume = startSecs > 1 ? startSecs : -1;
 
         root = new FrameLayout(this);
@@ -283,7 +467,8 @@ public class PlayerActivity extends Activity {
         status.setTextColor(Color.rgb(245, 217, 168));
         status.setTextSize(19);
         status.setGravity(Gravity.CENTER);
-        status.setText("يُفتح البث…\n" + title);
+        status.setText(loadingText("يُفتح البث…"));
+        status.setVisibility(ps.loadingUi ? View.VISIBLE : View.GONE);
         root.addView(status, matchParent());
         setContentView(root);
         buildPlayerChrome();
@@ -312,6 +497,134 @@ public class PlayerActivity extends Activity {
         }
         startFdMonitor();
         startStallWatchdog();
+    }
+
+
+    private String loadingText(String stage) {
+        return (ps.loadingStages ? stage : "يُحمَّل…") + "\n" + title;
+    }
+
+    private void showLoading(String stage) {
+        if (!ps.loadingUi) {
+            status.setVisibility(View.GONE);
+            return;
+        }
+        status.setVisibility(View.VISIBLE);
+        status.setText(loadingText(stage));
+    }
+
+    /** External player (§12.1): ACTION_VIEW, subtitles and skip
+     *  times forwarded only when their switches are on. */
+    private void launchExternalPlayer() {
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW);
+            intent.setDataAndType(android.net.Uri.parse(url), "video/*");
+            if ("vlc".equals(ps.externalApp)) {
+                intent.setPackage("org.videolan.vlc");
+            } else if ("mx".equals(ps.externalApp)) {
+                intent.setPackage("com.mxtech.videoplayer.ad");
+            }
+            if (ps.sendSubsExternal && !subtitles.isEmpty()) {
+                intent.putExtra("subs", subtitles.split("\n")[0]);
+                intent.putExtra("subtitles_location", subtitles.split("\n")[0]);
+            }
+            if (ps.sendSkipExternal && !sponsorSegs.isEmpty()) {
+                intent.putExtra("skip_start", sponsorSegs.get(0)[0]);
+                intent.putExtra("skip_end", sponsorSegs.get(0)[1]);
+            }
+            if (startSecs > 1) intent.putExtra("position", (int) (startSecs * 1000));
+            startActivity(intent);
+            Log.i(TAG, "player external launch app=" + ps.externalApp);
+        } catch (Throwable t) {
+            Toast.makeText(this, "تعذّر فتح المشغّل الخارجي",
+                    Toast.LENGTH_LONG).show();
+            Log.w(TAG, "player external launch failed");
+        }
+    }
+
+    /** Subtitle style (§12.3 + §4.6 mapping). mpv thread only. */
+    private void applySubStyleNow() {
+        MPV mpv = mpvView.getMpv();
+        double size = Math.max(36, Math.min(122, ps.subSizeSp * 55.0 / 18.0));
+        mpv.setPropertyDouble("sub-font-size", size);
+        mpv.setPropertyDouble("sub-pos",
+                Math.max(0, Math.min(100, 100 - ps.subBottom / 10.0)));
+        mpv.setPropertyString("sub-bold", ps.subBold ? "yes" : "no");
+        mpv.setPropertyString("sub-font",
+                "serif".equals(ps.subFont) ? "serif"
+                        : "mono".equals(ps.subFont) ? "monospace" : "sans-serif");
+        mpv.setPropertyString("sub-color", colorHex(ps.subColor));
+        mpv.setPropertyString("sub-back-color",
+                "black".equals(ps.subBack) ? "#FF000000"
+                        : "black50".equals(ps.subBack) ? "#80000000" : "#00000000");
+        mpv.setPropertyString("sub-outline-color", colorHex(ps.subOutlineColor));
+        mpv.setPropertyDouble("sub-outline-size", ps.subOutline ? 3 : 0);
+        mpv.setPropertyDouble("sub-border-size", ps.subOutline ? 3 : 0);
+        mpv.setPropertyString("sub-border-style",
+                !ps.subOutline && !"transparent".equals(ps.subBack)
+                        ? "opaque-box" : "outline-and-shadow");
+        mpv.setPropertyDouble("sub-shadow-offset",
+                ps.subShadow ? ps.subShadowStrength * 1.5 : 0);
+        mpv.setPropertyString("sub-filter-sdh", ps.stripSdh ? "yes" : "no");
+        mpv.setPropertyString("sub-filter-sdh-harder", ps.stripSdh ? "yes" : "no");
+        String ass = !ps.libassMpv ? "strip"
+                : !ps.libassAss ? "force"
+                : "scale".equals(ps.libassMode) ? "scale"
+                : "force".equals(ps.libassMode) ? "force" : "no";
+        mpv.setPropertyString("sub-ass-override", ass);
+        Log.i(TAG, "player sub style size=" + (int) size + " ass=" + ass);
+    }
+
+    private static String colorHex(String name) {
+        switch (name == null ? "" : name) {
+            case "yellow": return "#FFFFFF00";
+            case "cyan": return "#FF00FFFF";
+            case "green": return "#FF00FF00";
+            case "black": return "#FF000000";
+            default: return "#FFFFFFFF";
+        }
+    }
+
+    /** Forced subtitle track (§12.2). mpv thread only. */
+    private void selectForcedSubtitleNow() {
+        if (!ps.forcedSubs) return;
+        try {
+            MPV mpv = mpvView.getMpv();
+            String count = mpv.getPropertyString("track-list/count");
+            int n = count == null ? 0 : Integer.parseInt(count.trim());
+            for (int i = 0; i < n; i++) {
+                if (!"sub".equals(mpv.getPropertyString("track-list/" + i + "/type"))) continue;
+                String forced = mpv.getPropertyString("track-list/" + i + "/forced");
+                String ttl = mpv.getPropertyString("track-list/" + i + "/title");
+                if ("yes".equals(forced)
+                        || (ttl != null && ttl.toLowerCase(Locale.US).contains("forced"))) {
+                    String id = mpv.getPropertyString("track-list/" + i + "/id");
+                    if (id != null) {
+                        mpv.setPropertyString("sid", id);
+                        Log.i(TAG, "player forced subtitle sid=" + id);
+                    }
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void toggleMute() {
+        muted = !muted;
+        executeMpv(() -> {
+            mpvView.getMpv().setPropertyBoolean("mute", muted);
+            if (muted && ps.subOnMute) {
+                String sid = mpvView.getMpv().getPropertyString("sid");
+                if (sid == null || "no".equals(sid)) {
+                    mpvView.getMpv().setPropertyString("sid", "auto");
+                }
+            }
+        });
+        Toast.makeText(this, muted ? "كُتم الصوت" : "أُلغي الكتم",
+                Toast.LENGTH_SHORT).show();
+        showControls();
     }
 
     private void parseSponsor(String m) {
@@ -466,7 +779,9 @@ public class PlayerActivity extends Activity {
         topBar.addView(titles);
         lockBtn = circleButton("🔒", 52, 19, v -> setControlsLocked(!controlsLocked));
         topBar.addView(lockBtn);
-        topBar.addView(circleButton("⧉", 52, 20, v -> enterPip()));
+        if (ps.miniPlayer) {
+            topBar.addView(circleButton("⧉", 52, 20, v -> enterPip()));
+        }
         topBar.addView(circleButton("☰", 52, 20, v -> showSourcesDialog()));
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -480,10 +795,10 @@ public class PlayerActivity extends Activity {
         centerBar.setOrientation(LinearLayout.HORIZONTAL);
         centerBar.setGravity(Gravity.CENTER);
         centerBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        centerBar.addView(circleButton("↺10", 76, 20, v -> { seek(-10); showControls(); }));
+        centerBar.addView(circleButton("↺" + ps.skipBack, 76, 20, v -> { seek(-ps.skipBack); showControls(); }));
         playPauseBtn = circleButton("❚❚", 92, 30, v -> togglePause());
         centerBar.addView(playPauseBtn);
-        centerBar.addView(circleButton("↻10", 76, 20, v -> { seek(10); showControls(); }));
+        centerBar.addView(circleButton("↻" + ps.skipForward, 76, 20, v -> { seek(ps.skipForward); showControls(); }));
         FrameLayout.LayoutParams cenp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -527,7 +842,13 @@ public class PlayerActivity extends Activity {
         thumb.setSize(dp(14), dp(14));
         seekBar.setThumb(thumb);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int p, boolean u) {}
+            @Override public void onProgressChanged(SeekBar b, int p, boolean u) {
+                if (u && ps.seekThumbnails && snapDur > 0 && timeLabel != null) {
+                    double target = snapDur * p / 1000.0;
+                    timeLabel.setText("\u2066" + fmtTime(target) + " / "
+                            + fmtTime(snapDur) + "\u2069");
+                }
+            }
             @Override public void onStartTrackingTouch(SeekBar b) {
                 userSeeking = true;
                 showControls();
@@ -579,6 +900,12 @@ public class PlayerActivity extends Activity {
         cp.setMargins(dp(18), dp(12), dp(18), dp(16));
         bottomBar.setLayoutParams(cp);
         root.addView(bottomBar);
+        if (ps.oldShape) {
+            // الشكل القديم: no centre circles, plain bars.
+            centerBar.setVisibility(View.GONE);
+            topBar.setBackgroundColor(Color.TRANSPARENT);
+            bottomBar.setBackgroundColor(Color.argb(200, 0, 0, 0));
+        }
     }
 
     private void setControlsLocked(boolean locked) {
@@ -628,14 +955,15 @@ public class PlayerActivity extends Activity {
 
     private void showMoreDialog() {
         showControls();
-        String[] items = {"المصادر", "حجم الترجمة", "توقيت الترجمة", "مؤقّت النوم"};
+        String[] items = {"المصادر", "حجم الترجمة", "توقيت الترجمة", "مؤقّت النوم", muted ? "إلغاء الكتم" : "كتم الصوت"};
         new AlertDialog.Builder(this)
                 .setTitle("المزيد")
                 .setItems(items, (d, which) -> {
                     if (which == 0) showSourcesDialog();
                     else if (which == 1) cycleSubSize();
                     else if (which == 2) cycleSubDelay();
-                    else cycleSleep();
+                    else if (which == 3) cycleSleep();
+                    else toggleMute();
                 })
                 .show();
     }
@@ -652,10 +980,10 @@ public class PlayerActivity extends Activity {
             cache.mkdirs();
             //noinspection ResultOfMethodCallIgnored
             fonts.mkdirs();
-            mpvView = new FalconMpvView(this, null, legacyVo, fonts.getAbsolutePath());
+            mpvView = new FalconMpvView(this, null, legacyVo, fonts.getAbsolutePath(), ps, cache.getAbsolutePath());
             // BaseMPVView.surfaceCreated resets vo to voInUse ("gpu" by
             // default); pin it to the owner's path before the surface.
-            mpvView.setVo(legacyVo ? "gpu" : "mediacodec_embed");
+            mpvView.setVo("gpu-next".equals(ps.renderer) ? "gpu-next" : legacyVo ? "gpu" : "mediacodec_embed");
             root.addView(mpvView, 0, matchParent());
             File ca = new File(config, "cacert.pem");
             try (InputStream in = getAssets().open("cacert.pem");
@@ -702,6 +1030,7 @@ public class PlayerActivity extends Activity {
                             mpvView.getMpv().setOptionString(
                                     "tls-ca-file", ca.getAbsolutePath());
                         }
+                        applySubStyleNow();
                         SharedPreferences prefs =
                                 getSharedPreferences("player", MODE_PRIVATE);
                         float size = prefs.getFloat("sub_size", 0);
@@ -759,8 +1088,7 @@ public class PlayerActivity extends Activity {
         loadIssuedAt = System.currentTimeMillis();
         runOnUiThread(() -> {
             errorBar.setVisibility(View.GONE);
-            status.setVisibility(View.VISIBLE);
-            status.setText("يُفتح البث…\n" + title);
+            showLoading("يُفتح البث…");
         });
         applyRequestHeadersNow(headers); // ALWAYS before loadfile
         mpv.setPropertyBoolean("pause", userPaused);
@@ -829,7 +1157,7 @@ public class PlayerActivity extends Activity {
                 snapEof = v;
                 if (v && sawProgress && !userStopped) {
                     Log.i(TAG, "player eof reached");
-                    postUi(this::finish);
+                    postUi(this::onEnded);
                 }
                 break;
             default: break;
@@ -887,15 +1215,16 @@ public class PlayerActivity extends Activity {
             switchPending = false;
             Log.i(TAG, "player start-file gen=" + generation.get() + " entry=" + entry);
             postUi(() -> {
-                if (!sawProgress) status.setText("يُقرأ المصدر…\n" + title);
+                if (!sawProgress) showLoading("يُقرأ المصدر…");
             });
         } else if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED
                 || eventId == MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART) {
             if (switchPending) return;
             Log.i(TAG, "player file-loaded gen=" + generation.get());
             postUi(() -> {
-                if (!sawProgress) status.setText("يُجهَّز التشغيل…\n" + title);
+                if (!sawProgress) showLoading("يُجهَّز التشغيل…");
             });
+            executeMpv(this::selectForcedSubtitleNow);
             // Resume seek once, after load (Mawj §7).
             if (pendingResume > 1 && !initialSeekApplied) {
                 initialSeekApplied = true;
@@ -931,6 +1260,30 @@ public class PlayerActivity extends Activity {
             return v == null ? -1 : v;
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    private void onEnded() {
+        String[] parts = meta.split("\t", -1);
+        boolean movie = parts.length < 2 || "movie".equals(parts[1]);
+        if (movie && ps.movieRecommendations) {
+            new AlertDialog.Builder(this)
+                    .setTitle("انتهى الفيلم")
+                    .setMessage("اقتراحات مشابهة تظهر في صفحة العمل داخل Falcon.")
+                    .setPositiveButton("إغلاق", (d, w) -> finish())
+                    .setNegativeButton("إعادة التشغيل", (d, w) -> {
+                        pendingResume = -1;
+                        initialSeekApplied = true;
+                        executeMpv(() -> {
+                            mpvView.getMpv().command(new String[]{
+                                    "seek", "0", "absolute"});
+                            mpvView.getMpv().setPropertyBoolean("pause", false);
+                        });
+                        userPaused = false;
+                    })
+                    .show();
+        } else {
+            finish();
         }
     }
 
@@ -1042,6 +1395,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void saveLastLink() {
+        if (ps.privateViewing || !ps.reuseLastLink) return;
         try {
             getSharedPreferences("player_link", MODE_PRIVATE).edit()
                     .putString("url", url)
@@ -1103,8 +1457,7 @@ public class PlayerActivity extends Activity {
         Log.i(TAG, "player switch source addon=" + s.addon + " resume=" + resumePos);
         postUi(() -> {
             errorBar.setVisibility(View.GONE);
-            status.setVisibility(View.VISIBLE);
-            status.setText("يُفتح البث…\n" + title);
+            showLoading("يُفتح البث…");
             showControls();
         });
         executeMpv(() -> loadCurrentSourceNow(true));
@@ -1113,11 +1466,21 @@ public class PlayerActivity extends Activity {
     // ---- controls (shape unchanged from #333) ----
 
     private void skipSponsor(double pos) {
-        if (sponsorSegs.isEmpty() || userPaused) return;
+        if (!ps.skipIntro || sponsorSegs.isEmpty() || userPaused) return;
         long now = System.currentTimeMillis();
         if (now - lastSkipAt < 1500) return;
         for (double[] seg : sponsorSegs) {
             if (pos >= seg[0] && pos < seg[1] - 0.5) {
+                if ("none".equals(ps.autoSkip)) {
+                    String key = seg[0] + "-" + seg[1];
+                    if (!key.equals(sponsorToastKey)) {
+                        sponsorToastKey = key;
+                        postUi(() -> Toast.makeText(this,
+                                "مقطع رعاية — التخطي التلقائي موقوف",
+                                Toast.LENGTH_SHORT).show());
+                    }
+                    return;
+                }
                 lastSkipAt = now;
                 double target = seg[1];
                 executeMpv(() -> mpvView.getMpv().command(new String[]{
@@ -1231,13 +1594,24 @@ public class PlayerActivity extends Activity {
         Log.i(TAG, "fence guard armed sync_file/10s threshold=200");
     }
 
+    private float touchDownX, touchDownY;
+    private long touchDownAt;
+    private boolean swipeHandled;
+
     private void attachTap(View v) {
         v.setOnClickListener(view -> {
+            if (!ps.touchGestures || swipeHandled) {
+                swipeHandled = false;
+                if (!ps.touchGestures) showControls();
+                return;
+            }
             long now = System.currentTimeMillis();
             if (now - lastTapAt < 350) {
                 float w = view.getWidth();
-                seek(lastTapX > w / 2 ? 10 : -10);
-                Toast.makeText(this, lastTapX > w / 2 ? "تقديم ١٠" : "رجوع ١٠",
+                boolean fwd = lastTapX > w / 2;
+                seek(fwd ? ps.skipForward : -ps.skipBack);
+                Toast.makeText(this,
+                        fwd ? "تقديم " + ps.skipForward : "رجوع " + ps.skipBack,
                         Toast.LENGTH_SHORT).show();
                 lastTapAt = 0;
             } else {
@@ -1247,11 +1621,98 @@ public class PlayerActivity extends Activity {
             }
         });
         v.setOnTouchListener((view, ev) -> {
-            if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                lastTapX = ev.getX();
+            switch (ev.getAction()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    lastTapX = ev.getX();
+                    touchDownX = ev.getX();
+                    touchDownY = ev.getY();
+                    touchDownAt = System.currentTimeMillis();
+                    swipeHandled = false;
+                    if (ps.touchGestures && ps.holdSpeed) {
+                        uiHandler.postDelayed(holdSpeedStart, 550);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (Math.abs(ev.getX() - touchDownX) > dp(24)
+                            || Math.abs(ev.getY() - touchDownY) > dp(24)) {
+                        uiHandler.removeCallbacks(holdSpeedStart);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    uiHandler.removeCallbacks(holdSpeedStart);
+                    if (speedBeforeHold > 0) {
+                        double restore = speedBeforeHold;
+                        speedBeforeHold = -1;
+                        executeMpv(() -> mpvView.getMpv()
+                                .setPropertyDouble("speed", restore));
+                        swipeHandled = true;
+                    } else if (ps.touchGestures) {
+                        float dx = ev.getX() - touchDownX;
+                        float dy = ev.getY() - touchDownY;
+                        long dt = System.currentTimeMillis() - touchDownAt;
+                        if (dt < 600 && Math.abs(dx) > dp(90)
+                                && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            if (ps.swipeSeek) {
+                                int secs = (int) (dx / dp(12));
+                                seek(secs);
+                                Toast.makeText(this,
+                                        (secs >= 0 ? "تقديم " : "رجوع ")
+                                                + Math.abs(secs),
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                            swipeHandled = true;
+                        } else if (dt < 600 && Math.abs(dy) > dp(90)
+                                && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                            // Right side volume, left side brightness.
+                            if (touchDownX > view.getWidth() / 2f) {
+                                adjustVolume(dy < 0 ? 1 : -1);
+                            } else {
+                                adjustBrightness(dy < 0 ? 0.1f : -0.1f);
+                            }
+                            swipeHandled = true;
+                        }
+                    }
+                    break;
+                default:
+                    break;
             }
             return false;
         });
+    }
+
+    private final Runnable holdSpeedStart = () -> {
+        executeMpv(() -> {
+            Double cur = mpvView.getMpv().getPropertyDouble("speed");
+            speedBeforeHold = cur == null ? 1.0 : cur;
+            mpvView.getMpv().setPropertyDouble("speed", ps.holdSpeedValue);
+            postUi(() -> Toast.makeText(this,
+                    "السرعة ×" + ps.holdSpeedValue, Toast.LENGTH_SHORT).show());
+        });
+    };
+
+    private void adjustVolume(int dir) {
+        try {
+            if (audioManager == null) {
+                audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+            }
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                    dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void adjustBrightness(float delta) {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            float cur = lp.screenBrightness < 0 ? 0.5f : lp.screenBrightness;
+            lp.screenBrightness = Math.max(0.05f, Math.min(1f, cur + delta));
+            getWindow().setAttributes(lp);
+            Toast.makeText(this, "السطوع " + (int) (lp.screenBrightness * 100) + "%",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
     }
 
     private void setControlsVisible(boolean show) {
@@ -1266,7 +1727,9 @@ public class PlayerActivity extends Activity {
         int vis = show ? View.VISIBLE : View.GONE;
         if (bottomBar != null) bottomBar.setVisibility(vis);
         if (topBar != null) topBar.setVisibility(vis);
-        if (centerBar != null) centerBar.setVisibility(vis);
+        if (centerBar != null) {
+            centerBar.setVisibility(ps.oldShape ? View.GONE : vis);
+        }
     }
 
     private void showControls() {
@@ -1345,6 +1808,16 @@ public class PlayerActivity extends Activity {
                     String lang = mpv.getPropertyString("track-list/" + i + "/lang");
                     String ttl = mpv.getPropertyString("track-list/" + i + "/title");
                     String sel = mpv.getPropertyString("track-list/" + i + "/selected");
+                    if (ps.preferredOnly && lang != null && !lang.isEmpty()) {
+                        String want = "sub".equals(type)
+                                ? ps.slang() : ps.alang();
+                        String l = lang.toLowerCase(Locale.US);
+                        boolean ok = false;
+                        for (String code : want.split(",")) {
+                            if (l.startsWith(code.trim())) { ok = true; break; }
+                        }
+                        if (!ok) continue;
+                    }
                     StringBuilder label = new StringBuilder();
                     if ("yes".equals(sel)) label.append("✓ ");
                     label.append(lang == null || lang.isEmpty() ? "مسار " + id : lang);
@@ -1382,10 +1855,28 @@ public class PlayerActivity extends Activity {
         executeMpv(() -> mpvView.getMpv().setPropertyBoolean("pause", next));
         Toast.makeText(this, next ? "أُوقف مؤقتًا" : "يُشغَّل",
                 Toast.LENGTH_SHORT).show();
+        if (ps.pauseDetails) {
+            if (next) {
+                status.setVisibility(View.VISIBLE);
+                status.setText(title + "\n" + fmtTime(snapPos)
+                        + " / " + fmtTime(snapDur));
+            } else if (sawProgress) {
+                status.setVisibility(View.GONE);
+            }
+        }
         showControls();
     }
 
     private void seek(int secs) {
+        if (secs < 0 && ps.subOnRewind) {
+            subWatermark = snapPos;
+            executeMpv(() -> {
+                String sid = mpvView.getMpv().getPropertyString("sid");
+                if (sid == null || "no".equals(sid)) {
+                    mpvView.getMpv().setPropertyString("sid", "auto");
+                }
+            });
+        }
         executeMpv(() -> mpvView.getMpv().command(
                 new String[]{"seek", String.valueOf(secs), "relative"}));
     }
@@ -1475,6 +1966,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void saveProgress(double pos) {
+        if (ps.privateViewing) return;
         if (meta.isEmpty() || meta.startsWith("sponsor\t") || pos < 5) return;
         try {
             String[] parts = meta.split("\t", -1);
