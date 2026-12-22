@@ -436,7 +436,7 @@ public class PlayerActivity extends Activity {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         topBar.setPadding(dp(18), dp(14), dp(18), dp(10));
-        topBar.setBackgroundColor(Color.argb(120, 0, 0, 0));
+        topBar.setBackgroundColor(Color.argb(165, 0, 0, 0));
         topBar.addView(circleButton("→", 52, 22, v -> finish()));
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -447,6 +447,7 @@ public class PlayerActivity extends Activity {
             seView.setText(se);
             seView.setTextColor(Color.argb(210, 255, 255, 255));
             seView.setTextSize(13);
+            seView.setGravity(Gravity.RIGHT);
             titles.addView(seView);
         }
         TextView titleView = new TextView(this);
@@ -455,6 +456,7 @@ public class PlayerActivity extends Activity {
         titleView.setTextSize(24);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setSingleLine(true);
+        titleView.setGravity(Gravity.RIGHT);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(titleView);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
@@ -509,7 +511,9 @@ public class PlayerActivity extends Activity {
         seekBar.setMax(1000);
         seekBar.setPadding(dp(14), dp(6), dp(14), dp(6));
         GradientDrawable track = rounded(Color.argb(90, 255, 255, 255), 999);
+        track.setSize(-1, dp(4));
         GradientDrawable fill = rounded(Color.rgb(232, 197, 119), 999);
+        fill.setSize(-1, dp(4));
         LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{
                 track, new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
         layers.setId(0, android.R.id.background);
