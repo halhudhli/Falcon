@@ -240,6 +240,8 @@ jobs:
             grep -q "addon stream headers applied" shots/logcat.txt || (echo "PLAYER HEADERS NOT APPLIED"; exit 1)
             grep -q "addon subtitles added" shots/logcat.txt || (echo "PLAYER SUBTITLES NOT ADDED"; exit 1)
             grep -q "falcon-fd count=" shots/logcat.txt || (echo "FD MONITOR SILENT"; exit 1)
+            grep -q "player controls ready seekbar track-dialog sleep-timer autohide" shots/logcat.txt || (echo "PLAYER CONTROLS NOT READY"; exit 1)
+            grep -q "player loadfile issued" shots/logcat.txt || (echo "PLAYER LOADFILE NOT ISSUED"; exit 1)
             echo "PLAYER_GATE_OK"
             adb shell input keyevent 4; sleep 4
             adb shell pidof com.halhudhli.falcon || (echo "FALCON DIED AFTER PLAYER"; adb logcat -d > shots/logcat.txt; exit 1)

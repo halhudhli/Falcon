@@ -14,6 +14,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.SeekBar;
+import android.os.Handler;
+import android.os.Looper;
+import android.app.AlertDialog;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -55,6 +59,18 @@ public class PlayerActivity extends Activity {
     // SponsorBlock segments from Rust: meta = "sponsor\tstart-end,start-end"
     private final java.util.List<double[]> sponsorSegs = new java.util.ArrayList<>();
     private long lastSkipAt;
+    private LinearLayout bottomBar;
+    private LinearLayout topBar;
+    private SeekBar seekBar;
+    private TextView timeLabel;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private boolean controlsShown = true;
+    private boolean userSeeking;
+    private long lastTapAt;
+    private float lastTapX;
+    private int sleepMins;
+    private long sleepDeadline;
+    private final Runnable hideControls = () -> setControlsVisible(false);
 
     public static class FalconMpvView extends BaseMPVView {
         private final boolean legacyVo;
@@ -121,24 +137,77 @@ public class PlayerActivity extends Activity {
         root.addView(status, matchParent());
         setContentView(root);
 
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = controlButton("رجوع", v -> finish());
+        topBar.addView(back);
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextColor(Color.rgb(255, 246, 232));
+        titleView.setTextSize(20);
+        titleView.setPadding(24, 8, 24, 8);
+        topBar.addView(titleView);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        tp.gravity = Gravity.TOP;
+        tp.setMargins(24, 24, 24, 24);
+        topBar.setLayoutParams(tp);
+        root.addView(topBar);
+
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout seekRow = new LinearLayout(this);
+        seekRow.setOrientation(LinearLayout.HORIZONTAL);
+        seekRow.setGravity(Gravity.CENTER_VERTICAL);
+        timeLabel = new TextView(this);
+        timeLabel.setText("٠:٠٠ / ٠:٠٠");
+        timeLabel.setTextColor(Color.rgb(255, 246, 232));
+        timeLabel.setTextSize(16);
+        seekRow.addView(timeLabel);
+        seekBar = new SeekBar(this);
+        seekBar.setMax(1000);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int prog, boolean fromUser) {}
+            @Override public void onStartTrackingTouch(SeekBar b) { userSeeking = true; showControls(); }
+            @Override public void onStopTrackingTouch(SeekBar b) {
+                userSeeking = false;
+                if (mpvAlive && mpvView != null) {
+                    Double dur = mpvView.getMpv().getPropertyDouble("duration");
+                    if (dur != null && dur > 0) {
+                        mpvView.getMpv().command(new String[]{
+                                "seek", String.valueOf(dur * b.getProgress() / 1000.0), "absolute"});
+                    }
+                }
+                showControls();
+            }
+        });
+        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bottomBar.addView(seekRow);
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
         controls.addView(controlButton("إيقاف/تشغيل", v -> togglePause()));
         controls.addView(controlButton("رجوع ١٠", v -> seek(-10)));
         controls.addView(controlButton("تقديم ١٠", v -> seek(10)));
-        controls.addView(controlButton("الترجمة", v -> cycleTrack("sid")));
-        controls.addView(controlButton("الصوت", v -> cycleTrack("aid")));
+        controls.addView(controlButton("الترجمة", v -> showTrackDialog("sub")));
+        controls.addView(controlButton("الصوت", v -> showTrackDialog("audio")));
         controls.addView(controlButton("السرعة", v -> cycleSpeed()));
         controls.addView(controlButton("حجم الترجمة", v -> cycleSubSize()));
         controls.addView(controlButton("توقيت الترجمة", v -> cycleSubDelay()));
+        controls.addView(controlButton("مؤقّت النوم", v -> cycleSleep()));
+        bottomBar.addView(controls);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
-        cp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        cp.gravity = Gravity.BOTTOM;
         cp.setMargins(24, 24, 24, 36);
-        controls.setLayoutParams(cp);
-        root.addView(controls);
+        bottomBar.setLayoutParams(cp);
+        root.addView(bottomBar);
+        showControls();
+        Log.i(TAG, "player controls ready seekbar track-dialog sleep-timer autohide");
 
         if (!startMpv()) {
             status.setText("تعذّر بدء المشغّل.\nيُرجع إلى القائمة لاختيار مصدر آخر.");
@@ -232,7 +301,7 @@ public class PlayerActivity extends Activity {
                     if (eventId == 7 && data != null && !userStopped && !userPaused
                             && data.toString().contains("error")) {
                         Log.w(TAG, "mpv end-file error");
-                        runOnUiThread(() -> status.setVisibility(View.VISIBLE));
+                        runOnUiThread(() -> { status.setVisibility(View.VISIBLE); showControls(); });
                         runOnUiThread(() -> status.setText(
                                 "تعذّر فتح هذا المصدر.\nيُرجع لاختيار مصدر آخر."));
                     }
@@ -266,16 +335,23 @@ public class PlayerActivity extends Activity {
                 }
                 Log.i(TAG, "addon stream headers applied=" + applied);
             }
-            if (startSecs > 5) {
+            if (startSecs > 1) {
                 mpv.setOptionString("start", String.valueOf(startSecs));
             }
             mpvAlive = true;
+            android.content.SharedPreferences prefs = getSharedPreferences("player", MODE_PRIVATE);
+            float savedSize = prefs.getFloat("sub_size", 0);
+            if (savedSize > 0) mpv.setPropertyDouble("sub-font-size", savedSize);
+            float savedDelay = prefs.getFloat("sub_delay", 0);
+            if (savedDelay != 0) mpv.setPropertyDouble("sub-delay", savedDelay);
+            final long loadAt = System.currentTimeMillis();
             mpvView.playFile(url);
+            Log.i(TAG, "player loadfile issued resume=" + startSecs);
             addSubtitlesAsync();
             Log.i(TAG, legacyVo
                     ? "libmpv started vo=gpu hwdec=mediacodec-copy (legacy_vo)"
                     : "libmpv started vo=mediacodec_embed hwdec=mediacodec");
-            root.setOnClickListener(v -> togglePause());
+            attachTap(mpvView); attachTap(root);
             watchMpv();
             return true;
         } catch (Throwable t) {
@@ -344,6 +420,14 @@ public class PlayerActivity extends Activity {
                         }
                         saveProgress(pos);
                         skipSponsor(pos);
+                        updateSeekUi(pos);
+                        if (sleepDeadline > 0 && System.currentTimeMillis() > sleepDeadline) {
+                            sleepDeadline = 0;
+                            userPaused = true;
+                            mpvView.getMpv().setPropertyBoolean("pause", true);
+                            runOnUiThread(() -> { showControls(); Toast.makeText(this,
+                                    "أُوقف بمؤقّت النوم", Toast.LENGTH_LONG).show(); });
+                        }
                         Boolean eof = mpvView.getMpv().getPropertyBoolean("eof-reached");
                         if (eof != null && eof) {
                             runOnUiThread(this::finish);
@@ -421,6 +505,112 @@ public class PlayerActivity extends Activity {
         }, "falcon-fd-monitor").start();
     }
 
+    private void attachTap(View v) {
+        v.setOnClickListener(view -> {
+            long now = System.currentTimeMillis();
+            if (now - lastTapAt < 350) {
+                float w = view.getWidth();
+                seek(lastTapX > w / 2 ? 10 : -10);
+                Toast.makeText(this, lastTapX > w / 2 ? "تقديم ١٠" : "رجوع ١٠",
+                        Toast.LENGTH_SHORT).show();
+                lastTapAt = 0;
+            } else {
+                lastTapAt = now;
+                setControlsVisible(!controlsShown);
+                if (controlsShown) showControls();
+            }
+        });
+        v.setOnTouchListener((view, ev) -> {
+            if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) lastTapX = ev.getX();
+            return false;
+        });
+    }
+
+    private void setControlsVisible(boolean show) {
+        controlsShown = show;
+        int vis = show ? View.VISIBLE : View.GONE;
+        if (bottomBar != null) bottomBar.setVisibility(vis);
+        if (topBar != null) topBar.setVisibility(vis);
+    }
+
+    private void showControls() {
+        setControlsVisible(true);
+        uiHandler.removeCallbacks(hideControls);
+        uiHandler.postDelayed(hideControls, 4000);
+    }
+
+    private static String fmtTime(double secs) {
+        long t = Math.max(0, (long) secs);
+        long h = t / 3600, m = (t % 3600) / 60, sec = t % 60;
+        return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, sec)
+                : String.format(java.util.Locale.US, "%d:%02d", m, sec);
+    }
+
+    private void updateSeekUi(Double pos) {
+        if (pos == null || seekBar == null) return;
+        Double dur = mpvView.getMpv().getPropertyDouble("duration");
+        Boolean cache = mpvView.getMpv().getPropertyBoolean("paused-for-cache");
+        runOnUiThread(() -> {
+            if (!userSeeking && dur != null && dur > 0) {
+                seekBar.setProgress((int) (1000 * pos / dur));
+            }
+            timeLabel.setText(fmtTime(pos) + " / " + fmtTime(dur == null ? 0 : dur)
+                    + (cache != null && cache ? "  ·  يُحمَّل…" : ""));
+        });
+    }
+
+    private void cycleSleep() {
+        sleepMins = sleepMins == 0 ? 15 : sleepMins == 15 ? 30 : sleepMins == 30 ? 60 : 0;
+        sleepDeadline = sleepMins == 0 ? 0
+                : System.currentTimeMillis() + sleepMins * 60000L;
+        Toast.makeText(this, sleepMins == 0 ? "أُلغي مؤقّت النوم"
+                : "مؤقّت النوم " + sleepMins + " دقيقة", Toast.LENGTH_SHORT).show();
+        showControls();
+    }
+
+    /** Track picker with real language/title names, not blind cycling. */
+    private void showTrackDialog(String type) {
+        if (!mpvAlive || mpvView == null) return;
+        showControls();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        if ("sub".equals(type)) { labels.add("دون ترجمة"); ids.add("no"); }
+        try {
+            String count = mpvView.getMpv().getPropertyString("track-list/count");
+            int n = count == null ? 0 : Integer.parseInt(count.trim());
+            for (int i = 0; i < n; i++) {
+                String t = mpvView.getMpv().getPropertyString("track-list/" + i + "/type");
+                if (!type.equals(t)) continue;
+                String id = mpvView.getMpv().getPropertyString("track-list/" + i + "/id");
+                String lang = mpvView.getMpv().getPropertyString("track-list/" + i + "/lang");
+                String ttl = mpvView.getMpv().getPropertyString("track-list/" + i + "/title");
+                String sel = mpvView.getMpv().getPropertyString("track-list/" + i + "/selected");
+                StringBuilder label = new StringBuilder();
+                if ("yes".equals(sel)) label.append("✓ ");
+                label.append(lang == null || lang.isEmpty() ? "مسار " + id : lang);
+                if (ttl != null && !ttl.isEmpty()) label.append(" — ").append(ttl);
+                labels.add(label.toString());
+                ids.add(id == null ? "" : id);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (labels.isEmpty() || (labels.size() == 1 && "sub".equals(type))) {
+            Toast.makeText(this, "sub".equals(type)
+                    ? "لا مسارات ترجمة في هذا المصدر" : "لا مسارات صوت أخرى",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("sub".equals(type) ? "الترجمة" : "الصوت")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    mpvView.getMpv().setPropertyString(
+                            "sub".equals(type) ? "sid" : "aid", ids.get(which));
+                    Toast.makeText(this, labels.get(which), Toast.LENGTH_SHORT).show();
+                    showControls();
+                })
+                .show();
+    }
+
     private void togglePause() {
         if (!mpvAlive || mpvView == null) return;
         Boolean paused = mpvView.getMpv().getPropertyBoolean("pause");
@@ -429,6 +619,7 @@ public class PlayerActivity extends Activity {
         mpvView.getMpv().setPropertyBoolean("pause", next);
         Toast.makeText(this, next ? "أُوقف مؤقتًا" : "يُشغَّل",
                 Toast.LENGTH_SHORT).show();
+        showControls();
     }
 
     private void seek(int secs) {
@@ -456,6 +647,7 @@ public class PlayerActivity extends Activity {
         Double size = mpvView.getMpv().getPropertyDouble("sub-font-size");
         double next = size == null ? 64 : size >= 88 ? 40 : size + 12;
         mpvView.getMpv().setPropertyDouble("sub-font-size", next);
+        getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("sub_size", (float) next).apply();
         Toast.makeText(this, "حجم الترجمة " + (int) next, Toast.LENGTH_SHORT).show();
     }
 
@@ -464,6 +656,7 @@ public class PlayerActivity extends Activity {
         Double delay = mpvView.getMpv().getPropertyDouble("sub-delay");
         double next = delay == null ? 0.5 : delay >= 2.0 ? -1.0 : delay + 0.5;
         mpvView.getMpv().setPropertyDouble("sub-delay", next);
+        getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("sub_delay", (float) next).apply();
         Toast.makeText(this, "توقيت الترجمة " + next + " ث", Toast.LENGTH_SHORT).show();
     }
 
@@ -500,8 +693,38 @@ public class PlayerActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // Leaving the player (home/recents) must not keep audio running
+        // unseen, and the exact position is saved for resume.
+        if (mpvAlive && mpvView != null && !isFinishing()) {
+            try {
+                Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
+                lastProgressSave = 0;
+                saveProgress(pos);
+                Boolean paused = mpvView.getMpv().getPropertyBoolean("pause");
+                if (paused == null || !paused) {
+                    userPaused = true;
+                    mpvView.getMpv().setPropertyBoolean("pause", true);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         userStopped = true;
+        uiHandler.removeCallbacks(hideControls);
+        if (mpvAlive && mpvView != null) {
+            try {
+                Double pos = mpvView.getMpv().getPropertyDouble("time-pos");
+                lastProgressSave = 0;
+                saveProgress(pos);
+                mpvView.getMpv().command(new String[]{"stop"});
+            } catch (Throwable ignored) {
+            }
+        }
         mpvAlive = false;
         super.onDestroy();
     }
