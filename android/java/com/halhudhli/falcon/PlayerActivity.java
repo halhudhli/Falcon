@@ -714,8 +714,7 @@ public class PlayerActivity extends Activity {
                     surfaceReady = false;
                 }
             });
-            attachTap(mpvView);
-            attachTap(root);
+            attachTap(mpvView); // one tap target only: root+view double-fired and toggled controls twice
             Log.i(TAG, legacyVo
                     ? "libmpv started vo=gpu hwdec=mediacodec-copy (legacy_vo)"
                     : "libmpv started vo=mediacodec_embed hwdec=mediacodec");
