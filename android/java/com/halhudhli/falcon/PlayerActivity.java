@@ -751,8 +751,11 @@ public class PlayerActivity extends Activity {
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             float w = getWidth(), h = getHeight();
-            float u = Math.min(w, h) / 24f;
-            float ox = (w - 24 * u) / 2f, oy = (h - 24 * u) / 2f;
+            float bw = w - getPaddingLeft() - getPaddingRight();
+            float bh = h - getPaddingTop() - getPaddingBottom();
+            float u = Math.min(bw, bh) / 24f;
+            float ox = getPaddingLeft() + (bw - 24 * u) / 2f;
+            float oy = getPaddingTop() + (bh - 24 * u) / 2f;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setColor(tint);
             p.setStrokeWidth(1.9f * u);
@@ -836,7 +839,7 @@ public class PlayerActivity extends Activity {
                         t.setTextAlign(Paint.Align.CENTER);
                         t.setTypeface(plexBold);
                         t.setTextSize(4.4f * u);
-                        c.drawText(secs, w / 2f, oy + 16.2f * u, t);
+                        c.drawText(secs, ox + 12 * u, oy + 16.2f * u, t);
                     }
                     break;
                 }
@@ -864,8 +867,8 @@ public class PlayerActivity extends Activity {
                     c.drawPath(path, p);
                     break;
                 case "speed":
-                    path.arcTo(new RectF(ox + 3.5f * u, oy + 5 * u,
-                            ox + 20.5f * u, oy + 22 * u), 165, 210);
+                    path.arcTo(new RectF(ox + 3.5f * u, oy + 4 * u,
+                            ox + 20.5f * u, oy + 21 * u), 165, 210);
                     path.moveTo(ox + 12 * u, oy + 15.5f * u);
                     path.lineTo(ox + 15.8f * u, oy + 9 * u);
                     c.drawPath(path, p);
